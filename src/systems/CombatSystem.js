@@ -42,8 +42,7 @@ export class CombatSystem {
   throwWeapon() {
     const p = this.world.playerModel;
     const w = p.weapon;
-    if (!w || p.z > 0) return;
-    if (p.state !== "idle" && p.state !== "walk") return;
+    if (!w || !p.canAct) return false;
     const meta = { uses: w.uses, ammo: w.ammo };
     p.setWeapon(null);
 
@@ -60,6 +59,18 @@ export class CombatSystem {
     });
     this.fx.sound("swing");
     p.startRecoil("throw");
+    return true;
+  }
+
+  /** Player pistol shot: enforces canAct (grounded, idle/walk, cooldown <= 0) and ammo consumption. */
+  tryShoot() {
+    const p = this.world.playerModel;
+    const w = p?.weapon;
+    if (!w || w.kind !== "pistol" || !p.canAct) return false;
+    this.fireBullet(p, p.facing);
+    w.ammo--;
+    if (w.ammo <= 0) p.setWeapon(null);
+    return true;
   }
 
   updateThrows(dt) {
@@ -153,9 +164,7 @@ export class CombatSystem {
           if (t.z > BULLET.maxTargetZ * t.scaleF) continue;
           if (t.x >= minX && t.x <= maxX && Math.abs(t.y - b.gy) <= PROJECTILE_DEPTH_BAND) {
             const bulletDir = Math.sign(b.vx);
-            const blocked = bulletDir !== t.facing && (
-              t.isPlayer ? t.weapon?.kind === "lid" : t.archetype === "shielder"
-            );
+            const blocked = this.tryBlock(t, bulletDir);
 
             const dmg = blocked ? BULLET.blockedDamage : b.dmg;
             const z = t.z;
@@ -227,6 +236,7 @@ export class CombatSystem {
         break;
       case "medal":
         this.game.score += PICKUP_EFFECTS.medalScore;
+        this.game.waveClearDelay = 30;
         this.fx.popup(px, py, `ՄԵԴԱԼԸ! +${PICKUP_EFFECTS.medalScore}`, 0xd4af37, 18);
         break;
       case "stick":
@@ -309,12 +319,15 @@ export class CombatSystem {
     game.shake = t.boss ? 14 : 7;
     this.fx.particles("burst", t.x, t.y - 40, t.boss);
     if (t.boss) game.zoomPunch = 14;
-    if (t.gunner) {
+    if (t.boss && game.wave === DROPS.medalWave && !game.endless) {
+      this.world.spawnPickup(t.x, t.y, "medal");
+    } else if (t.gunner) {
       // their pistol survives with whatever they hadn't fired yet
       t.setWeapon(null);
       this.world.spawnPickup(t.x, t.y, "pistol", { ammo: DROPS.gunnerAmmoMin + Math.floor(rng.next() * DROPS.gunnerAmmoRange) });
-    } else if (t.boss && game.wave === DROPS.medalWave && !game.endless) {
-      this.world.spawnPickup(t.x, t.y, "medal");
+    } else if (t.archetype === "shielder") {
+      t.setWeapon(null);
+      this.world.spawnPickup(t.x, t.y, "lid");
     } else if (rng.next() < Math.min(DROPS.max, DROPS.base + game.wave * DROPS.perWave) || t.boss) {
       this.world.spawnPickup(t.x, t.y, this.lootRoll());
     }
@@ -368,8 +381,8 @@ export class CombatSystem {
     let kd = hit.knockdown;
     if (!kd && atk.isPlayer) {
       if (hit.kind === "kick" && rng.next() < KNOCKDOWN.playerKick) kd = true;
-      if (hit.kind === "hook" && rng.next() < KNOCKDOWN.playerHook) kd = true;
-      if (hit.weapon && hit.weapon.kind === "stick" && rng.next() < KNOCKDOWN.playerStick) kd = true;
+      else if (hit.kind === "hook" && rng.next() < KNOCKDOWN.playerHook) kd = true;
+      else if (hit.weapon && hit.weapon.kind === "stick" && rng.next() < KNOCKDOWN.playerStick) kd = true;
     } else if (!kd && !atk.isPlayer) {
       if (atk.archetype === "grappler") kd = true; // the bear hug always slams
       else if (atk.boss && rng.next() < KNOCKDOWN.bossHit) kd = true;
@@ -422,24 +435,30 @@ export class CombatSystem {
     return dx >= -tRadius * HIT.reachBehind && dx <= hit.range + tRadius * HIT.reachAhead;
   }
 
+  /** Checks frontal shield block (shielder or lid) and wears the player's lid on block. */
+  tryBlock(t, incomingDir) {
+    if (t.state === "down") return false;
+    const hasShield = t.archetype === "shielder" || Boolean(t.weapon?.def?.shield);
+    if (!hasShield || t.facing !== -incomingDir) return false;
+    if (t.isPlayer && t.weapon && typeof t.weapon.uses === "number") {
+      t.weapon.uses--;
+      if (t.weapon.uses <= 0) {
+        this.fx.spark(t.x, t.y - 40 * t.scaleF, true, 0xb9c2cc);
+        t.setWeapon(null);
+      }
+    }
+    return true;
+  }
+
   landHit(atk, hit, t) {
     let kd = this.rollKnockdown(atk, hit, t);
 
     // shielders or fighters equipped with a trash lid block frontal hits
     let dmg = hit.dmg;
-    let blocked = false;
-    const hasShield = t.archetype === "shielder" || (t.weapon && t.weapon.def && t.weapon.def.shield);
-    if (hasShield && t.state !== "down" && t.facing === -atk.facing) {
+    const blocked = this.tryBlock(t, atk.facing);
+    if (blocked) {
       dmg = Math.max(1, Math.round(dmg * HIT.blockDamageMul));
       kd = false;
-      blocked = true;
-      if (t.isPlayer && t.weapon) {
-        t.weapon.uses--;
-        if (t.weapon.uses <= 0) {
-          this.fx.spark(t.x, t.y - 40 * t.scaleF, true, 0xb9c2cc);
-          t.setWeapon(null);
-        }
-      }
     }
 
     const z = t.z;

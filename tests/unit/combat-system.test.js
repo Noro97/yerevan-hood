@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { rng } from "../../src/core/Random.js";
-import { ATTACKS, WEAPONS, SCORE, SUPER, COMBO_WINDOW, LOOT_TABLE } from "../../src/data/combat.js";
+import { ATTACKS, WEAPONS, SCORE, SUPER, COMBO_WINDOW, LOOT_TABLE, PICKUP_EFFECTS, RECOIL } from "../../src/data/combat.js";
 import { CrateModel } from "../../src/models/CrateModel.js";
 import { BulletModel } from "../../src/models/BulletModel.js";
 import { PickupModel } from "../../src/models/PickupModel.js";
@@ -50,12 +50,30 @@ test("a shielder facing the attacker blocks; from behind the hit lands in full",
   assert.equal(back.world.enemies[0].hp, 100 - ATTACKS.kick.dmg);
 });
 
-test("a lid in the player's hands blocks bullets coming from the front", () => {
-  const { world, combat } = makeWorld({ player: { facing: -1, weapon: { kind: "lid", def: WEAPONS.lid, uses: 6 } } });
+test("a lid in the player's hands blocks bullets coming from the front and wears on each block", () => {
+  const { world, combat } = makeWorld({ player: { facing: -1, weapon: { kind: "lid", def: WEAPONS.lid, uses: 2 } } });
   world.bullets.push(new BulletModel({ x: 290, gy: 470, ry: 420, vx: 9.5, dmg: 9, fromPlayer: false }));
   combat.updateBullets(1);
   assert.equal(world.playerModel.hp, 98);
+  assert.equal(world.playerModel.weapon?.uses, 1);
   assert.equal(world.bullets.length, 0);
+
+  // second block breaks the lid
+  world.playerModel.invul = 0;
+  world.playerModel.state = "idle";
+  world.bullets.push(new BulletModel({ x: 290, gy: 470, ry: 420, vx: 9.5, dmg: 9, fromPlayer: false }));
+  combat.updateBullets(1);
+  assert.equal(world.playerModel.weapon, null);
+});
+
+test("an airborne knocked-down shielder does not block bullets", () => {
+  const { world, combat } = makeWorld({ enemies: [{ x: 340, facing: -1, archetype: "shielder" }] });
+  const e = world.enemies[0];
+  e.state = "down";
+  e.z = 12;
+  world.bullets.push(new BulletModel({ x: 330, gy: 470, ry: 420, vx: 9.5, dmg: 24, fromPlayer: true }));
+  combat.updateBullets(1);
+  assert.equal(e.hp, 100 - 24);
 });
 
 test("breaking a crate drops loot", () => {
@@ -166,4 +184,56 @@ test("kill() kills even an invulnerable, grounded fighter", () => {
   e.kill();
   assert.equal(e.alive, false);
   assert.equal(e.hp, 0);
+});
+
+test("a killed shielder drops its trash-can lid; wave 9 boss drops the medal first", () => {
+  rng.seed(10);
+  const s = makeWorld({ enemies: [{ x: 330, archetype: "shielder", weapon: { kind: "lid", def: { ...WEAPONS.lid, melee: false } } }] });
+  s.combat.onKill(s.world.enemies[0]);
+  assert.equal(s.world.enemies[0].weapon, null);
+  assert.equal(s.world.pickups[0]?.type, "lid");
+
+  const b = makeWorld({ enemies: [{ x: 330, archetype: "shielder" }] });
+  b.world.game.wave = 9;
+  b.world.enemies[0].boss = true;
+  b.combat.onKill(b.world.enemies[0]);
+  assert.equal(b.world.pickups[0]?.type, "medal");
+});
+
+test("tryShoot() and throwWeapon() enforce canAct cooldown", () => {
+  const { world, combat } = makeWorld({ player: { weapon: { kind: "pistol", def: WEAPONS.pistol, ammo: 2 } } });
+  const p = world.playerModel;
+  assert.equal(combat.tryShoot(), true);
+  assert.equal(p.weapon.ammo, 1);
+  assert.equal(world.bullets.length, 1);
+
+  // drain recoil -> player enters cooldown = RECOIL.playerCooldown
+  while (p.state === "recoil") p.update(1);
+  assert.equal(p.cooldown, RECOIL.playerCooldown);
+  assert.equal(combat.tryShoot(), false, "cannot shoot during cooldown");
+  assert.equal(combat.throwWeapon(), false, "cannot throw during cooldown");
+
+  for (let i = 0; i < RECOIL.playerCooldown; i++) p.update(1);
+  assert.equal(combat.tryShoot(), true, "can shoot once cooldown finishes");
+  assert.equal(p.weapon, null, "empty pistol is discarded");
+});
+
+test("melee weapon hook finisher deals bonus damage and wears the weapon once", () => {
+  rng.seed(7);
+  const { world, combat } = makeWorld({
+    player: { weapon: { kind: "stick", def: WEAPONS.stick, uses: 4 } },
+    enemies: [{ x: 350, facing: -1 }],
+  });
+  strike(world.playerModel, "hook");
+  combat.resolveHits();
+  const expectedDmg = WEAPONS.stick.dmg + (ATTACKS.hook.dmg - ATTACKS.punch.dmg);
+  assert.equal(world.enemies[0].hp, 100 - expectedDmg);
+  assert.equal(world.playerModel.weapon.uses, 3);
+});
+
+test("picking up grandpa's medal awards score and sets waveClearDelay", () => {
+  const { world, combat } = makeWorld();
+  assert.ok(combat.applyPickup(new PickupModel({ x: 300, y: 470, type: "medal" })));
+  assert.equal(world.game.score, PICKUP_EFFECTS.medalScore);
+  assert.ok(world.game.waveClearDelay > 0);
 });

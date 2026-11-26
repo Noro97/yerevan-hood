@@ -67,7 +67,7 @@ export class BackgroundView {
   /** Props are y-sorted with the fighters, so they live in the scene's actors layer. */
   buildProps(actors) {
     this.actorsRef = actors;
-    for (const p of this.propsList) p.sprite.destroy();
+    for (const p of this.propsList) if (!p.sprite.destroyed) p.sprite.destroy();
     this.propsList = this.level.props.map((cfg) => {
       const tex = textureManager.textures.props;
       const sprite = textureManager.createSprite(tex[cfg.type] || tex.lamp);

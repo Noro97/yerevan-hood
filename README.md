@@ -1,6 +1,6 @@
 # Yerevan Hood — Kond Street Brawler
 
-A 2D side-scrolling beat-'em-up (with a shooter twist) built with [PixiJS v8](https://pixijs.com), set in a Yerevan neighborhood: pink tuff buildings, Mount Ararat and the TV tower on the horizon, a parked Lada, laundry lines, Armenian shop signs. All graphics are drawn procedurally — no image assets — and sounds are synthesized with WebAudio.
+A 2D side-scrolling beat-'em-up (with a shooter twist) built with [PixiJS v8](https://pixijs.com), set in a Yerevan neighborhood: pink tuff buildings, Mount Ararat and the TV tower on the horizon, a parked Lada, laundry lines, Armenian shop signs. Characters, buildings, props, and pickups use modular PNG textures (`assets/textures/manifest.json`), and all sounds are synthesized with WebAudio.
 
 ## The story
 
@@ -64,7 +64,7 @@ Items are picked up by walking over them. Landing hits charges the gold super me
 
 - **E throws your held weapon**: bottles shatter on impact for 20 damage and an automatic knockdown; sticks and pistols fly, hit for less, and land as pickups with their remaining uses/ammo.
 - Getting knocked down **drops your weapon** on the pavement — pick it back up before someone else reaches it.
-- Beaten gunners drop their Makarov with only the rounds they had left.
+- Beaten gunners drop their Makarov with only the rounds they had left; beaten shielders drop their trash-can lid.
 
 ### Physics
 

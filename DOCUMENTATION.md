@@ -51,7 +51,8 @@ Each chapter shifts the lighting mood (dusk → night → dawn).
 | R / Enter | Restart after game over · Enter on victory → Endless mode |
 
 **Combo string:** J·J·J chains punch → punch → **hook** when each press lands inside
-the chain window that opens after the previous swing.
+the chain window that opens after the previous swing. Holding a melee weapon applies
+its reach and adds the hook finisher bonus on the 3rd hit.
 
 Items are picked up by walking over them.
 
@@ -101,7 +102,9 @@ one table in `src/data/items.js`.
   keep their remaining uses / ammo.
 - Shooting and throwing use a short **recoil** pose — no lunge, no punch chain.
 - Getting knocked down **drops** your weapon. Gunners carry a visible pistol and drop
-  it on death with 3–6 rounds.
+  it on death with 3–6 rounds; shielders drop their trash-can lid on death.
+- In wave 9, defeating Sev Vacho drops **grandpa's medal**; the wave waits for Davo to
+  pick up the medal before starting the ending cutscene.
 
 ### 3.4 Pickups & loot
 

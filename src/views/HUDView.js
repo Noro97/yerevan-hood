@@ -59,6 +59,11 @@ export class HUDView extends Container {
     this.hudCombo.position.set(W / 2, 70);
     this.hudCombo.visible = false;
 
+    this.hudObjective = makeText("", 16, 0xffe14a, "900");
+    this.hudObjective.anchor.set(0.5);
+    this.hudObjective.position.set(W / 2, 118);
+    this.hudObjective.visible = false;
+
     this.hudHint = makeText("←→↑↓/WASD · J/Z հարված (J·J·J) · K/X ոտք · SPACE թռիչք · E նետիր · L/Shift գլորվիր · U ԿԱՅԾԱԿ · Esc դադար · M ձայն", 11, 0xbbaecc, "400");
     this.hudHint.anchor.set(0.5, 1);
     this.hudHint.position.set(W / 2, H - 8);
@@ -100,6 +105,7 @@ export class HUDView extends Container {
       this.hudWave,
       this.hudMuted,
       this.hudCombo,
+      this.hudObjective,
       this.hudHint,
       this.banner,
       this.bannerSub,
@@ -109,12 +115,13 @@ export class HUDView extends Container {
     );
   }
 
-  updateView(gameModel, playerModel, bossModel = null) {
-    this.tick++;
+  updateView(gameModel, playerModel, bossModel = null, dt = 1) {
+    this.tick += dt;
 
     const hpRatio = playerModel ? Math.max(0, playerModel.hp) / playerModel.maxHp : 0;
-    // heals snap up fast, damage drains away slowly
-    this.ghost += (hpRatio - this.ghost) * (hpRatio > this.ghost ? 0.5 : 0.045);
+    // heals snap up fast, damage drains away slowly; exponential easing stays bounded for any dt
+    const rate = hpRatio > this.ghost ? 0.5 : 0.045;
+    this.ghost += (hpRatio - this.ghost) * (1 - Math.pow(1 - rate, dt));
     this.hudBarFg.clear();
     if (this.ghost > hpRatio + 0.002) {
       this.hudBarFg.roundRect(21, 39, 198 * this.ghost, 10, 4).fill({ color: 0xfff0c0, alpha: 0.5 });
@@ -184,6 +191,14 @@ export class HUDView extends Container {
       this.banner.visible = false;
       this.bannerSub.visible = false;
     }
+    if (this.hudObjective.visible) {
+      this.hudObjective.alpha = 0.72 + Math.sin(this.tick * 0.18) * 0.28;
+    }
+  }
+
+  setObjective(text) {
+    this.hudObjective.text = text;
+    this.hudObjective.visible = Boolean(text);
   }
 
   setMuted(muted) {

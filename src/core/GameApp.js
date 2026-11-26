@@ -2,6 +2,7 @@ import { Application } from "pixi.js";
 import { W, H } from "./Constants.js";
 import { InputManager } from "./InputManager.js";
 import { SceneManager } from "./SceneManager.js";
+import { sfx } from "./SoundManager.js";
 import { textureManager } from "./TextureManager.js";
 
 export class GameApp {
@@ -41,6 +42,14 @@ export class GameApp {
 
     this.input = new InputManager();
     this.scenes = new SceneManager(this);
+
+    const unlockAudio = () => {
+      sfx.unlock();
+      window.removeEventListener("keydown", unlockAudio);
+      window.removeEventListener("pointerdown", unlockAudio);
+    };
+    window.addEventListener("keydown", unlockAudio, { once: true });
+    window.addEventListener("pointerdown", unlockAudio, { once: true });
 
     this.pixiApp.ticker.add((tk) => {
       let dt = this.fixedStep ? 1 : Math.min(tk.deltaTime, 2.5);

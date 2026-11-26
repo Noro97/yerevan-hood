@@ -1,4 +1,4 @@
-import { ATTACKS, WEAPONS, HIT, SUPER, COMBAT_DEPTH_BAND } from "../data/combat.js";
+import { ATTACKS, WEAPONS, HIT, SUPER, COMBAT_DEPTH_BAND, RECOIL } from "../data/combat.js";
 import { ITEMS } from "../data/items.js";
 import { STORY } from "../core/Constants.js";
 
@@ -737,6 +737,102 @@ export const SCENARIOS = [
     frames: 1,
     check(t, s) {
       t.atMost(s.scene.bg.fore.alpha, 0.35, "foreground opacity");
+    },
+  },
+
+  // ---------- phase A regressions ----------
+  {
+    id: "block.lid-bullet-wear",
+    group: "Blocking",
+    title: "Blocking a bullet with a lid spends a use and breaks at zero",
+    frames: 20,
+    setup(s) {
+      s.give("lid", { uses: 1 });
+      s.setPlayer({ facing: -1 });
+      s.bullet({ x: 200, dir: 1 });
+    },
+    check(t, s) {
+      t.equal(s.events("block").length, 1, "bullet blocked");
+      t.equal(s.player.weapon, null, "lid broke after its last use");
+    },
+  },
+  {
+    id: "items.shielder-drops-lid",
+    group: "Items",
+    title: "Defeating a shielder drops their trash-can lid",
+    frames: 35,
+    setup(s) {
+      s.spawn({ archetype: "shielder", hp: 5, x: 335 }, { dummy: true, facing: 1 });
+    },
+    input: [{ at: 0, press: ["KeyK"] }],
+    check(t, s) {
+      t.equal(s.events("kill").length, 1, "shielder killed");
+      const hasLid = s.scene.pickups.some((p) => p.type === "lid") || s.player.weapon?.kind === "lid";
+      t.ok(hasLid, "lid dropped onto the street");
+    },
+  },
+  {
+    id: "weapon.melee-hook",
+    group: "Weapons",
+    title: "J-J-J chain with a melee weapon keeps the weapon on the hook finisher",
+    frames: 75,
+    setup(s) {
+      s.give("bottle");
+      s.pin(s.dummy(340));
+      s.memo.presses = 0;
+    },
+    input(f, s) {
+      const p = s.player;
+      if (s.memo.presses < 3 && p.canAct) {
+        s.memo.presses++;
+        return { press: ["KeyJ"] };
+      }
+      return null;
+    },
+    check(t, s) {
+      const hits = s.hits({ weapon: "bottle" });
+      t.equal(hits.map((h) => h.kind).join(","), "punch,punch,hook", "all three hits use the bottle");
+      t.equal(s.player.weapon?.uses, WEAPONS.bottle.uses - 3, "three uses spent");
+      const bonus = Math.max(0, ATTACKS.hook.dmg - ATTACKS.punch.dmg);
+      t.equal(500 - s.enemies[0].hp, WEAPONS.bottle.dmg * 3 + bonus, "hook finisher bonus applied");
+    },
+  },
+  {
+    id: "weapon.pistol-cooldown",
+    group: "Weapons",
+    title: "Firing a pistol respects RECOIL.shoot + RECOIL.playerCooldown",
+    frames: RECOIL.shoot + RECOIL.playerCooldown + 2,
+    setup(s) {
+      s.give("pistol");
+      s.memo.beforeReady = 0;
+    },
+    input: () => ({ press: ["KeyJ"] }),
+    onFrame(s, f) {
+      if (f === RECOIL.shoot + RECOIL.playerCooldown - 1) {
+        s.memo.beforeReady = WEAPONS.pistol.ammo - (s.player.weapon?.ammo ?? 0);
+      }
+    },
+    check(t, s) {
+      const total = WEAPONS.pistol.ammo - (s.player.weapon?.ammo ?? 0);
+      t.equal(s.memo.beforeReady, 1, "only one shot fired before cooldown finishes");
+      t.equal(total, 2, "second shot fires once cooldown finishes");
+    },
+  },
+  {
+    id: "combat.player-no-air-juggle",
+    group: "Bounds",
+    title: "A knocked-down player cannot be juggled while airborne",
+    frames: 30,
+    setup(s) {
+      s.player.applyHit(5, -1, 4, true);
+      s.player.invul = 0;
+      s.memo.everVulnerable = false;
+    },
+    onFrame(s) {
+      if (s.player.state === "down" && s.player.vulnerable) s.memo.everVulnerable = true;
+    },
+    check(t, s) {
+      t.equal(s.memo.everVulnerable, false, "player stayed safe throughout knockdown arc");
     },
   },
 ];

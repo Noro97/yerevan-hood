@@ -1,26 +1,26 @@
 import { h } from "../dom.js";
-import { ATTACKS, RECOIL, WEAPONS, GRAVITY, JUMP_VEL } from "../../data/combat.js";
+import { ATTACKS, RECOIL, WEAPONS, GRAVITY, JUMP_VEL, SUPER } from "../../data/combat.js";
 import { textureManager } from "../../core/TextureManager.js";
 
 const PALETTES = ["player", "thug1", "thug2", "thug3", "gunner", "shielder", "boss"];
 
-// pose → [frames, apply(model, frame)]
+// pose → [() => frames, apply(model, frame)] so live Balance edits stay in sync
 const POSES = {
-  idle: [120, (m, f) => { m.t = f; }],
-  walk: [48, (m, f) => { Object.assign(m, { state: "walk", vx: 1, t: f }); }],
-  punch: [ATTACKS.punch.dur, (m, f) => { Object.assign(m, { state: "attack", attackKind: "punch", attackTimer: f }); }],
-  hook: [ATTACKS.hook.dur, (m, f) => { Object.assign(m, { state: "attack", attackKind: "hook", attackTimer: f }); }],
-  kick: [ATTACKS.kick.dur, (m, f) => { Object.assign(m, { state: "attack", attackKind: "kick", attackTimer: f }); }],
-  jump: [Math.ceil((2 * JUMP_VEL) / GRAVITY), (m, f) => { m.z = Math.max(0, JUMP_VEL * f - (GRAVITY * f * f) / 2); }],
-  "air kick": [20, (m) => { Object.assign(m, { z: 30, airKick: true }); }],
-  hurt: [13, (m, f) => { Object.assign(m, { state: "hurt", hurtTimer: 13 - f }); }],
-  roll: [14, (m, f) => { Object.assign(m, { state: "roll", rollTimer: 14 - f }); }],
-  down: [42, (m, f) => { Object.assign(m, { state: "down", downTimer: f }); }],
-  rise: [18, (m, f) => { Object.assign(m, { state: "rise", riseTimer: f }); }],
-  dead: [80, (m, f) => { Object.assign(m, { state: "dead", deadTimer: f }); }],
-  shoot: [RECOIL.shoot, (m, f) => { Object.assign(m, { state: "recoil", recoilKind: "shoot", recoilTimer: RECOIL.shoot - f }); }],
-  throw: [RECOIL.throw, (m, f) => { Object.assign(m, { state: "recoil", recoilKind: "throw", recoilTimer: RECOIL.throw - f }); }],
-  super: [20, (m, f) => { m.superSpin = 20 - f; }],
+  idle: [() => 120, (m, f) => { m.t = f; }],
+  walk: [() => 48, (m, f) => { Object.assign(m, { state: "walk", vx: 1, t: f }); }],
+  punch: [() => ATTACKS.punch.dur, (m, f) => { Object.assign(m, { state: "attack", attackKind: "punch", attackTimer: f }); }],
+  hook: [() => ATTACKS.hook.dur, (m, f) => { Object.assign(m, { state: "attack", attackKind: "hook", attackTimer: f }); }],
+  kick: [() => ATTACKS.kick.dur, (m, f) => { Object.assign(m, { state: "attack", attackKind: "kick", attackTimer: f }); }],
+  jump: [() => Math.max(1, Math.ceil((2 * JUMP_VEL) / GRAVITY)), (m, f) => { m.z = Math.max(0, JUMP_VEL * f - (GRAVITY * f * f) / 2); }],
+  "air kick": [() => 20, (m) => { Object.assign(m, { z: 30, airKick: true }); }],
+  hurt: [() => 13, (m, f) => { Object.assign(m, { state: "hurt", hurtTimer: 13 - f }); }],
+  roll: [() => 14, (m, f) => { Object.assign(m, { state: "roll", rollTimer: 14 - f }); }],
+  down: [() => 42, (m, f) => { Object.assign(m, { state: "down", downTimer: f }); }],
+  rise: [() => 18, (m, f) => { Object.assign(m, { state: "rise", riseTimer: f }); }],
+  dead: [() => 80, (m, f) => { Object.assign(m, { state: "dead", deadTimer: f }); }],
+  shoot: [() => RECOIL.shoot, (m, f) => { Object.assign(m, { state: "recoil", recoilKind: "shoot", recoilTimer: RECOIL.shoot - f }); }],
+  throw: [() => RECOIL.throw, (m, f) => { Object.assign(m, { state: "recoil", recoilKind: "throw", recoilTimer: RECOIL.throw - f }); }],
+  super: [() => Math.max(1, SUPER.spin), (m, f) => { m.superSpin = Math.max(1, SUPER.spin) - f; }],
 };
 
 const NEUTRAL = {
@@ -87,7 +87,7 @@ export class RigPanel {
   setPose(name) {
     this.pose = name;
     this.poseSelect.value = name;
-    this.slider.max = POSES[name][0] - 1;
+    this.slider.max = POSES[name][0]() - 1;
     this.setFrame(0);
   }
 
@@ -109,7 +109,9 @@ export class RigPanel {
 
   apply() {
     if (!this.active) return;
-    const [frames, posefn] = POSES[this.pose];
+    const [framesFn, posefn] = POSES[this.pose];
+    const frames = framesFn();
+    this.slider.max = frames - 1;
     const f = Math.min(Math.floor(this.frame), frames - 1);
     this.frameLabel.textContent = `${f + 1} / ${frames}`;
     const scene = this.studio.scene;
@@ -125,7 +127,7 @@ export class RigPanel {
   tick() {
     if (!this.active) return;
     if (this.playing) {
-      this.frame = (this.frame + 0.5) % POSES[this.pose][0];
+      this.frame = (this.frame + 0.5) % POSES[this.pose][0]();
       this.slider.value = String(Math.floor(this.frame));
     }
     this.apply();

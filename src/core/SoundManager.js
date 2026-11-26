@@ -37,7 +37,7 @@ export class SoundManager {
         this.master.connect(this.ctx.destination);
       }
       if (this.ctx.state === "suspended") {
-        this.ctx.resume();
+        this.ctx.resume()?.catch(() => {});
       }
     } catch {
       this.ctx = null;

@@ -22,6 +22,8 @@ export class FighterModel {
     this.maxHp = hp;
     this.speed = speed;
     this.power = power;
+    this.baseSpeed = null;
+    this.basePower = null;
     this.facing = isPlayer ? 1 : -1;
 
     this.state = "idle"; // idle | walk | attack | recoil | hurt | roll | down | rise | dead
@@ -49,9 +51,10 @@ export class FighterModel {
     this.rollCd = 0;
     this.rollDirX = 1;
     this.rollDirY = 0;
-    // Landing feedback (view squash + dust)
+    // Landing feedback (view squash + one-shot dust burst)
     this.peakZ = 0;
     this.justLanded = 0;
+    this.landedBurst = false;
     this.superSpin = 0;
     this.archetype = null; // null | rusher | grappler | shielder
     this.lungeMul = 1;
@@ -84,9 +87,13 @@ export class FighterModel {
 
   get vulnerable() {
     if (!this.alive || this.invul > 0 || this.state === "rise" || this.state === "roll") return false;
-    // a downed fighter is safe on the ground, but airborne they can be JUGGLED
-    if (this.state === "down") return this.z > 8;
+    // a downed enemy is safe on the ground, but airborne they can be JUGGLED; players cannot be air-juggled
+    if (this.state === "down") return !this.isPlayer && this.z > 8;
     return true;
+  }
+
+  get canAct() {
+    return this.z <= 0 && (this.state === "idle" || this.state === "walk") && this.cooldown <= 0;
   }
 
   setMove(dx, dy) {
@@ -111,9 +118,7 @@ export class FighterModel {
   }
 
   tryAttack(kind) {
-    if (this.z > 0) return false;
-    if (this.state !== "idle" && this.state !== "walk") return false;
-    if (this.cooldown > 0) return false;
+    if (!this.canAct) return false;
     // player punch strings chain into a hook on the 3rd press
     if (this.isPlayer && kind === "punch") {
       this.chain = this.chainWindow > 0 ? this.chain + 1 : 0;
@@ -183,10 +188,12 @@ export class FighterModel {
     
     let { range, dmg, kb } = a;
     const w = this.weapon;
-    if (w && w.def && w.def.melee && this.attackKind === "punch") {
+    const isMeleeWeapon = Boolean(w && w.def && w.def.melee && (this.attackKind === "punch" || this.attackKind === "hook"));
+    if (isMeleeWeapon) {
+      const hookBonus = this.attackKind === "hook" ? Math.max(0, ATTACKS.hook.dmg - ATTACKS.punch.dmg) : 0;
       range = w.def.range;
-      dmg = w.def.dmg;
-      kb = w.def.kb;
+      dmg = w.def.dmg + hookBonus;
+      kb = this.attackKind === "hook" ? Math.max(w.def.kb, a.kb) : w.def.kb;
     }
     return {
       range: range * this.scaleF,
@@ -194,7 +201,7 @@ export class FighterModel {
       kb,
       kind: this.attackKind,
       knockdown: false,
-      weapon: w && w.def && w.def.melee && this.attackKind === "punch" ? w : null,
+      weapon: isMeleeWeapon ? w : null,
     };
   }
 
@@ -232,6 +239,7 @@ export class FighterModel {
       this.z = Math.max(this.z, 0.01);
       this.kbX = dir * kb * 1.3;
       this.airKick = false;
+      if (this.isPlayer) this.invul = Math.max(this.invul, 35);
       return false;
     }
     this.state = "hurt";
@@ -329,7 +337,10 @@ export class FighterModel {
       if (this.z <= 0) {
         this.z = 0;
         this.vz = 0;
-        if (this.peakZ > 14) this.justLanded = 9; // squash + dust trigger
+        if (this.peakZ > 14) {
+          this.justLanded = 9; // squash trigger
+          this.landedBurst = true; // one-shot dust trigger
+        }
         this.peakZ = 0;
         if (this.airKick) {
           this.airKick = false;

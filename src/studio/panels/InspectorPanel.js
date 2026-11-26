@@ -76,7 +76,18 @@ export class InspectorPanel {
   }
 
   write(key, value) {
-    if (this.target && Number.isFinite(value)) this.target[key] = value;
+    const f = this.target;
+    if (!f || !Number.isFinite(value)) return;
+    if (f.isPlayer && key === "speed") {
+      f.baseSpeed = value;
+      f.speed = value * (this.studio.scene.game.buffs.speed > 0 ? 1.5 : 1);
+    } else if (f.isPlayer && key === "power") {
+      f.basePower = value;
+      f.power = value * (this.studio.scene.game.buffs.rage > 0 ? 2 : 1);
+    } else {
+      f[key] = value;
+    }
+    this.studio.redraw();
   }
 
   giveWeapon(kind) {

@@ -7,7 +7,7 @@ export class InputManager {
       if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) {
         e.preventDefault();
       }
-      if (!this.keys.has(e.code)) {
+      if (!e.repeat && !this.keys.has(e.code)) {
         this.justPressed.add(e.code);
       }
       this.keys.add(e.code);
@@ -42,6 +42,11 @@ export class InputManager {
   }
 
   update() {
+    this.justPressed.clear();
+  }
+
+  clear() {
+    this.keys.clear();
     this.justPressed.clear();
   }
 

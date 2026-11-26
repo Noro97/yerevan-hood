@@ -18,6 +18,7 @@ export class SceneManager {
       this.currentScene = null;
     }
 
+    this.gameApp.input?.clear();
     this.currentScene = newScene;
     this.gameApp.pixiApp.stage.addChild(this.currentScene);
     this.currentScene.onEnter(this.gameApp);

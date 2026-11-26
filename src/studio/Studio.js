@@ -200,7 +200,7 @@ export class Studio {
     const s = this.scene;
     s.updateCamera(0);
     s.syncViews(0);
-    s.hud.updateView(s.game, s.playerModel, s.enemies.find((e) => e.boss && e.alive));
+    s.hud.updateView(s.game, s.playerModel, s.enemies.find((e) => e.boss && e.alive), 0);
   }
 
   freePlay() {

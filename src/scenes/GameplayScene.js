@@ -58,8 +58,9 @@ export class GameplayScene extends Scene {
     this.throws = [];   // Weapons in flight
     this.paused = false;
     this.skipHold = 0;
+    this.walkDustTimer = 0;
     this.onVisibility = () => {
-      if (document.hidden) this.pause();
+      if (document.hidden && !this.studio) this.pause();
     };
 
     this.floorTop = level.floor.top;
@@ -155,7 +156,7 @@ export class GameplayScene extends Scene {
     this.bulletViews.clear();
 
     for (const fx of this.effects) {
-      fx.g.destroy();
+      if (!fx.g.destroyed) fx.g.destroy();
     }
     this.effects = [];
     this.throws = [];
@@ -187,7 +188,11 @@ export class GameplayScene extends Scene {
     this.spawnPlayer();
 
     this.game.reset();
+    this.paused = false;
+    this.skipHold = 0;
+    this.walkDustTimer = 0;
     this.overlay.hide();
+    this.hud?.setObjective("");
     this.setChapterMood(1);
 
     this.showDialogue(STORY.intro, () => this.beginWave(1));
@@ -201,7 +206,11 @@ export class GameplayScene extends Scene {
     this.game.wave = 1;
     this.hitstop = 0;
     this.frame = 0;
+    this.paused = false;
+    this.skipHold = 0;
+    this.walkDustTimer = 0;
     this.overlay.hide();
+    this.hud?.setObjective("");
     this.dialogue.visible = false;
     this.setChapterMood(1);
   }
@@ -364,7 +373,7 @@ export class GameplayScene extends Scene {
     model.aiCool = cfg.aiCool;
     model.shootCd = 60 + rng.next() * 60;
     if (model.archetype === "shielder") {
-      model.setWeapon({ kind: "lid", def: { melee: false, label: "ԿԱՓԱԿ" } });
+      model.setWeapon({ kind: "lid", def: { ...WEAPONS.lid, melee: false } });
     } else if (model.gunner) {
       model.setWeapon({ kind: "pistol", def: WEAPONS.pistol });
     }
@@ -404,7 +413,7 @@ export class GameplayScene extends Scene {
       const def = WEAPONS[cfg.weapon] || { melee: true, label: cfg.weapon };
       model.setWeapon({ kind: cfg.weapon, def, scale: model.weaponScale });
     } else if (model.archetype === "shielder") {
-      model.setWeapon({ kind: "lid", def: { melee: false, label: "ԿԱՓԱԿ" }, scale: model.weaponScale });
+      model.setWeapon({ kind: "lid", def: { ...WEAPONS.lid, melee: false }, scale: model.weaponScale });
     } else if (model.gunner) {
       model.setWeapon({ kind: "pistol", def: WEAPONS.pistol, scale: model.weaponScale });
     }
@@ -610,6 +619,7 @@ export class GameplayScene extends Scene {
   }
 
   onWaveCleared() {
+    this.hud?.setObjective("");
     const w = this.game.wave;
     const pm = this.playerModel;
     if (pm) {
@@ -720,11 +730,7 @@ export class GameplayScene extends Scene {
             if (this.playerModel.z > 0) {
               this.playerModel.tryAirKick();
             } else if (w && w.kind === "pistol") {
-              if (this.playerModel.state === "idle" || this.playerModel.state === "walk") {
-                this.combat.fireBullet(this.playerModel, this.playerModel.facing);
-                w.ammo--;
-                if (w.ammo <= 0) this.playerModel.setWeapon(null);
-              }
+              this.combat.tryShoot();
             } else {
               this.playerModel.tryAttack("punch");
             }
@@ -746,9 +752,9 @@ export class GameplayScene extends Scene {
         if (this.playerModel) {
           if (this.game.buffs.speed > 0) this.game.buffs.speed -= dt;
           if (this.game.buffs.rage > 0) this.game.buffs.rage -= dt;
-          
-          this.playerModel.speed = BASE_SPEED * (this.game.buffs.speed > 0 ? 1.5 : 1);
-          this.playerModel.power = this.game.buffs.rage > 0 ? 2 : 1;
+
+          this.playerModel.speed = (this.playerModel.baseSpeed ?? BASE_SPEED) * (this.game.buffs.speed > 0 ? 1.5 : 1);
+          this.playerModel.power = (this.playerModel.basePower ?? 1) * (this.game.buffs.rage > 0 ? 2 : 1);
         }
 
         if (this.game.mode === "playing" && this.game.spawnQueue.length > 0) {
@@ -814,12 +820,21 @@ export class GameplayScene extends Scene {
           let nearest = 1e9;
           for (const lx of this.bg.lampXs) nearest = Math.min(nearest, Math.abs(f.x - lx));
           f.lampGlow = Math.max(0, 1 - nearest / 150);
-          // landing dust (jumps, knockdowns, deaths from height)
-          if (f.justLanded > 8) this.particles.dust(f.x, f.y, 6);
+          // landing dust (jumps, knockdowns, deaths from height) — one-shot per landing
+          if (f.landedBurst) {
+            f.landedBurst = false;
+            this.particles.dust(f.x, f.y, 6);
+          }
         }
-        // running kicks up dust
-        if (this.playerModel && this.playerModel.state === "walk" && this.playerModel.z === 0 && Math.floor(this.frame) % 11 === 0) {
-          this.particles.dust(this.playerModel.x - this.playerModel.facing * 10, this.playerModel.y, 1);
+        // running kicks up dust (dt-scaled so 120Hz/144Hz matches 60Hz)
+        if (this.playerModel && this.playerModel.state === "walk" && this.playerModel.z === 0) {
+          this.walkDustTimer -= dt;
+          if (this.walkDustTimer <= 0) {
+            this.walkDustTimer = 11;
+            this.particles.dust(this.playerModel.x - this.playerModel.facing * 10, this.playerModel.y, 1);
+          }
+        } else {
+          this.walkDustTimer = 0;
         }
         // boss enrage at half health
         for (const e of this.enemies) {
@@ -854,8 +869,23 @@ export class GameplayScene extends Scene {
           this.despawn("enemy", e);
         }
 
-        if (!this.studio && this.game.mode === "playing" && this.game.spawnQueue.length === 0 && this.enemies.length === 0 && this.playerModel && this.playerModel.alive) {
-          this.onWaveCleared();
+        const waveDefeated = !this.studio && this.game.mode === "playing" && this.game.spawnQueue.length === 0
+          && this.enemies.length === 0 && this.playerModel && this.playerModel.alive;
+        const pendingMedal = waveDefeated ? this.pickups.find((p) => p.type === "medal") ?? null : null;
+        if (pendingMedal) {
+          const left = pendingMedal.x < this.playerModel.x - 40 ? "← " : "";
+          const right = pendingMedal.x > this.playerModel.x + 40 ? " →" : "";
+          this.hud.setObjective(`${left}ՎԵՐՑՐՈՒ ՄԵԴԱԼԸ · PICK UP THE MEDAL${right}`);
+        } else {
+          this.hud.setObjective("");
+        }
+
+        if (waveDefeated && !pendingMedal) {
+          if (this.game.waveClearDelay > 0) {
+            this.game.waveClearDelay -= dt;
+          } else {
+            this.onWaveCleared();
+          }
         }
 
         if (this.playerModel && !this.playerModel.alive && this.game.mode !== "gameover") {
@@ -869,7 +899,7 @@ export class GameplayScene extends Scene {
 
     this.updateCamera(dt);
     const boss = this.enemies.find((e) => e.boss && e.alive);
-    this.hud.updateView(this.game, this.playerModel, boss);
+    this.hud.updateView(this.game, this.playerModel, boss, dt);
     this.overlay.updateView(this.frame, this.game.mode);
   }
 

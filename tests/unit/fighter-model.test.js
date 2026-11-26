@@ -72,3 +72,31 @@ test("AI attacks from where its punch would actually land", () => {
   e.updateAI(1, player, [e]);
   assert.equal(e.state, "attack");
 });
+
+test("melee weapon hook preserves weapon reach and adds hook finisher bonus", () => {
+  const p = fighter({ x: 0, y: 470, isPlayer: true, weapon: { kind: "stick", def: WEAPONS.stick, uses: 3 } });
+  Object.assign(p, { state: "attack", attackKind: "hook", attackTimer: ATTACKS.hook.from, hitDone: false });
+  const hit = p.getActiveHit();
+  assert.equal(hit.range, WEAPONS.stick.range * p.scaleF);
+  assert.equal(hit.dmg, WEAPONS.stick.dmg + (ATTACKS.hook.dmg - ATTACKS.punch.dmg));
+  assert.equal(hit.kb, Math.max(WEAPONS.stick.kb, ATTACKS.hook.kb));
+  assert.equal(hit.weapon.kind, "stick");
+});
+
+test("knocked-down player gets mercy frames and cannot be air-juggled", () => {
+  const p = fighter({ x: 0, y: 470, isPlayer: true, hp: 100 });
+  p.applyHit(5, 1, 6, true);
+  assert.equal(p.state, "down");
+  assert.ok(p.invul >= 35, "player receives mercy frames on knockdown");
+  p.invul = 0;
+  p.z = 20;
+  assert.equal(p.vulnerable, false, "player cannot be juggled while airborne in down state");
+});
+
+test("landing from height sets a one-shot landedBurst flag", () => {
+  const p = fighter({ x: 0, y: 470, isPlayer: true });
+  p.jump();
+  while (p.z > 0) p.update(1);
+  assert.equal(p.landedBurst, true);
+  assert.ok(p.justLanded > 0);
+});

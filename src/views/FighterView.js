@@ -1,6 +1,6 @@
 import { Container, Graphics, Sprite, Text } from "pixi.js";
 import { ARM_FONT, PALETTES, CHAR_SCALE, BASE_SPEED } from "../core/Constants.js";
-import { ATTACKS, RECOIL, WEAPONS, HIT } from "../data/combat.js";
+import { ATTACKS, RECOIL, WEAPONS, HIT, SUPER } from "../data/combat.js";
 import { ITEMS, handLength } from "../data/items.js";
 import { textureManager } from "../core/TextureManager.js";
 
@@ -13,8 +13,6 @@ const FALL_ANGLE = 1.45;
 // visible reach in line with the hit reach of ATTACKS.punch.
 const PUNCH_FORESHORTEN = 0.3;
 const PUNCH_ARM_ROTATION = -1.65;
-// Hurtbox radius × reach-ahead of a scale-1 target: part of every melee hit reach.
-const NOMINAL_TARGET_REACH = 16 * CHAR_SCALE * HIT.reachAhead;
 
 function createSprite(tex) {
   return textureManager.createSprite(tex);
@@ -141,19 +139,20 @@ export class FighterView extends Container {
     this.weaponItem = item;
     this.weaponSprite.visible = true;
     this.applyWeaponScale(weapon.scale ?? this.weaponScale ?? 1);
+  }
 
-    // Angle at the moment of impact that puts the weapon's tip on its hit reach, so a
-    // swing never visibly passes through an enemy it doesn't damage.
-    const def = WEAPONS[weapon.kind];
-    if (def?.melee) {
-      const reach = def.range + NOMINAL_TARGET_REACH / this.scaleF;
-      const fist = this.frontArm.x + Math.sin(-PUNCH_ARM_ROTATION) * this.handY * (1 - PUNCH_FORESHORTEN);
-      const tipLength = (tex.content.bottom - item.grip[1]) * this.weaponSprite.scale.y;
-      const forward = Math.max(0, Math.min(1, (reach - fist) / tipLength));
-      this.weaponImpact = -Math.asin(forward) - PUNCH_ARM_ROTATION;
-    } else {
-      this.weaponImpact = item.carry;
-    }
+  /** Impact rotation matching live weapon range and HIT.reachAhead so Balance edits apply immediately. */
+  weaponImpactAngle(kind) {
+    const def = WEAPONS[kind];
+    const item = ITEMS[kind];
+    const tex = this.weaponSprite.texture;
+    if (!def?.melee || !item || !tex?.content) return item?.carry ?? 0;
+    const nominalTargetReach = 16 * CHAR_SCALE * HIT.reachAhead;
+    const reach = def.range + nominalTargetReach / this.scaleF;
+    const fist = this.frontArm.x + Math.sin(-PUNCH_ARM_ROTATION) * this.handY * (1 - PUNCH_FORESHORTEN);
+    const tipLength = (tex.content.bottom - item.grip[1]) * this.weaponSprite.scale.y;
+    const forward = tipLength > 0 ? Math.max(0, Math.min(1, (reach - fist) / tipLength)) : 0;
+    return -Math.asin(forward) - PUNCH_ARM_ROTATION;
   }
 
   applyWeaponScale(mul) {
@@ -176,9 +175,11 @@ export class FighterView extends Container {
     const hand = this.handY * FA.scale.y;
     this.weaponSprite.position.set(FA.x - Math.sin(FA.rotation) * hand, FA.y + Math.cos(FA.rotation) * hand);
     let rel = this.weaponItem.carry;
+    const isMeleeSwing = model.state === "attack" && (model.attackKind === "punch" || model.attackKind === "hook") && model.weapon?.def?.melee;
     if (model.state === "recoil" && model.recoilKind === "shoot") rel = 0;
-    else if (model.state === "attack" && model.attackKind === "punch" && model.weapon?.def?.melee) {
-      rel = this.weaponItem.carry + (this.weaponImpact - this.weaponItem.carry) * this.punchExtension;
+    else if (isMeleeSwing) {
+      const impact = this.weaponImpactAngle(model.weapon.kind);
+      rel = this.weaponItem.carry + (impact - this.weaponItem.carry) * this.punchExtension;
     }
     this.weaponSprite.rotation = FA.rotation + rel;
   }
@@ -225,7 +226,7 @@ export class FighterView extends Container {
 
     // Tint pipeline: impact flash > enrage pulse > buffs > lamp glow
     let baseTint = model.isPlayer
-      ? (model.power > 1 ? 0xffc36b : (model.speed > BASE_SPEED ? 0xc8e8ff : 0xffffff))
+      ? (model.power > (model.basePower ?? 1) ? 0xffc36b : (model.speed > (model.baseSpeed ?? BASE_SPEED) ? 0xc8e8ff : 0xffffff))
       : 0xffffff;
     if (model.enraged) {
       baseTint = Math.sin(model.t * 0.2) > 0 ? 0xff9a8a : 0xffd0c0;
@@ -246,6 +247,7 @@ export class FighterView extends Container {
     }
 
     this.body.alpha = model.invul > 0 && Math.floor(model.t / 3) % 2 === 0 ? 0.5 : 1;
+    if (model.state !== "dead") this.alpha = 1;
 
     const weaponKind = model.weapon ? model.weapon.kind : null;
     if (this.currentWeaponKind !== weaponKind) {
@@ -317,16 +319,18 @@ export class FighterView extends Container {
         ext = Math.max(0, Math.min(1, ext));
 
         if (model.attackKind === "punch" || model.attackKind === "hook") {
-          const power = model.attackKind === "hook" ? 1.25 : 1;
-          FA.rotation = restArm + (PUNCH_ARM_ROTATION * power - restArm) * ext;
-          if (model.attackKind === "punch") {
+          const isMeleeHook = model.attackKind === "hook" && model.weapon?.def?.melee;
+          const armPower = model.attackKind === "hook" && !isMeleeHook ? 1.25 : 1;
+          const bodyPower = model.attackKind === "hook" ? 1.25 : 1;
+          FA.rotation = restArm + (PUNCH_ARM_ROTATION * armPower - restArm) * ext;
+          if (model.attackKind === "punch" || isMeleeHook) {
             FA.scale.y = 1 - PUNCH_FORESHORTEN * ext;
             this.punchExtension = ext;
           }
-          BA.rotation = restArm + 0.5 * power * ext;
+          BA.rotation = restArm + 0.5 * bodyPower * ext;
           FL.rotation = 0.2 * ext;
           BL.rotation = -0.2 * ext;
-          lean = 0.1 * power * ext;
+          lean = 0.1 * bodyPower * ext;
         } else {
           FL.rotation = -1.6 * ext;
           BL.rotation = 0.3 * ext;
@@ -407,7 +411,8 @@ export class FighterView extends Container {
     }
 
     if (model.superSpin > 0) {
-      lean = (1 - model.superSpin / 20) * Math.PI * 4;
+      const spinDur = SUPER.spin > 0 ? SUPER.spin : 20;
+      lean = (1 - model.superSpin / spinDur) * Math.PI * 4;
       this.body.y -= 4;
       FA.rotation = -1.4;
       BA.rotation = 1.4;
