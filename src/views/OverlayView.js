@@ -1,5 +1,5 @@
 import { Container, Graphics, Text } from "pixi.js";
-import { W, H, ARM_FONT } from "../core/Constants.js";
+import { W, H, ARM_FONT, CHAPTERS } from "../core/Constants.js";
 
 function makeText(text, size, fill, weight = "700") {
   return new Text({
@@ -40,45 +40,76 @@ export class OverlayView extends Container {
     this.titleInfo.anchor.set(0.5);
     this.titleInfo.position.set(W / 2, 380);
 
-    this.addChild(this.titleBig, this.titleSub, this.titlePrompt, this.titleInfo);
+    this.extraText = makeText("", 13, 0xffd98a, "700");
+    this.extraText.anchor.set(0.5, 0);
+    this.extraText.position.set(W / 2, 412);
+    this.extraText.style.align = "center";
+    this.extraText.style.lineHeight = 20;
+
+    this.addChild(this.titleBig, this.titleSub, this.titlePrompt, this.titleInfo, this.extraText);
   }
 
-  showTitle() {
+  formatScores(progress, isNewBest = false) {
+    const lines = [];
+    if (isNewBest) lines.push("★ ՆՈՐ ՌԵԿՈՐԴ · NEW HIGH SCORE! ★");
+    const top = progress?.highScores?.slice(0, 3) ?? [];
+    if (top.length) {
+      lines.push("TOP SCORES: " + top.map((r, i) => `#${i + 1} ${r.score} (W${r.wave})`).join("   ·   "));
+    }
+    return lines.join("\n");
+  }
+
+  showTitle(progress = null, selectedChapter = 1) {
     this.visible = true;
     this.titleBig.text = "ԵՐԵՎԱՆ HOOD";
     this.titleSub.text = "ԿՈՆԴ · KOND STREET BRAWLER";
     this.titlePrompt.text = "PRESS ANY KEY";
     this.titleInfo.text = "Վերադարձրու պապիկի մեդալը · Bring grandpa's medal home";
+
+    const lines = [];
+    const unlocked = progress?.unlockedChapter ?? 1;
+    if (unlocked > 1) {
+      const items = [1, 2, 3].filter((c) => c <= unlocked)
+        .map((c) => (c === selectedChapter ? `▸ [${c}] ${CHAPTERS[c]}` : `[${c}] ${CHAPTERS[c]}`));
+      lines.push(`${items.join("   ·   ")}`);
+      lines.push("← / → or 1–3 select chapter");
+    }
+    const best = progress?.highScores?.[0];
+    if (best) lines.push(`BEST SCORE: ${best.score} (WAVE ${best.wave})`);
+    this.extraText.text = lines.join("\n");
   }
 
-  showGameOver(score, wave) {
+  showGameOver(score, wave, meta = null) {
     this.visible = true;
     this.titleBig.text = "GAME OVER";
     this.titleSub.text = `ԽԱՂՆ ԱՎԱՐՏՎԵՑ · ՀԱՇԻՎ ${score}`;
-    this.titlePrompt.text = "R / ENTER — RESTART";
+    this.titlePrompt.text = "R / ENTER — RESTART · T — TITLE";
     this.titleInfo.text = `Հասար ալիք ${wave} · You reached wave ${wave}`;
-    
+    this.extraText.text = this.formatScores(meta?.progress, meta?.isNewBest);
+
     this.titleBig.position.set(W / 2, 170);
     this.titlePrompt.alpha = 1;
   }
 
-  showVictory(score) {
+  showVictory(score, meta = null) {
     this.visible = true;
     this.titleBig.text = "ՀԱՂԹԱՆԱԿ";
     this.titleSub.text = `VICTORY · ՀԱՇԻՎ ${score}`;
-    this.titlePrompt.text = "ENTER — ENDLESS MODE · R — RESTART";
+    this.titlePrompt.text = "ENTER — ENDLESS · R — RESTART · T — TITLE";
     this.titleInfo.text = "Մեդալը տանն է, թաղը՝ ազատ · The medal is home, the hood is free";
-    
+    this.extraText.text = this.formatScores(meta?.progress, meta?.isNewBest);
+
     this.titleBig.position.set(W / 2, 170);
     this.titlePrompt.alpha = 1;
   }
 
-  showPause(muted) {
+  showPause(muted, musicMuted = false) {
     this.visible = true;
     this.titleBig.text = "ԴԱԴԱՐ";
     this.titleSub.text = "PAUSED";
-    this.titlePrompt.text = "ESC / ENTER — CONTINUE";
-    this.titleInfo.text = `M — ${muted ? "ձայնը միացնել · sound on" : "ձայնը անջատել · sound off"}`;
+    this.titlePrompt.text = "ESC / ENTER — CONTINUE · T — TITLE";
+    this.titleInfo.text = `M — ${muted ? "ձայնը միացնել" : "ձայնը անջատել"}  ·  B — ${musicMuted ? "երաժշտ. միացնել" : "երաժշտ. անջատել"}`;
+    this.extraText.text = "";
     this.titleBig.position.set(W / 2, 170);
     this.titlePrompt.alpha = 1;
   }

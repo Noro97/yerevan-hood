@@ -1,6 +1,6 @@
 import { rng } from "../core/Random.js";
 import { GRAVITY, JUMP_VEL, CHAR_SCALE, FLOOR_TOP, FLOOR_BOTTOM, WORLD_W } from "../core/Constants.js";
-import { ATTACKS, AIR_KICK, AI, COMBAT_DEPTH_BAND, HIT, RECOIL } from "../data/combat.js";
+import { ATTACKS, AIR_KICK, AI, BOSS_SPECIAL, COMBAT_DEPTH_BAND, HIT, RECOIL, TELEGRAPH } from "../data/combat.js";
 
 const DEFAULT_BOUNDS = { top: FLOOR_TOP, bottom: FLOOR_BOTTOM, left: 40, right: WORLD_W - 40 };
 
@@ -26,10 +26,13 @@ export class FighterModel {
     this.basePower = null;
     this.facing = isPlayer ? 1 : -1;
 
-    this.state = "idle"; // idle | walk | attack | recoil | hurt | roll | down | rise | dead
+    this.state = "idle"; // idle | walk | telegraph | attack | recoil | hurt | roll | down | rise | dead
     this.t = Math.floor(x % 60); // Desync animation loops
     this.attackKind = null;
     this.attackTimer = 0;
+    this.telegraphKind = null; // null | lunge | shoot | charge | sweep | toss | burst
+    this.telegraphTimer = 0;
+    this.telegraphDur = 0;
     this.recoilKind = null;
     this.recoilTimer = 0;
     this.hitDone = false;
@@ -64,12 +67,17 @@ export class FighterModel {
     this.removed = false;
 
     this.boss = false;
+    this.bossId = null; // null | gago | mado | vacho
+    this.specialCd = 0;
+    this.burstLeft = 0;
+    this.burstTimer = 0;
     this.gunner = false;
     this.dummy = false;
     this.weaponScale = 1.0;
     this.aiCool = 0;
     this.shootCd = 0;
     this.triggerShoot = false;
+    this.triggerThrow = null;
     this.aiTimer = 0;
     this.aiSide = rng.next() < 0.5 ? -1 : 1;
     this.aiOffY = 0;
@@ -117,6 +125,14 @@ export class FighterModel {
     return true;
   }
 
+  /** Internal attack start (used by both tryAttack and telegraph completion). */
+  beginAttack(kind) {
+    this.state = "attack";
+    this.attackKind = kind;
+    this.attackTimer = 0;
+    this.hitDone = false;
+  }
+
   tryAttack(kind) {
     if (!this.canAct) return false;
     // player punch strings chain into a hook on the 3rd press
@@ -127,11 +143,28 @@ export class FighterModel {
         this.chain = -1; // next punch restarts the string
       }
     }
-    this.state = "attack";
-    this.attackKind = kind;
-    this.attackTimer = 0;
-    this.hitDone = false;
+    this.beginAttack(kind);
     return true;
+  }
+
+  /** Interruptible wind-up cue before a dangerous enemy or boss move. */
+  startTelegraph(kind, duration) {
+    this.state = "telegraph";
+    this.telegraphKind = kind;
+    this.telegraphTimer = duration;
+    this.telegraphDur = duration;
+    this.attackKind = null;
+    this.hitDone = true;
+  }
+
+  clearPendingActions() {
+    this.telegraphKind = null;
+    this.telegraphTimer = 0;
+    this.telegraphDur = 0;
+    this.burstLeft = 0;
+    this.burstTimer = 0;
+    this.triggerShoot = false;
+    this.triggerThrow = null;
   }
 
   tryRoll() {
@@ -158,6 +191,7 @@ export class FighterModel {
 
   /** Immediate death regardless of invulnerability or knockdown (studio, kill-all). */
   kill() {
+    this.clearPendingActions();
     this.hp = 0;
     this.state = "dead";
     this.deadTimer = 0;
@@ -200,13 +234,15 @@ export class FighterModel {
       dmg: Math.round(dmg * this.power),
       kb,
       kind: this.attackKind,
-      knockdown: false,
+      knockdown: Boolean(a.knockdown),
+      extraLane: a.extraLane || 0,
       weapon: isMeleeWeapon ? w : null,
     };
   }
 
   applyHit(dmg, dir, kb, knockdown = false) {
     if (!this.vulnerable) return false;
+    this.clearPendingActions();
     // airborne juggle: keep them floating, no state change
     if (this.state === "down" && this.z > 8) {
       this.hp -= dmg;
@@ -259,9 +295,10 @@ export class FighterModel {
       this.setMove(0, 0);
       return;
     }
-    if (this.state === "attack" || this.state === "recoil" || this.state === "hurt" || this.state === "down" || this.state === "rise") return;
+    if (this.state !== "idle" && this.state !== "walk") return;
 
     this.aiTimer -= dt;
+    if (this.specialCd > 0) this.specialCd -= dt;
     if (this.aiTimer <= 0) {
       this.aiTimer = AI.retargetMin + rng.next() * AI.retargetRange;
       this.aiSide = this.x >= playerModel.x ? 1 : -1;
@@ -295,12 +332,16 @@ export class FighterModel {
     }
     this.setMove(Math.max(-1, Math.min(1, mx)), Math.max(-1, Math.min(1, my)));
 
+    if (this.boss && this.bossId && this.specialCd <= 0 && this.cooldown <= 0 && Math.abs(pdx) <= BOSS_SPECIAL.maxRange) {
+      if (this.tryBossSpecial(pdx, laneDiff)) return;
+    }
+
     if (this.gunner) {
       this.shootCd -= dt;
       if (this.shootCd <= 0 && laneDiff < AI.shootLane * this.scaleF && Math.abs(pdx) > AI.shootMinDistance) {
         this.facing = Math.sign(pdx) || this.facing;
-        this.triggerShoot = true; // the scene spawns the bullet
         this.shootCd = AI.shootCooldownMin + rng.next() * AI.shootCooldownRange;
+        this.startTelegraph("shoot", TELEGRAPH.gunner);
       } else if (Math.abs(pdx) < this.punchReach(playerModel) && laneDiff < attackLane && this.cooldown <= 0) {
         // close-range pistol whip
         this.facing = Math.sign(pdx) || this.facing;
@@ -308,11 +349,85 @@ export class FighterModel {
       }
     } else if (Math.abs(pdx) < reach && laneDiff < attackLane && this.cooldown <= 0) {
       this.facing = Math.sign(pdx) || this.facing;
-      const kind =
-        this.archetype === "grappler" ? "kick"
-        : this.archetype === "rusher" ? "punch"
-        : rng.next() < AI.punchChance ? "punch" : "kick";
-      this.tryAttack(kind);
+      if (this.archetype === "rusher") {
+        this.startTelegraph("lunge", TELEGRAPH.rusher);
+      } else {
+        const kind =
+          this.archetype === "grappler" ? "kick"
+          : rng.next() < AI.punchChance ? "punch" : "kick";
+        this.tryAttack(kind);
+      }
+    }
+  }
+
+  /** Distinct chapter boss signature moves: Gago charge, Mado sweep/bottle toss, Vacho pistol burst/charge. */
+  tryBossSpecial(pdx, laneDiff) {
+    const absX = Math.abs(pdx);
+    const cd = this.enraged ? BOSS_SPECIAL.enragedCooldown : BOSS_SPECIAL.cooldown;
+    const laneTol = 42 * this.scaleF;
+    const facing = Math.sign(pdx) || this.facing;
+
+    if (this.bossId === "gago") {
+      if (absX >= BOSS_SPECIAL.chargeMinDist && absX <= BOSS_SPECIAL.chargeMaxDist && laneDiff < laneTol) {
+        this.facing = facing;
+        this.specialCd = cd;
+        this.startTelegraph("charge", TELEGRAPH.boss);
+        return true;
+      }
+    } else if (this.bossId === "mado") {
+      if (absX <= BOSS_SPECIAL.sweepMaxDist && laneDiff < laneTol) {
+        this.facing = facing;
+        this.specialCd = cd;
+        this.startTelegraph("sweep", TELEGRAPH.boss);
+        return true;
+      }
+      if (absX > BOSS_SPECIAL.sweepMaxDist && laneDiff < 32 * this.scaleF) {
+        this.facing = facing;
+        this.specialCd = cd;
+        this.startTelegraph("toss", TELEGRAPH.boss);
+        return true;
+      }
+    } else if (this.bossId === "vacho") {
+      if (absX >= BOSS_SPECIAL.burstMinDist && laneDiff < 28 * this.scaleF) {
+        this.facing = facing;
+        this.specialCd = cd;
+        this.startTelegraph("burst", TELEGRAPH.boss);
+        return true;
+      }
+      if (absX < BOSS_SPECIAL.burstMinDist && laneDiff < laneTol) {
+        this.facing = facing;
+        this.specialCd = cd;
+        this.startTelegraph("charge", Math.max(12, TELEGRAPH.boss - 4));
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Executes the move whose telegraph wind-up just completed. */
+  finishTelegraph() {
+    const kind = this.telegraphKind;
+    this.telegraphKind = null;
+    this.telegraphTimer = 0;
+    this.telegraphDur = 0;
+    if (kind === "lunge") {
+      this.beginAttack("punch");
+    } else if (kind === "charge" || kind === "sweep") {
+      this.beginAttack(kind);
+    } else if (kind === "shoot") {
+      this.state = "idle";
+      this.triggerShoot = true;
+    } else if (kind === "toss") {
+      this.state = "idle";
+      this.triggerThrow = "bottle";
+    } else if (kind === "burst") {
+      this.state = "idle";
+      const total = this.enraged ? BOSS_SPECIAL.enragedBurstShots : BOSS_SPECIAL.burstShots;
+      this.burstLeft = Math.max(0, total - 1);
+      this.burstTimer = BOSS_SPECIAL.burstGap;
+      this.triggerShoot = true;
+    } else {
+      this.state = "idle";
     }
   }
 
@@ -378,6 +493,13 @@ export class FighterModel {
         this.y += this.vy * dt;
         break;
       }
+      case "telegraph": {
+        this.vx *= Math.pow(0.75, dt);
+        this.vy *= Math.pow(0.75, dt);
+        this.telegraphTimer -= dt;
+        if (this.telegraphTimer <= 0) this.finishTelegraph();
+        break;
+      }
       case "attack": {
         this.vx *= Math.pow(0.8, dt);
         this.vy *= Math.pow(0.8, dt);
@@ -399,6 +521,15 @@ export class FighterModel {
       case "recoil": {
         this.vx *= Math.pow(0.8, dt);
         this.vy *= Math.pow(0.8, dt);
+        if (this.recoilKind === "shoot" && this.burstLeft > 0) {
+          this.burstTimer -= dt;
+          if (this.burstTimer <= 0) {
+            this.burstLeft--;
+            this.burstTimer = BOSS_SPECIAL.burstGap;
+            this.triggerShoot = true;
+            break;
+          }
+        }
         this.recoilTimer -= dt;
         if (this.recoilTimer <= 0) {
           this.state = "idle";

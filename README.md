@@ -39,18 +39,20 @@ Then open the printed localhost URL. For the testing studio see [Development & t
 | U | **ԿԱՅԾԱԿ super** — whirlwind that floors everyone nearby (needs a full meter) |
 | Esc | Pause / resume (also pauses when you switch tabs) |
 | M | Sound on / off |
+| B | Music (BGM) on / off |
 | J / Space / Enter | Advance dialogue — hold to skip it |
-| R / Enter | Restart · Enter at victory = endless mode |
+| R / Enter / T | Restart · Enter at victory = endless mode · T = return to title |
+| ← → / 1–3 (title) | Select unlocked chapter |
 
 Items are picked up by walking over them. Landing hits charges the gold super meter.
 
 ### Enemy archetypes
 
-- **Rushers** (maroon shirt and apron) sprint in with long lunging punches — roll through them.
+- **Rushers** (maroon shirt and apron) telegraph a crouch wind-up before sprinting in with long lunging punches — interrupt or roll through them.
 - **Grapplers** (big, green) are slow but their grab always slams you down — and knocks your weapon loose.
-- **Shielders** (blue, trash-can lid) block frontal hits down to scraps — flank them, floor them, or juggle them.
-- **Gunners** (red) keep range and shoot; jump the bullets.
-- **Bosses** enrage at half health: faster, harder, angrier.
+- **Shielders** (blue, trash-can lid) block frontal hits, bullets, and throws down to scraps — flank them, floor them, or juggle them.
+- **Gunners** (red) keep range, flash a brief aim cue, and shoot; jump the bullets.
+- **Bosses** each bring a signature attack (**Gago** shoulder charge, **Mado** wide sweep & bottle toss, **Sev Vacho** Makarov burst & rush) and enrage at half health for faster specials and harder hits.
 
 ### Health & damage
 
@@ -79,8 +81,8 @@ Inspired by the genre classics — Streets of Rage's disposable weapons and food
 
 | Item | Effect |
 | --- | --- |
-| Shawarma | +30 HP |
-| Khorovats skewer | Full heal |
+| Shawarma | +30 HP (or +100 score at full HP) |
+| Khorovats skewer | Full heal (or +200 score at full HP) |
 | Tan (yogurt drink) | Speed boost, 10 s |
 | Ararat cognac | RAGE — double damage, 8 s |
 | Coin | +75 score |

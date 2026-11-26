@@ -67,8 +67,13 @@ export class ScreensPanel {
         }, "Sample popups (stacked)")),
       h("h3", {}, "Sound board"),
       h("div", { class: "row wrap" }, SOUNDS.map((name) => h("button", { onClick: () => sfx[name]() }, name))),
+      h("div", { class: "row wrap" },
+        [1, 2, 3].map((ch) => h("button", { onClick: () => { sfx.unlock(); sfx.setMusicPaused(false); sfx.startMusic(ch); } }, `BGM Ch.${ch}`)),
+        h("button", { onClick: () => sfx.stopMusic() }, "Stop BGM")),
       h("div", { class: "row" }, "volume",
         h("input", { type: "range", min: 0, max: 1, step: 0.05, value: sfx.volume, onInput: (e) => sfx.setVolume(Number(e.target.value)) })),
+      h("div", { class: "row" }, "music",
+        h("input", { type: "range", min: 0, max: 1, step: 0.05, value: sfx.musicVolume, onInput: (e) => sfx.setMusicVolume(Number(e.target.value)) })),
       h("p", { class: "muted" }, "Previews change the live scene; use Reset to get back to a clean street."));
   }
 }

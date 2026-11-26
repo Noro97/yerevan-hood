@@ -81,6 +81,22 @@ export class FighterView extends Container {
         tag.y = -158 * this.scaleF;
         this.addChild(tag);
       }
+
+      // Pre-allocated telegraph warning mark (positioned above both HP bar and boss name tag)
+      this.telegraphMark = new Text({
+        text: "!",
+        style: {
+          fontFamily: ARM_FONT,
+          fontSize: 18,
+          fill: 0xffe14a,
+          fontWeight: "900",
+          stroke: { color: 0x120d1d, width: 3 },
+        },
+      });
+      this.telegraphMark.anchor.set(0.5, 1);
+      this.telegraphMark.y = -178 * this.scaleF;
+      this.telegraphMark.visible = false;
+      this.addChild(this.telegraphMark);
     }
   }
 
@@ -175,7 +191,9 @@ export class FighterView extends Container {
     this.weaponSprite.position.set(FA.x - Math.sin(FA.rotation) * hand, FA.y + Math.cos(FA.rotation) * hand);
     let rel = this.weaponItem.carry;
     const isMeleeSwing = model.state === "attack" && (model.attackKind === "punch" || model.attackKind === "hook") && model.weapon?.def?.melee;
-    if (model.state === "recoil" && model.recoilKind === "shoot") rel = 0;
+    const isGunAim = (model.state === "recoil" && model.recoilKind === "shoot")
+      || (model.state === "telegraph" && (model.telegraphKind === "shoot" || model.telegraphKind === "burst"));
+    if (isGunAim) rel = 0;
     else if (isMeleeSwing) {
       const impact = this.weaponImpactAngle(model.weapon.kind);
       rel = this.weaponItem.carry + (impact - this.weaponItem.carry) * this.punchExtension;
@@ -233,9 +251,20 @@ export class FighterView extends Container {
       const r = 0xff, gr = Math.round(0xff - 0x26 * k), b = Math.round(0xff - 0x60 * k);
       baseTint = (r << 16) | (gr << 8) | b;
     }
-    const tint = model.blockFlash > 0 ? 0x9fc0e0 : model.flash > 6 ? 0xffffff : model.flash > 0 ? 0xff5b5b : baseTint;
+    const telegraphTint = model.state === "telegraph"
+      ? (Math.sin(model.t * 0.7) > 0 ? 0xffe14a : 0xff9a6a)
+      : null;
+    const tint = model.blockFlash > 0 ? 0x9fc0e0 : model.flash > 6 ? 0xffffff : model.flash > 0 ? 0xff5b5b : (telegraphTint ?? baseTint);
     for (const sprite of this.tintables) {
       sprite.tint = tint;
+    }
+
+    if (this.telegraphMark) {
+      const showMark = model.state === "telegraph";
+      this.telegraphMark.visible = showMark;
+      if (showMark) {
+        this.telegraphMark.scale.set(1 + Math.sin(model.t * 0.7) * 0.16);
+      }
     }
 
     if (model.justLanded > 0) {
@@ -307,6 +336,26 @@ export class FighterView extends Container {
         }
         break;
       }
+      case "telegraph": {
+        const dur = model.telegraphDur || 18;
+        const p = Math.max(0, Math.min(1, 1 - model.telegraphTimer / dur));
+        if (model.telegraphKind === "shoot" || model.telegraphKind === "burst") {
+          FA.rotation = -1.55;
+          BA.rotation = restArm + 0.35;
+          FL.rotation = 0.2;
+          BL.rotation = -0.2;
+          lean = -0.06;
+        } else {
+          // coiled wind-up crouch before lunge, charge, sweep or bottle toss
+          FA.rotation = restArm + 0.95 * p;
+          BA.rotation = restArm - 0.55 * p;
+          FL.rotation = 0.35 * p;
+          BL.rotation = -0.35 * p;
+          lean = -0.2 * p;
+          this.body.y += 4 * p;
+        }
+        break;
+      }
       case "attack": {
         const dur = ATTACKS[model.attackKind]?.dur ?? 18;
         const p = Math.min(model.attackTimer / dur, 1);
@@ -316,10 +365,17 @@ export class FighterView extends Container {
         else ext = 1 - (p - 0.6) / 0.4;
         ext = Math.max(0, Math.min(1, ext));
 
-        if (model.attackKind === "punch" || model.attackKind === "hook") {
+        if (model.attackKind === "charge") {
+          FA.rotation = -1.1 * ext;
+          BA.rotation = 0.9 * ext;
+          FL.rotation = -0.7 * ext;
+          BL.rotation = 0.7 * ext;
+          lean = 0.32 * ext;
+          this.body.y -= 2 * ext;
+        } else if (model.attackKind === "punch" || model.attackKind === "hook" || model.attackKind === "sweep") {
           const isMeleeHook = model.attackKind === "hook" && model.weapon?.def?.melee;
-          const armPower = model.attackKind === "hook" && !isMeleeHook ? 1.25 : 1;
-          const bodyPower = model.attackKind === "hook" ? 1.25 : 1;
+          const armPower = model.attackKind === "sweep" ? 1.35 : (model.attackKind === "hook" && !isMeleeHook ? 1.25 : 1);
+          const bodyPower = model.attackKind === "sweep" ? 1.4 : (model.attackKind === "hook" ? 1.25 : 1);
           FA.rotation = restArm + (PUNCH_ARM_ROTATION * armPower - restArm) * ext;
           if (model.attackKind === "punch" || isMeleeHook) {
             FA.scale.y = 1 - PUNCH_FORESHORTEN * ext;

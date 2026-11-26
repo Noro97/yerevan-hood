@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { rng } from "../../src/core/Random.js";
-import { ATTACKS, WEAPONS, SCORE, SUPER, COMBO_WINDOW, LOOT_TABLE, PICKUP_EFFECTS, RECOIL } from "../../src/data/combat.js";
+import { ATTACKS, WEAPONS, SCORE, SUPER, COMBO_WINDOW, LOOT_TABLE, PICKUP_EFFECTS, RECOIL, BOSS_SPECIAL, COMBAT_DEPTH_BAND } from "../../src/data/combat.js";
 import { CrateModel } from "../../src/models/CrateModel.js";
 import { BulletModel } from "../../src/models/BulletModel.js";
 import { PickupModel } from "../../src/models/PickupModel.js";
@@ -278,4 +278,43 @@ test("thrown weapons respect boss knockdown resistance", () => {
     else resisted++;
   }
   assert.ok(resisted > 0 && floored > 0, `expected both resist (${resisted}) and knockdown (${floored})`);
+});
+
+test("food picked up at full HP awards bonus score and plays the coin chime", () => {
+  const { world, combat, events } = makeWorld();
+  assert.ok(combat.applyPickup(new PickupModel({ x: 300, y: 470, type: "shawarma" })));
+  assert.equal(world.game.score, PICKUP_EFFECTS.shawarmaFullBonus);
+  assert.ok(events.some(([k, v]) => k === "sound" && v === "coin"));
+
+  assert.ok(combat.applyPickup(new PickupModel({ x: 300, y: 470, type: "khorovats" })));
+  assert.equal(world.game.score, PICKUP_EFFECTS.shawarmaFullBonus + PICKUP_EFFECTS.khorovatsFullBonus);
+});
+
+test("enemy thrown bottle hits the player, respects lid block, and never awards player combo", () => {
+  const unblocked = makeWorld({ enemies: [{ x: 336, facing: -1 }] });
+  unblocked.combat.enemyThrow(unblocked.world.enemies[0], "bottle");
+  unblocked.combat.updateThrows(1);
+  assert.equal(unblocked.world.playerModel.hp, 100 - BOSS_SPECIAL.madoBottleDmg);
+  assert.equal(unblocked.world.game.combo, 0);
+  assert.equal(unblocked.world.pickups.length, 0);
+
+  const blocked = makeWorld({
+    player: { facing: 1, weapon: { kind: "lid", def: WEAPONS.lid, uses: 3 } },
+    enemies: [{ x: 336, facing: -1 }],
+  });
+  blocked.combat.enemyThrow(blocked.world.enemies[0], "bottle");
+  blocked.combat.updateThrows(1);
+  const chip = Math.max(1, Math.round(BOSS_SPECIAL.madoBottleDmg * 0.25));
+  assert.equal(blocked.world.playerModel.hp, 100 - chip);
+  assert.equal(blocked.world.playerModel.weapon.uses, 2);
+});
+
+test("boss sweep extraLane reaches targets outside the standard melee depth band", () => {
+  const { world, combat } = makeWorld({
+    enemies: [{ x: 340, y: 470 + COMBAT_DEPTH_BAND * 0.7 + 6, facing: -1 }],
+  });
+  const boss = world.enemies[0];
+  Object.assign(boss, { state: "attack", attackKind: "sweep", attackTimer: ATTACKS.sweep.from, hitDone: false });
+  combat.resolveHits();
+  assert.ok(world.playerModel.hp < 100, "sweep extraLane reached the player");
 });

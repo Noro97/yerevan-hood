@@ -13,10 +13,12 @@ export const ENEMY_ARCHETYPES = {
 };
 
 export const BOSSES = {
-  3: { boss: true, name: "ԳԱԳՈ", paletteKey: "thug1", hp: 120, speed: 1.5, power: 0.95, scale: 1.18, aiCool: 55 },
-  6: { boss: true, name: "ՄԱԴՈ", paletteKey: "thug3", hp: 180, speed: 1.4, power: 1.05, scale: 1.24, aiCool: 55 },
-  9: { boss: true, name: "ՍԵՎ ՎԱՉՈ", paletteKey: "boss", hp: 280, speed: 1.3, power: 1.2, scale: 1.34, aiCool: 55 },
+  3: { boss: true, bossId: "gago", name: "ԳԱԳՈ", paletteKey: "thug1", hp: 120, speed: 1.5, power: 0.95, scale: 1.18, aiCool: 55 },
+  6: { boss: true, bossId: "mado", name: "ՄԱԴՈ", paletteKey: "thug3", hp: 180, speed: 1.4, power: 1.05, scale: 1.24, aiCool: 55 },
+  9: { boss: true, bossId: "vacho", name: "ՍԵՎ ՎԱՉՈ", paletteKey: "boss", weapon: "pistol", hp: 280, speed: 1.3, power: 1.2, scale: 1.34, aiCool: 55 },
 };
+
+const ENDLESS_BOSS_IDS = ["gago", "mado", "vacho"];
 
 /** Presets shown in Studio's Spawn tab, derived from the same archetype and boss tables. */
 export const STUDIO_ENEMIES = {
@@ -41,10 +43,13 @@ export function bossNameFor(wave) {
 
 export function bossConfigFor(wave) {
   if (BOSSES[wave]) return { ...BOSSES[wave] };
+  const bossId = ENDLESS_BOSS_IDS[Math.max(0, Math.floor(wave / 3) - 1) % ENDLESS_BOSS_IDS.length];
   return {
     boss: true,
+    bossId,
     name: "BOSS",
     paletteKey: "boss",
+    ...(bossId === "vacho" ? { weapon: "pistol" } : {}),
     hp: 160 + wave * 20,
     speed: 1.25,
     power: 1.1 + wave * 0.05,

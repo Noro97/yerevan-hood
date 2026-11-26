@@ -47,8 +47,10 @@ Each chapter shifts the lighting mood (dusk → night → dawn).
 | U | **ԿԱՅԾԱԿ super** — whirlwind around Davo (needs a full meter) |
 | Esc | Pause / resume (the game also pauses when the tab is hidden) |
 | M | Sound on / off (remembered) |
+| B | Music (BGM) on / off (remembered) |
 | J / Space / Enter | Advance dialogue — **hold** to skip the whole conversation |
-| R / Enter | Restart after game over · Enter on victory → Endless mode |
+| R / Enter / T | Restart after game over · Enter on victory → Endless mode · T → Title screen |
+| ← → / 1–3 (title) | Select unlocked chapter (progress & top-5 high scores saved in `localStorage`) |
 
 **Combo string:** J·J·J chains punch → punch → **hook** when each press lands inside
 the chain window that opens after the previous swing. Holding a melee weapon applies
@@ -110,8 +112,8 @@ one table in `src/data/items.js`.
 
 | Item | Effect |
 |---|---|
-| Shawarma | +30 HP |
-| Khorovats skewer | Full heal |
+| Shawarma | +30 HP (or +100 bonus score at full HP) |
+| Khorovats skewer | Full heal (or +200 bonus score at full HP) |
 | Tan (yogurt drink) | Speed ×1.5 for ~10 s |
 | Ararat cognac | RAGE — damage ×2 for ~8 s |
 | Coin | +75 score |
@@ -132,10 +134,15 @@ two punches, or one bullet or thrown weapon.
   **grapplers** (wave 3+, tanky, every hit floors you), **shielders** (wave 5+, lid
   blocks frontal hits — flank, floor or juggle them), **gunners** (wave 4+, keep
   their distance and shoot; pistol-whip when cornered).
-- **Bosses** on waves 3 / 6 / 9; endless mode spawns a scaling boss every 3rd wave.
-  Boss KOs trigger a camera **zoom punch**.
-- **Enemy AI** walks to a standoff point beside the player and attacks once its punch
-  would actually land (it uses the real hit reach and lane).
+- **Bosses** on waves 3 / 6 / 9; endless mode spawns a scaling boss every 3rd wave
+  cycling signature patterns. Each boss brings telegraphed special moves (**Gago**:
+  shoulder charge; **Mado**: wide extra-lane sweep and bottle toss; **Sev Vacho**:
+  2-shot Makarov burst, 3-shot when enraged, plus close charge). Boss KOs trigger a
+  camera **zoom punch**.
+- **Enemy AI & telegraphs:** melee enemies walk to a standoff point beside the player
+  and attack once their punch would land; rushers, gunners, and boss specials flash an
+  interruptible `!` wind-up (`state = "telegraph"`) before executing. Off-screen living
+  enemies show directional `◀ N` / `N ▶` edge indicators on the HUD.
 
 ### 3.6 Scoring, combos & super
 Points for punches, kicks and ranged hits; kills give a base plus a per-wave bonus
@@ -170,11 +177,13 @@ A lightweight 2.5D model on `FighterModel`:
   fighters near street lamps; landing squash-and-stretch; roll and super spin poses.
 
 ### 3.9 Audio
-`SoundManager` (singleton `sfx`) synthesizes every sound with oscillators and a
-cached filtered-noise buffer: swing, hit, heavy hit, clang, gunshot, crate / glass
-break, coin, pickup, super, hurt, KO, wave. Everything goes through one master gain
-node (mute with M, volume in the studio). The AudioContext unlocks on the first key
-press.
+`SoundManager` (singleton `sfx`) synthesizes every sound effect with oscillators and a
+cached filtered-noise buffer (swing, hit, heavy hit, clang, gunshot, crate / glass break,
+coin, pickup, super, hurt, KO, wave) plus three 16-step procedural chapter BGM grooves
+(dusk / night / dawn) routed through `bgmGain → master`. Mute all audio with `M` or
+toggle music independently with `B` (both remembered in `localStorage`; volumes and BGM
+preview live in Studio's Screens tab). The AudioContext unlocks on the first key press
+or click.
 
 ---
 
@@ -225,7 +234,7 @@ synchronously for tests and the studio.
 9. Camera (follow, shake, zoom punch, parallax), HUD, overlay.
 
 ### 4.3 State machine (FighterModel.state)
-`idle / walk → attack | recoil (shoot, throw) | roll → hurt → down → rise → dead`.
+`idle / walk → telegraph → attack | recoil (shoot, throw) | roll → hurt → down → rise → dead`.
 Models hold all logic; `FighterView` reads state, timers and `z` to pose the rig —
 rendering never mutates game state.
 

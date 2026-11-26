@@ -40,14 +40,14 @@ Goal: remove duplicated definitions, pin external runtime dependencies, and auto
 
 ---
 
-## Phase C — Gameplay Depth & Atmosphere
+## Phase C — Gameplay Depth & Atmosphere (Completed)
 Goal: elevate replayability, combat clarity, and audio-visual polish.
 
-- [ ] Distinct boss attack patterns & enraged phases for **Gago** (charge/slam), **Mado** (heavy sweep/crate toss), and **Sev Vacho** (pistol burst + rush combo).
-- [ ] Enemy attack telegraphs (visual flash/wind-up cue before gunner shots and rusher lunges).
-- [ ] Food pickup polish: skip or convert to bonus score when player is at full HP.
-- [ ] Persistent high-score table (`localStorage`), chapter select after clearing campaign, and off-screen `GO →` / enemy edge indicators.
-- [ ] Procedural WebAudio BGM tracks per chapter (dusk / night / dawn) with independent music mute/volume control.
+- [x] Distinct boss attack patterns & enraged phases for **Gago** (shoulder charge), **Mado** (wide extra-lane sweep + bottle toss), and **Sev Vacho** (2/3-shot Makarov burst + close charge), cycling in Endless mode.
+- [x] Enemy attack telegraphs (`state = "telegraph"`, `!` warning mark, crouch/aim wind-up, interruptible on hit) before rusher lunges, gunner shots, and boss specials.
+- [x] Food pickup polish: convert shawarma (+100) and khorovats (+200) to bonus score with coin chime when player is at full HP.
+- [x] Persistent top-5 high-score table & chapter select (`src/core/progress.js`, `localStorage`, Title/GameOver/Victory UI, `T` return-to-title) and off-screen `◀ N` / `N ▶` enemy edge indicators in `HUDView`.
+- [x] Procedural 3-chapter WebAudio BGM grooves in `SoundManager.js` with independent `B` toggle, pause/tab-hide muting, and Studio Sound board controls.
 
 ---
 

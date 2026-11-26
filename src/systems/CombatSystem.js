@@ -1,6 +1,6 @@
 import {
   WEAPONS, COMBAT_DEPTH_BAND, PROJECTILE_DEPTH_BAND, HIT, KNOCKDOWN, COMBO_WINDOW, SCORE, SUPER,
-  BULLET, THROW, LOOT_TABLE, DROPS, PICKUP_EFFECTS,
+  BULLET, THROW, LOOT_TABLE, DROPS, PICKUP_EFFECTS, BOSS_SPECIAL,
 } from "../data/combat.js";
 import { BulletModel } from "../models/BulletModel.js";
 import { rng } from "../core/Random.js";
@@ -55,11 +55,34 @@ export class CombatSystem {
       life: THROW.life,
       spin: 0,
       type: w.kind,
+      fromPlayer: true,
+      owner: p,
       meta,
     });
     this.fx.sound("swing");
     p.startRecoil("throw");
     return true;
+  }
+
+  /** Enemy/boss thrown projectile (e.g., Mado's bottle toss). */
+  enemyThrow(owner, type = "bottle", dmg = BOSS_SPECIAL.madoBottleDmg) {
+    const dir = owner.facing;
+    this.world.spawnThrow({
+      x: owner.x + dir * THROW.startX,
+      prevX: owner.x + dir * THROW.startX,
+      gy: owner.y,
+      ry: owner.y - THROW.height * owner.scaleF,
+      vx: dir * (THROW.speed * 0.9),
+      life: THROW.life,
+      spin: 0,
+      type,
+      fromPlayer: false,
+      owner,
+      dmg,
+      meta: null,
+    });
+    this.fx.sound("swing");
+    owner.startRecoil("throw");
   }
 
   /** Player pistol shot: enforces canAct (grounded, idle/walk, cooldown <= 0) and ammo consumption. */
@@ -87,9 +110,10 @@ export class CombatSystem {
   }
 
   updateThrows(dt) {
-    const { throws, enemies, crates } = this.world;
+    const { throws, enemies, crates, playerModel } = this.world;
     for (let i = throws.length - 1; i >= 0; i--) {
       const th = throws[i];
+      const fromPlayer = th.fromPlayer !== false;
       const prevX = th.prevX !== undefined ? th.prevX : th.x;
       th.prevX = th.x;
       th.x += th.vx * dt;
@@ -98,13 +122,16 @@ export class CombatSystem {
 
       let stopped = th.life <= 0;
       if (!stopped) {
+        const targets = fromPlayer
+          ? enemies
+          : (playerModel && playerModel.vulnerable ? [playerModel] : []);
         const t = this.findSweptTarget(
-          enemies, prevX, th.x, th.gy, THROW.sweepPad,
+          targets, prevX, th.x, th.gy, THROW.sweepPad,
           (e) => e.vulnerable && e.z <= THROW.maxTargetZ * e.scaleF,
         );
         if (t) {
           const wDef = WEAPONS[th.type];
-          const rawDmg = wDef ? wDef.throwDmg : THROW.fallbackDamage;
+          const rawDmg = th.dmg ?? (wDef ? wDef.throwDmg : THROW.fallbackDamage);
           const dir = Math.sign(th.vx);
           const blocked = this.tryBlock(t, dir);
           const dmg = blocked ? Math.max(1, Math.round(rawDmg * HIT.blockDamageMul)) : rawDmg;
@@ -113,8 +140,8 @@ export class CombatSystem {
           const z = t.z;
           const killed = t.applyHit(dmg, dir, blocked ? HIT.blockKnockback : THROW.knockback, kd);
           this.emit({
-            type: blocked ? "block" : "hit", source: "throw", weapon: th.type,
-            attacker: this.world.playerModel, target: t, dmg, z, knockdown: kd, killed,
+            type: blocked ? "block" : "hit", source: "throw", weapon: th.type, fromPlayer,
+            attacker: th.owner ?? (fromPlayer ? playerModel : null), target: t, dmg, z, knockdown: kd, killed,
           });
           if (blocked) {
             this.markBlocked(t);
@@ -122,16 +149,20 @@ export class CombatSystem {
             this.fx.popup(t.x, t.y - 75 * t.scaleF, `-${dmg} ԿԼԱՆԿ!`, 0xb9c2cc, 13);
             this.fx.sound("clang");
           } else {
-            this.fx.popup(t.x, t.y - 75 * t.scaleF, `-${dmg}`, 0xffe7b0);
+            this.fx.popup(t.x, t.y - 75 * t.scaleF, `-${dmg}`, fromPlayer ? 0xffe7b0 : 0xff6a5e);
             this.fx.spark(th.x, th.ry, true, th.type === "bottle" ? 0x9fe8d8 : 0xffb347);
             this.fx.sound(th.type === "bottle" ? "glassBreak" : "heavyHit");
-            this.registerRangedHit();
+            if (fromPlayer) this.registerRangedHit();
           }
-          if (killed) this.onKill(t);
+          if (fromPlayer) {
+            if (killed) this.onKill(t);
+          } else if (killed) {
+            this.game.shake = 12;
+          }
           stopped = true;
         }
       }
-      if (!stopped) {
+      if (!stopped && fromPlayer) {
         const c = this.findSweptTarget(crates, prevX, th.x, th.gy, THROW.cratePad);
         if (c) {
           this.hitCrate(c, 2);
@@ -140,8 +171,8 @@ export class CombatSystem {
       }
       if (stopped) {
         this.world.despawn("throw", th);
-        if (WEAPONS[th.type] && WEAPONS[th.type].shatter) {
-          // bottles never survive a flight
+        if (!fromPlayer || (WEAPONS[th.type] && WEAPONS[th.type].shatter)) {
+          // bottles (and enemy throws) shatter on impact/landing
           this.fx.spark(th.x, th.gy - 18, true, 0x9fe8d8);
           this.fx.particles("glass", th.x, th.gy - 18);
         } else {
@@ -228,14 +259,27 @@ export class CombatSystem {
   applyPickup(p) {
     const pm = this.world.playerModel;
     const px = pm.x, py = pm.y - 95 * pm.scaleF;
+    let sound = p.type === "coin" ? "coin" : "pickup";
     switch (p.type) {
       case "shawarma":
-        pm.hp = Math.min(pm.maxHp, pm.hp + PICKUP_EFFECTS.shawarmaHeal);
-        this.fx.popup(px, py, `+${PICKUP_EFFECTS.shawarmaHeal}`, 0x7ec850);
+        if (pm.hp >= pm.maxHp) {
+          this.game.score += PICKUP_EFFECTS.shawarmaFullBonus;
+          this.fx.popup(px, py, `+${PICKUP_EFFECTS.shawarmaFullBonus} FULL HP`, 0xd4af37);
+          sound = "coin";
+        } else {
+          pm.hp = Math.min(pm.maxHp, pm.hp + PICKUP_EFFECTS.shawarmaHeal);
+          this.fx.popup(px, py, `+${PICKUP_EFFECTS.shawarmaHeal}`, 0x7ec850);
+        }
         break;
       case "khorovats":
-        pm.hp = pm.maxHp;
-        this.fx.popup(px, py, "ԽՈՐՈՎԱԾ · FULL HP", 0x7ec850);
+        if (pm.hp >= pm.maxHp) {
+          this.game.score += PICKUP_EFFECTS.khorovatsFullBonus;
+          this.fx.popup(px, py, `+${PICKUP_EFFECTS.khorovatsFullBonus} FULL HP`, 0xd4af37);
+          sound = "coin";
+        } else {
+          pm.hp = pm.maxHp;
+          this.fx.popup(px, py, "ԽՈՐՈՎԱԾ · FULL HP", 0x7ec850);
+        }
         break;
       case "tan":
         this.game.buffs.speed = PICKUP_EFFECTS.speedBuff;
@@ -271,7 +315,7 @@ export class CombatSystem {
         break;
       }
     }
-    this.fx.sound(p.type === "coin" ? "coin" : "pickup");
+    this.fx.sound(sound);
     this.emit({ type: "pickup", item: p.type, target: pm });
     return true;
   }
@@ -441,7 +485,7 @@ export class CombatSystem {
       return false;
     }
 
-    const extraLane = (hit.weapon && hit.weapon.kind === "stick") ? HIT.stickExtraLane : 0;
+    const extraLane = ((hit.weapon && hit.weapon.kind === "stick") ? HIT.stickExtraLane : 0) + (hit.extraLane || 0);
     const maxLaneDist = (COMBAT_DEPTH_BAND + extraLane) * Math.min(atk.scaleF, t.scaleF);
     if (Math.abs(t.y - atk.y) > maxLaneDist) return false;
 

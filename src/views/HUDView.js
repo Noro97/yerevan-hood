@@ -54,6 +54,21 @@ export class HUDView extends Container {
     this.hudMuted.position.set(W - 18, 60);
     this.hudMuted.visible = false;
 
+    this.hudMusicMuted = makeText("ԵՐԱԺՇՏ. ԱՆՋԱՏՎԱԾ · B", 10, 0x9b8eb0, "400");
+    this.hudMusicMuted.anchor.set(1, 0);
+    this.hudMusicMuted.position.set(W - 18, 76);
+    this.hudMusicMuted.visible = false;
+
+    this.edgeLeft = makeText("", 16, 0xffd98a, "900");
+    this.edgeLeft.anchor.set(0, 0.5);
+    this.edgeLeft.position.set(12, H / 2);
+    this.edgeLeft.visible = false;
+
+    this.edgeRight = makeText("", 16, 0xffd98a, "900");
+    this.edgeRight.anchor.set(1, 0.5);
+    this.edgeRight.position.set(W - 12, H / 2);
+    this.edgeRight.visible = false;
+
     this.hudCombo = makeText("", 26, 0xffb347, "900");
     this.hudCombo.anchor.set(0.5);
     this.hudCombo.position.set(W / 2, 70);
@@ -64,7 +79,7 @@ export class HUDView extends Container {
     this.hudObjective.position.set(W / 2, 118);
     this.hudObjective.visible = false;
 
-    this.hudHint = makeText("←→↑↓/WASD · J/Z հարված (J·J·J) · K/X ոտք · SPACE թռիչք · E նետիր · L/Shift գլորվիր · U ԿԱՅԾԱԿ · Esc դադար · M ձայն", 11, 0xbbaecc, "400");
+    this.hudHint = makeText("WASD/←→↑↓ · J/Z հարված · K/X ոտք · SPACE թռիչք · E նետիր · L/Shift գլորվիր · U ԿԱՅԾԱԿ · Esc դադար · M ձայն · B երաժ.", 10.5, 0xbbaecc, "400");
     this.hudHint.anchor.set(0.5, 1);
     this.hudHint.position.set(W / 2, H - 8);
 
@@ -104,6 +119,9 @@ export class HUDView extends Container {
       this.hudScore,
       this.hudWave,
       this.hudMuted,
+      this.hudMusicMuted,
+      this.edgeLeft,
+      this.edgeRight,
       this.hudCombo,
       this.hudObjective,
       this.hudHint,
@@ -194,6 +212,9 @@ export class HUDView extends Container {
     if (this.hudObjective.visible) {
       this.hudObjective.alpha = 0.72 + Math.sin(this.tick * 0.18) * 0.28;
     }
+    const edgePulse = 0.65 + Math.sin(this.tick * 0.22) * 0.35;
+    if (this.edgeLeft.visible) this.edgeLeft.alpha = edgePulse;
+    if (this.edgeRight.visible) this.edgeRight.alpha = edgePulse;
   }
 
   setObjective(text) {
@@ -201,8 +222,19 @@ export class HUDView extends Container {
     this.hudObjective.visible = Boolean(text);
   }
 
+  setEdgeIndicators(leftCount, rightCount) {
+    this.edgeLeft.visible = leftCount > 0;
+    if (leftCount > 0) this.edgeLeft.text = `◀ ${leftCount}`;
+    this.edgeRight.visible = rightCount > 0;
+    if (rightCount > 0) this.edgeRight.text = `${rightCount} ▶`;
+  }
+
   setMuted(muted) {
     this.hudMuted.visible = muted;
+  }
+
+  setMusicMuted(muted) {
+    this.hudMusicMuted.visible = muted;
   }
 
   showBannerText(title, subTitle, isBoss = false) {

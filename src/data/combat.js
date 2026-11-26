@@ -16,6 +16,9 @@ export const ATTACKS = {
   kick: { dur: 26, from: 9, to: 16, range: 54, dmg: 14, kb: 8, lunge: 1.2 },
   // 3rd hit of the J-J-J chain: slower, harder, sends them flying
   hook: { dur: 22, from: 6, to: 13, range: 50, dmg: 15, kb: 9, lunge: 2.4 },
+  // Boss signature attacks (reused by getActiveHit, resolveHits, BalancePanel & OverlayRenderer)
+  charge: { dur: 28, from: 4, to: 18, range: 60, dmg: 16, kb: 10, lunge: 8.5, knockdown: true },
+  sweep: { dur: 26, from: 8, to: 16, range: 74, dmg: 16, kb: 10, lunge: 1.6, extraLane: 16, knockdown: true },
 };
 
 export const AIR_KICK = { range: 52, dmg: 17, kb: 9 };
@@ -135,10 +138,34 @@ export const DROPS = {
 
 export const PICKUP_EFFECTS = {
   shawarmaHeal: 30,
+  shawarmaFullBonus: 100,
+  khorovatsFullBonus: 200,
   speedBuff: 600,
   rageBuff: 480,
   coinScore: 75,
   medalScore: 500,
+};
+
+// Wind-up telegraph frames before dangerous enemy / boss attacks (interruptible on hit).
+export const TELEGRAPH = {
+  rusher: 16,
+  gunner: 20,
+  boss: 22,
+};
+
+export const BOSS_SPECIAL = {
+  cooldown: 165,
+  enragedCooldown: 105,
+  initialCooldown: 85,
+  maxRange: 460,
+  chargeMinDist: 65,
+  chargeMaxDist: 175,
+  sweepMaxDist: 145,
+  burstMinDist: 105,
+  burstShots: 2,
+  enragedBurstShots: 3,
+  burstGap: 12,
+  madoBottleDmg: 12,
 };
 
 // Non-attacking recoil poses (shooting, throwing): no lunge, no hit, no combo chain.
@@ -173,7 +200,10 @@ export const AI = {
   cooldownRange: 45,
 };
 
-const TABLES = { ATTACKS, AIR_KICK, WEAPONS, HIT, KNOCKDOWN, SCORE, SUPER, BULLET, THROW, LOOT_TABLE, DROPS, PICKUP_EFFECTS, RECOIL, AI };
+const TABLES = {
+  ATTACKS, AIR_KICK, WEAPONS, HIT, KNOCKDOWN, SCORE, SUPER, BULLET, THROW,
+  LOOT_TABLE, DROPS, PICKUP_EFFECTS, RECOIL, TELEGRAPH, BOSS_SPECIAL, AI,
+};
 
 const SCALARS = {
   GRAVITY: [() => GRAVITY, (v) => (GRAVITY = v)],

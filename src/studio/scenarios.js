@@ -1,4 +1,5 @@
-import { ATTACKS, WEAPONS, HIT, SUPER, COMBAT_DEPTH_BAND, RECOIL } from "../data/combat.js";
+import { ATTACKS, WEAPONS, HIT, SUPER, COMBAT_DEPTH_BAND, RECOIL, TELEGRAPH, PICKUP_EFFECTS, BOSS_SPECIAL } from "../data/combat.js";
+import { BOSSES } from "../data/enemies.js";
 import { ITEMS } from "../data/items.js";
 import { STORY } from "../core/Constants.js";
 
@@ -319,7 +320,7 @@ export const SCENARIOS = [
       const e = s.enemies[0];
       const p = s.player;
       const adjacent = Math.abs(e.x - p.x) < 45 * e.scaleF;
-      const ready = e.alive && e.state !== "attack" && e.state !== "hurt" && e.cooldown <= 0;
+      const ready = e.alive && e.state !== "attack" && e.state !== "telegraph" && e.state !== "hurt" && e.cooldown <= 0;
       s.memo.streak = adjacent && ready ? s.memo.streak + 1 : 0;
       s.memo.longest = Math.max(s.memo.longest, s.memo.streak);
     },
@@ -727,7 +728,7 @@ export const SCENARIOS = [
     frames: 1,
     check(t, s) {
       const hint = s.scene.hud.hudHint.text;
-      for (const key of ["WASD", "J/Z", "K/X", "SPACE", "E ", "L/Shift", "U ", "Esc", "M "]) t.ok(hint.includes(key), `mentions ${key.trim()}`);
+      for (const key of ["WASD", "J/Z", "K/X", "SPACE", "E ", "L/Shift", "U ", "Esc", "M ", "B "]) t.ok(hint.includes(key), `mentions ${key.trim()}`);
     },
   },
   {
@@ -850,6 +851,123 @@ export const SCENARIOS = [
       t.equal(s.enemies[0].hp, 50 - Math.max(1, Math.round(WEAPONS.bottle.throwDmg * HIT.blockDamageMul)), "chip damage only");
       t.equal(s.scene.game.combo, 0, "no combo from blocked throw");
       t.equal(s.scene.pickups.filter((p) => p.type === "bottle").length, 0, "bottle shattered");
+    },
+  },
+
+  // ---------- phase C: telegraphs, boss patterns, food bonus, HUD ----------
+  {
+    id: "ai.telegraph-interrupt",
+    group: "AI",
+    title: "Hitting a telegraphing rusher cancels their wind-up",
+    frames: 20,
+    setup(s) {
+      const r = s.spawn({ archetype: "rusher", paletteKey: "thug3", x: 335, hp: 80 }, { facing: -1, aiTimer: 999 });
+      r.startTelegraph("lunge", TELEGRAPH.rusher);
+      s.memo.rusher = r;
+    },
+    input: [{ at: 0, press: ["KeyJ"] }],
+    check(t, s) {
+      t.equal(s.hits({ attacker: s.player }).length, 1, "punch landed");
+      t.equal(s.memo.rusher.telegraphKind, null, "telegraph cancelled");
+      t.equal(s.hits({ target: s.player }).length, 0, "player took no damage");
+    },
+  },
+  {
+    id: "boss.gago-charge",
+    group: "AI",
+    title: "Gago telegraphs a shoulder charge and floors Davo",
+    frames: 55,
+    setup(s) {
+      s.spawn({ ...BOSSES[3], x: 430 }, { facing: -1, specialCd: 0, aiTimer: 999 });
+      s.memo.sawTelegraph = false;
+    },
+    onFrame(s) {
+      if (s.enemies[0]?.state === "telegraph" && s.enemies[0]?.telegraphKind === "charge") s.memo.sawTelegraph = true;
+    },
+    check(t, s) {
+      t.ok(s.memo.sawTelegraph, "charge telegraph displayed");
+      const hit = s.hits({ target: s.player, kind: "charge" })[0];
+      t.ok(hit, "Gago charge connected");
+      t.equal(hit?.knockdown, true, "charge knocks down");
+    },
+  },
+  {
+    id: "boss.mado-bottle",
+    group: "AI",
+    title: "Mado telegraphs and throws a bottle from afar",
+    frames: 65,
+    setup(s) {
+      s.spawn({ ...BOSSES[6], x: 510 }, { facing: -1, specialCd: 0, aiTimer: 999 });
+    },
+    check(t, s) {
+      const hit = s.hits({ source: "throw", target: s.player })[0];
+      t.ok(hit, "Mado's bottle hit the player");
+      t.equal(hit?.dmg, BOSS_SPECIAL.madoBottleDmg, "boss bottle damage");
+    },
+  },
+  {
+    id: "boss.vacho-burst",
+    group: "AI",
+    title: "Sev Vacho fires a multi-shot Makarov burst",
+    frames: 75,
+    setup(s) {
+      s.god();
+      s.spawn({ ...BOSSES[9], x: 540 }, { facing: -1, specialCd: 0, aiTimer: 999 });
+      s.memo.bullets = new Set();
+    },
+    onFrame(s) {
+      for (const b of s.scene.bullets) s.memo.bullets.add(b);
+    },
+    check(t, s) {
+      t.atLeast(s.memo.bullets.size, BOSS_SPECIAL.burstShots, "at least burstShots bullets fired");
+    },
+  },
+  {
+    id: "item.food-full-hp",
+    group: "Items",
+    title: "Shawarma at full HP awards bonus score instead of being wasted",
+    frames: 5,
+    setup(s) {
+      s.pickup("shawarma", 305);
+    },
+    check(t, s) {
+      t.equal(s.scene.game.score, PICKUP_EFFECTS.shawarmaFullBonus, "bonus score awarded");
+      t.equal(s.scene.pickups.length, 0, "pickup consumed");
+    },
+  },
+  {
+    id: "ui.music-mute",
+    group: "UI",
+    title: "B toggles music mute independently of master sound mute",
+    frames: 8,
+    setup(s) {
+      s.memo.music0 = s.scene.hud.hudMusicMuted.visible;
+      s.memo.sound0 = s.scene.hud.hudMuted.visible;
+    },
+    input: [{ at: 1, press: ["KeyB"] }, { at: 4, press: ["KeyB"] }],
+    onFrame(s, f) {
+      if (f === 2) {
+        s.memo.musicToggled = s.scene.hud.hudMusicMuted.visible;
+        s.memo.soundAfter = s.scene.hud.hudMuted.visible;
+      }
+    },
+    check(t, s) {
+      t.equal(s.memo.musicToggled, !s.memo.music0, "music indicator flips on B");
+      t.equal(s.memo.soundAfter, s.memo.sound0, "master sound indicator unchanged");
+      t.equal(s.scene.hud.hudMusicMuted.visible, s.memo.music0, "restored after second B");
+    },
+  },
+  {
+    id: "ui.edge-indicators",
+    group: "UI",
+    title: "Off-screen living enemies show a directional edge indicator on the HUD",
+    frames: 3,
+    setup(s) {
+      s.dummy(975);
+    },
+    check(t, s) {
+      t.ok(s.scene.hud.edgeRight.visible, "right edge indicator shown");
+      t.equal(s.scene.hud.edgeRight.text, "1 ▶", "shows count and direction");
     },
   },
 ];

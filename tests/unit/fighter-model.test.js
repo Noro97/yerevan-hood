@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ATTACKS, WEAPONS } from "../../src/data/combat.js";
+import { ATTACKS, WEAPONS, TELEGRAPH, BOSS_SPECIAL } from "../../src/data/combat.js";
 import { fighter } from "./helpers.js";
 
 test("third punch inside the chain window becomes a hook", () => {
@@ -99,4 +99,86 @@ test("landing from height sets a one-shot landedBurst flag", () => {
   while (p.z > 0) p.update(1);
   assert.equal(p.landedBurst, true);
   assert.ok(p.justLanded > 0);
+});
+
+test("rusher and gunner telegraph before attacking and cancel cleanly when hit", () => {
+  const player = fighter({ x: 300, y: 470, isPlayer: true });
+  const rusher = fighter({ x: 345, y: 470, archetype: "rusher" });
+  rusher.aiTimer = 999;
+  rusher.updateAI(1, player, [rusher]);
+  assert.equal(rusher.state, "telegraph");
+  assert.equal(rusher.telegraphKind, "lunge");
+  // interrupting the telegraph cancels the attack
+  rusher.applyHit(5, 1, 2);
+  assert.equal(rusher.state, "hurt");
+  assert.equal(rusher.telegraphKind, null);
+
+  // uninterrupted gunner telegraph fires on completion
+  const gunner = fighter({ x: 500, y: 470 });
+  gunner.gunner = true;
+  gunner.aiTimer = 999;
+  gunner.shootCd = 0;
+  gunner.updateAI(1, player, [gunner]);
+  assert.equal(gunner.state, "telegraph");
+  assert.equal(gunner.telegraphKind, "shoot");
+  for (let i = 0; i < TELEGRAPH.gunner; i++) gunner.update(1);
+  assert.equal(gunner.triggerShoot, true);
+});
+
+test("boss signature patterns: Gago charge, Mado sweep/toss, Vacho multi-shot burst", () => {
+  const player = fighter({ x: 300, y: 470, isPlayer: true });
+
+  // Gago charge at mid range -> telegraphs then starts charge attack with guaranteed knockdown
+  const gago = fighter({ x: 460, y: 470 });
+  gago.boss = true;
+  gago.bossId = "gago";
+  gago.aiTimer = 999;
+  gago.updateAI(1, player, [gago]);
+  assert.equal(gago.state, "telegraph");
+  assert.equal(gago.telegraphKind, "charge");
+  for (let i = 0; i < TELEGRAPH.boss; i++) gago.update(1);
+  assert.equal(gago.state, "attack");
+  assert.equal(gago.attackKind, "charge");
+  gago.attackTimer = ATTACKS.charge.from;
+  assert.equal(gago.getActiveHit().knockdown, true);
+
+  // Mado close -> sweep (extraLane); Mado far -> bottle toss
+  const madoNear = fighter({ x: 410, y: 470 });
+  madoNear.boss = true;
+  madoNear.bossId = "mado";
+  madoNear.aiTimer = 999;
+  madoNear.updateAI(1, player, [madoNear]);
+  assert.equal(madoNear.telegraphKind, "sweep");
+  for (let i = 0; i < TELEGRAPH.boss; i++) madoNear.update(1);
+  assert.equal(madoNear.attackKind, "sweep");
+  madoNear.attackTimer = ATTACKS.sweep.from;
+  assert.ok(madoNear.getActiveHit().extraLane > 0);
+
+  const madoFar = fighter({ x: 520, y: 470 });
+  madoFar.boss = true;
+  madoFar.bossId = "mado";
+  madoFar.aiTimer = 999;
+  madoFar.updateAI(1, player, [madoFar]);
+  assert.equal(madoFar.telegraphKind, "toss");
+  for (let i = 0; i < TELEGRAPH.boss; i++) madoFar.update(1);
+  assert.equal(madoFar.triggerThrow, "bottle");
+
+  // Vacho enraged burst -> 3 shots spaced by BOSS_SPECIAL.burstGap
+  const vacho = fighter({ x: 520, y: 470 });
+  vacho.boss = true;
+  vacho.bossId = "vacho";
+  vacho.enraged = true;
+  vacho.aiTimer = 999;
+  vacho.updateAI(1, player, [vacho]);
+  assert.equal(vacho.telegraphKind, "burst");
+  let shots = 0;
+  for (let i = 0; i < TELEGRAPH.boss + BOSS_SPECIAL.burstGap * 3 + 5; i++) {
+    vacho.update(1);
+    if (vacho.triggerShoot) {
+      vacho.triggerShoot = false;
+      shots++;
+      vacho.startRecoil("shoot");
+    }
+  }
+  assert.equal(shots, BOSS_SPECIAL.enragedBurstShots);
 });

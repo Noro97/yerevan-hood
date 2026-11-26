@@ -2,8 +2,10 @@ import { Container, Graphics, ColorMatrixFilter } from "pixi.js";
 import { Scene } from "../core/Scene.js";
 import { ParticleSystem } from "../views/ParticleSystem.js";
 import { W, H, WORLD_W, BASE_SPEED, WEAPONS, STORY, CHAPTERS, chapterOf } from "../core/Constants.js";
+import { BOSS_SPECIAL } from "../data/combat.js";
 import { sfx } from "../core/SoundManager.js";
 import { rng } from "../core/Random.js";
+import { recordRun, unlockChapter } from "../core/progress.js";
 import { GameModel } from "../models/GameModel.js";
 import { FighterModel } from "../models/FighterModel.js";
 import { CrateModel } from "../models/CrateModel.js";
@@ -34,10 +36,11 @@ const ENTITY_KINDS = {
 };
 
 export class GameplayScene extends Scene {
-  /** @param {{ studio?: boolean }} options studio: no story or wave progression (testing studio) */
-  constructor({ studio = false } = {}) {
+  /** @param {{ studio?: boolean, startChapter?: number }} options studio: no story or wave progression */
+  constructor({ studio = false, startChapter = 1 } = {}) {
     super();
     this.studio = studio;
+    this.startChapter = Math.max(1, Math.min(3, startChapter));
     this.app = null;
     this.frame = 0;
     this.hitstop = 0;
@@ -114,6 +117,7 @@ export class GameplayScene extends Scene {
     this.addChild(this.hud, this.dialogue, this.overlay);
 
     this.hud.setMuted(sfx.muted);
+    this.hud.setMusicMuted(sfx.musicMuted);
     document.addEventListener("visibilitychange", this.onVisibility);
 
     if (this.studio) this.startStudio();
@@ -122,6 +126,7 @@ export class GameplayScene extends Scene {
 
   onExit() {
     document.removeEventListener("visibilitychange", this.onVisibility);
+    if (!this.studio) sfx.stopMusic();
     super.onExit();
   }
 
@@ -129,18 +134,35 @@ export class GameplayScene extends Scene {
   pause() {
     if (this.paused || !["playing", "banner", "dialogue"].includes(this.game.mode)) return;
     this.paused = true;
-    this.overlay.showPause(sfx.muted);
+    sfx.setMusicPaused(true);
+    this.overlay.showPause(sfx.muted, sfx.musicMuted);
   }
 
   resume() {
     this.paused = false;
+    sfx.setMusicPaused(false);
     this.overlay.hide();
   }
 
   toggleMute() {
     sfx.setMuted(!sfx.muted);
     this.hud.setMuted(sfx.muted);
-    if (this.paused) this.overlay.showPause(sfx.muted);
+    if (this.paused) this.overlay.showPause(sfx.muted, sfx.musicMuted);
+  }
+
+  toggleMusic() {
+    sfx.setMusicMuted(!sfx.musicMuted);
+    this.hud.setMusicMuted(sfx.musicMuted);
+    if (this.paused) this.overlay.showPause(sfx.muted, sfx.musicMuted);
+  }
+
+  returnToTitle() {
+    if (this.studio) return;
+    import("./TitleScene.js").then(({ TitleScene }) => {
+      if (this.app?.scenes?.currentScene === this) {
+        this.app.scenes.switchScene(new TitleScene());
+      }
+    });
   }
 
   clearWorld() {
@@ -164,12 +186,13 @@ export class GameplayScene extends Scene {
   }
 
   spawnPlayer() {
+    const startHp = 100 + (this.startChapter - 1) * 10;
     this.playerModel = new FighterModel({
       x: 300,
       y: 460,
       isPlayer: true,
       scale: 1.08,
-      hp: 100,
+      hp: startHp,
       speed: BASE_SPEED,
       power: 1,
     });
@@ -188,9 +211,16 @@ export class GameplayScene extends Scene {
     this.walkDustTimer = 0;
     this.overlay.hide();
     this.hud?.setObjective("");
-    this.setChapterMood(1);
+    this.hud?.setEdgeIndicators(0, 0);
+    this.setChapterMood(this.startChapter);
+    sfx.setMusicPaused(false);
+    sfx.startMusic(this.startChapter);
 
-    this.showDialogue(STORY.intro, () => this.beginWave(1));
+    if (this.startChapter > 1) {
+      this.beginWave((this.startChapter - 1) * 3 + 1);
+    } else {
+      this.showDialogue(STORY.intro, () => this.beginWave(1));
+    }
   }
 
   /** Empty street, player only, no waves: the studio sets up each scenario from here. */
@@ -206,6 +236,7 @@ export class GameplayScene extends Scene {
     this.walkDustTimer = 0;
     this.overlay.hide();
     this.hud?.setObjective("");
+    this.hud?.setEdgeIndicators(0, 0);
     this.dialogue.visible = false;
     this.setChapterMood(1);
   }
@@ -226,7 +257,12 @@ export class GameplayScene extends Scene {
 
   beginWave(n) {
     this.game.wave = n;
-    this.setChapterMood(chapterOf(Math.min(n, 9)));
+    const ch = chapterOf(Math.min(n, 9));
+    this.setChapterMood(ch);
+    if (!this.studio) {
+      unlockChapter(ch);
+      sfx.startMusic(ch);
+    }
     const pre = !this.game.endless && {
       3: STORY.pre3,
       6: STORY.pre6,
@@ -284,7 +320,9 @@ export class GameplayScene extends Scene {
       scale,
     });
     model.boss = !!cfg.boss;
+    model.bossId = cfg.bossId || null;
     model.bossName = cfg.name || (custom && cfg.boss ? "BOSS" : null);
+    model.specialCd = model.boss ? BOSS_SPECIAL.initialCooldown : 0;
     model.gunner = !!cfg.gunner;
     model.dummy = isDummy;
     model.archetype = cfg.archetype || null;
@@ -527,23 +565,27 @@ export class GameplayScene extends Scene {
 
   showGameOver() {
     this.game.mode = "gameover";
-    this.overlay.showGameOver(this.game.score, this.game.wave);
+    const meta = !this.studio ? recordRun({ score: this.game.score, wave: this.game.wave, victory: false }) : null;
+    this.overlay.showGameOver(this.game.score, this.game.wave, meta);
   }
 
   showVictory() {
     this.game.mode = "victory";
-    this.overlay.showVictory(this.game.score);
+    const meta = !this.studio ? recordRun({ score: this.game.score, wave: this.game.wave, victory: true }) : null;
+    this.overlay.showVictory(this.game.score, meta);
   }
 
   update(dt) {
     const input = this.app.input;
     if (input.isPressed("KeyM")) this.toggleMute();
+    if (input.isPressed("KeyB")) this.toggleMusic();
     if (input.isPressed("Escape")) {
       if (this.paused) this.resume();
       else this.pause();
     }
     if (this.paused) {
       if (input.isPressed("Enter")) this.resume();
+      else if (input.isPressed("KeyT")) this.returnToTitle();
       return;
     }
 
@@ -572,12 +614,16 @@ export class GameplayScene extends Scene {
         if (this.app.input.isPressed("KeyR", "Enter")) {
           if (this.studio) this.startStudio();
           else this.startGame();
+        } else if (this.app.input.isPressed("KeyT")) {
+          this.returnToTitle();
         }
       } else if (this.game.mode === "victory") {
         if (this.app.input.isPressed("Enter")) {
           this.startEndless();
         } else if (this.app.input.isPressed("KeyR")) {
           this.startGame();
+        } else if (this.app.input.isPressed("KeyT")) {
+          this.returnToTitle();
         }
       }
     }
@@ -669,13 +715,23 @@ export class GameplayScene extends Scene {
         const aiBounds = { top: this.floorTop, bottom: this.floorBottom, left: 40, right: WORLD_W - 40 };
         for (const e of this.enemies) {
           e.updateAI(dt, this.playerModel, this.enemies, aiBounds);
-          
-          if (e.triggerShoot) {
+          e.update(dt);
+
+          // Dispatch telegraph/burst-triggered projectiles after update(), guarded against hit/death.
+          if (e.alive && e.state !== "hurt" && e.state !== "down") {
+            if (e.triggerShoot) {
+              e.triggerShoot = false;
+              this.combat.fireBullet(e, e.facing);
+            } else if (e.triggerThrow) {
+              const kind = e.triggerThrow;
+              e.triggerThrow = null;
+              this.combat.enemyThrow(e, kind);
+            }
+          } else {
             e.triggerShoot = false;
-            this.combat.fireBullet(e, e.facing);
+            e.triggerThrow = null;
           }
 
-          e.update(dt);
           if (e.x < minEnemyX) {
             e.x = minEnemyX;
             if (e.kbX < 0) e.kbX = 0;
@@ -773,6 +829,15 @@ export class GameplayScene extends Scene {
     }
 
     this.updateCamera(dt);
+    let leftOff = 0, rightOff = 0;
+    if (this.game.mode === "playing") {
+      for (const e of this.enemies) {
+        if (!e.alive) continue;
+        if (e.x < this.game.camX + 8) leftOff++;
+        else if (e.x > this.game.camX + W - 8) rightOff++;
+      }
+    }
+    this.hud.setEdgeIndicators(leftOff, rightOff);
     const boss = this.enemies.find((e) => e.boss && e.alive);
     this.hud.updateView(this.game, this.playerModel, boss, dt);
     this.overlay.updateView(this.frame, this.game.mode);

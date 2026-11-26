@@ -12,7 +12,7 @@ export class InputManager {
       }
       this.keys.add(e.code);
 
-      if (this.onAnyKeyPress) {
+      if (this.onAnyKeyPress && !e.repeat) {
         this.onAnyKeyPress(e.code);
       }
     };

@@ -1,13 +1,42 @@
 const MUTE_KEY = "yerevan-hood.muted";
+const MUSIC_MUTE_KEY = "yerevan-hood.musicMuted";
+
+// Compact 16-step procedural chapter grooves (frequencies in Hz, 0 = rest):
+// Ch.1 Dusk (Phrygian/Hijaz Kond yard), Ch.2 Night (Market synth bass), Ch.3 Dawn (Gorge boss push).
+const CHAPTER_TRACKS = {
+  1: {
+    stepMs: 150,
+    bass: [110, 0, 110, 0, 116.5, 0, 110, 0, 98, 0, 110, 0, 146.8, 0, 138.6, 116.5],
+    lead: [440, 0, 0, 466.2, 554.4, 0, 466.2, 0, 440, 0, 392, 0, 440, 0, 0, 0],
+  },
+  2: {
+    stepMs: 136,
+    bass: [98, 0, 98, 116.5, 130.8, 0, 98, 0, 87.3, 0, 98, 0, 116.5, 110, 98, 0],
+    lead: [392, 0, 466.2, 0, 440, 0, 392, 0, 349.2, 0, 392, 466.2, 523.3, 0, 466.2, 0],
+  },
+  3: {
+    stepMs: 120,
+    bass: [123.5, 123.5, 0, 130.8, 146.8, 0, 130.8, 123.5, 110, 110, 0, 123.5, 164.8, 0, 155.6, 130.8],
+    lead: [493.9, 0, 523.3, 622.3, 659.3, 0, 622.3, 523.3, 493.9, 0, 440, 493.9, 659.3, 0, 622.3, 0],
+  },
+};
 
 export class SoundManager {
   constructor() {
     this.ctx = null;
     this.master = null;
+    this.bgmGain = null;
     this.muted = false;
+    this.musicMuted = false;
     this.volume = 1;
+    this.musicVolume = 0.55;
+    this.musicPaused = false;
+    this.desiredChapter = null;
+    this.bgmTimer = null;
+    this.bgmStep = 0;
     try {
       this.muted = localStorage.getItem(MUTE_KEY) === "1";
+      this.musicMuted = localStorage.getItem(MUSIC_MUTE_KEY) === "1";
     } catch {
       // storage unavailable (private mode, sandboxed iframe): start unmuted
     }
@@ -28,6 +57,25 @@ export class SoundManager {
     }
   }
 
+  setMusicVolume(volume) {
+    this.musicVolume = volume;
+    if (this.bgmGain) this.bgmGain.gain.value = this.musicMuted ? 0 : volume;
+  }
+
+  setMusicMuted(muted) {
+    this.musicMuted = muted;
+    if (this.bgmGain) this.bgmGain.gain.value = muted ? 0 : this.musicVolume;
+    try {
+      localStorage.setItem(MUSIC_MUTE_KEY, muted ? "1" : "0");
+    } catch {
+      // not persisted; the toggle still applies to this session
+    }
+  }
+
+  setMusicPaused(paused) {
+    this.musicPaused = paused;
+  }
+
   ac() {
     try {
       if (!this.ctx) {
@@ -35,6 +83,9 @@ export class SoundManager {
         this.master = this.ctx.createGain();
         this.master.gain.value = this.muted ? 0 : this.volume;
         this.master.connect(this.ctx.destination);
+        this.bgmGain = this.ctx.createGain();
+        this.bgmGain.gain.value = this.musicMuted ? 0 : this.musicVolume;
+        this.bgmGain.connect(this.master);
       }
       if (this.ctx.state === "suspended") {
         this.ctx.resume()?.catch(() => {});
@@ -49,7 +100,36 @@ export class SoundManager {
     this.ac();
   }
 
-  blip(f0, f1, dur, type = "square", vol = 0.15) {
+  /** Starts or switches the procedural chapter groove without allocating AudioContext before unlock(). */
+  startMusic(chapter = 1) {
+    const ch = CHAPTER_TRACKS[chapter] ? chapter : 1;
+    if (this.desiredChapter === ch && this.bgmTimer !== null) return;
+    this.stopMusic();
+    this.desiredChapter = ch;
+    this.bgmStep = 0;
+    const track = CHAPTER_TRACKS[ch];
+    this.bgmTimer = setInterval(() => this.tickMusic(track), track.stepMs);
+  }
+
+  stopMusic() {
+    if (this.bgmTimer !== null) {
+      clearInterval(this.bgmTimer);
+      this.bgmTimer = null;
+    }
+    this.desiredChapter = null;
+  }
+
+  tickMusic(track) {
+    if (!this.ctx || this.ctx.state !== "running" || this.muted || this.musicMuted || this.musicPaused) return;
+    const i = this.bgmStep++ % track.bass.length;
+    const bass = track.bass[i];
+    const lead = track.lead[i];
+    const dur = (track.stepMs / 1000) * 0.85;
+    if (bass > 0) this.blip(bass, bass * 0.98, dur, "triangle", 0.085, this.bgmGain);
+    if (lead > 0) this.blip(lead, lead, dur * 0.8, "sine", 0.045, this.bgmGain);
+  }
+
+  blip(f0, f1, dur, type = "square", vol = 0.15, dest = null) {
     const a = this.ac();
     if (!a) return;
     const o = a.createOscillator();
@@ -59,7 +139,7 @@ export class SoundManager {
     o.frequency.exponentialRampToValueAtTime(Math.max(f1, 1), a.currentTime + dur);
     g.gain.setValueAtTime(vol, a.currentTime);
     g.gain.exponentialRampToValueAtTime(0.0001, a.currentTime + dur);
-    o.connect(g).connect(this.master);
+    o.connect(g).connect(dest ?? this.master);
     o.start();
     o.stop(a.currentTime + dur + 0.02);
   }
