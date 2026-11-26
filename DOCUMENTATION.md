@@ -52,6 +52,14 @@ Each chapter shifts the lighting mood (dusk → night → dawn).
 | R / Enter / T | Restart after game over · Enter on victory → Endless mode · T → Title screen |
 | ← → / 1–3 (title) | Select unlocked chapter (progress & top-5 high scores saved in `localStorage`) |
 
+- **Gamepad API (`InputManager.pollGamepad`):** standard controller layout polled per
+  real-time frame (skipped during synchronous `app.step()` replays for determinism):
+  Left Stick / D-pad move, X punch/fire, B kick, A jump/confirm, Y throw, RB/RT dodge
+  roll, LB/LT super, Start pause, Select restart.
+- **Touch controls (`src/core/TouchControls.js`):** auto-enabled on coarse-pointer
+  mobile/tablet devices (or with `?touch` in production `index.html`; never mounted in
+  `studio.html`) with an 8-way thumbstick D-pad and arcade action cluster.
+
 **Combo string:** J·J·J chains punch → punch → **hook** when each press lands inside
 the chain window that opens after the previous swing. Holding a melee weapon applies
 its reach and adds the hook finisher bonus on the 3rd hit.

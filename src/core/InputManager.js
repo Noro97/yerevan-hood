@@ -1,15 +1,50 @@
+const STICK_DEADZONE = 0.35;
+
+/**
+ * Pure mapper from a Web Gamepad snapshot to Yerevan Hood key codes (standard layout).
+ * Exported separately from browser listeners so Node unit tests verify every binding.
+ */
+export function mapGamepadState(pad, deadzone = STICK_DEADZONE) {
+  const codes = new Set();
+  if (!pad || pad.connected === false) return codes;
+  const pressed = (i) => Boolean(pad.buttons?.[i]?.pressed || (pad.buttons?.[i]?.value ?? 0) > 0.5);
+  const ax = pad.axes?.[0] ?? 0;
+  const ay = pad.axes?.[1] ?? 0;
+
+  if (ax < -deadzone || pressed(14)) codes.add("ArrowLeft");
+  if (ax > deadzone || pressed(15)) codes.add("ArrowRight");
+  if (ay < -deadzone || pressed(12)) codes.add("ArrowUp");
+  if (ay > deadzone || pressed(13)) codes.add("ArrowDown");
+
+  if (pressed(2)) codes.add("KeyJ"); // X / Square — punch / fire
+  if (pressed(1)) codes.add("KeyK"); // B / Circle — kick
+  if (pressed(0)) codes.add("Space"); // A / Cross — jump / confirm
+  if (pressed(3)) codes.add("KeyE"); // Y / Triangle — throw
+  if (pressed(5) || pressed(7)) codes.add("KeyL"); // RB / RT — dodge roll
+  if (pressed(4) || pressed(6)) codes.add("KeyU"); // LB / LT — super
+  if (pressed(9)) codes.add("Escape"); // Start — pause / resume
+  if (pressed(8)) codes.add("KeyR"); // Select / Back — restart
+
+  return codes;
+}
+
 export class InputManager {
-  constructor() {
+  constructor(target = globalThis.window ?? null) {
+    this.target = target;
     this.keys = new Set();
     this.justPressed = new Set();
+    this.physicalKeys = new Set();
+    this.touchKeys = new Set();
+    this.padKeys = new Set();
 
     this.onKeyDown = (e) => {
       if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) {
         e.preventDefault();
       }
-      if (!e.repeat && !this.keys.has(e.code)) {
+      if (!e.repeat && !this.physicalKeys.has(e.code)) {
         this.justPressed.add(e.code);
       }
+      this.physicalKeys.add(e.code);
       this.keys.add(e.code);
 
       if (this.onAnyKeyPress && !e.repeat) {
@@ -18,19 +53,65 @@ export class InputManager {
     };
 
     this.onKeyUp = (e) => {
-      this.keys.delete(e.code);
+      this.physicalKeys.delete(e.code);
+      if (!this.touchKeys.has(e.code) && !this.padKeys.has(e.code)) {
+        this.keys.delete(e.code);
+      }
     };
 
     this.onBlur = () => {
+      this.physicalKeys.clear();
+      this.touchKeys.clear();
       this.keys.clear();
       this.justPressed.clear();
     };
 
-    window.addEventListener("keydown", this.onKeyDown);
-    window.addEventListener("keyup", this.onKeyUp);
-    window.addEventListener("blur", this.onBlur);
+    if (this.target?.addEventListener) {
+      this.target.addEventListener("keydown", this.onKeyDown);
+      this.target.addEventListener("keyup", this.onKeyUp);
+      this.target.addEventListener("blur", this.onBlur);
+    }
 
     this.onAnyKeyPress = null;
+  }
+
+  /** Touch/virtual button press: feeds the same key codes as keyboard without disturbing physical state. */
+  pressVirtual(code) {
+    if (!this.touchKeys.has(code)) {
+      this.touchKeys.add(code);
+      this.keys.add(code);
+      this.justPressed.add(code);
+      if (this.onAnyKeyPress) this.onAnyKeyPress(code);
+    }
+  }
+
+  releaseVirtual(code) {
+    this.touchKeys.delete(code);
+    if (!this.physicalKeys.has(code) && !this.padKeys.has(code)) {
+      this.keys.delete(code);
+    }
+  }
+
+  /** Polls connected Web Gamepads once per real-time ticker frame (never during synchronous step()). */
+  pollGamepad(pads = globalThis.navigator?.getGamepads?.() ?? []) {
+    const next = new Set();
+    for (const pad of pads) {
+      if (!pad) continue;
+      for (const code of mapGamepadState(pad)) next.add(code);
+    }
+    for (const code of next) {
+      if (!this.padKeys.has(code)) {
+        this.justPressed.add(code);
+        this.keys.add(code);
+        if (this.onAnyKeyPress) this.onAnyKeyPress(code);
+      }
+    }
+    for (const code of this.padKeys) {
+      if (!next.has(code) && !this.physicalKeys.has(code) && !this.touchKeys.has(code)) {
+        this.keys.delete(code);
+      }
+    }
+    this.padKeys = next;
   }
 
   isDown(...codes) {
@@ -46,13 +127,17 @@ export class InputManager {
   }
 
   clear() {
+    this.physicalKeys.clear();
+    this.touchKeys.clear();
     this.keys.clear();
     this.justPressed.clear();
   }
 
   destroy() {
-    window.removeEventListener("keydown", this.onKeyDown);
-    window.removeEventListener("keyup", this.onKeyUp);
-    window.removeEventListener("blur", this.onBlur);
+    if (this.target?.removeEventListener) {
+      this.target.removeEventListener("keydown", this.onKeyDown);
+      this.target.removeEventListener("keyup", this.onKeyUp);
+      this.target.removeEventListener("blur", this.onBlur);
+    }
   }
 }

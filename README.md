@@ -44,6 +44,8 @@ Then open the printed localhost URL. For the testing studio see [Development & t
 | R / Enter / T | Restart · Enter at victory = endless mode · T = return to title |
 | ← → / 1–3 (title) | Select unlocked chapter |
 
+**Gamepad & touch:** Plug-and-play **Gamepad API** support (Left Stick / D-pad move, X punch/fire, B kick, A jump, Y throw, RB/RT roll, LB/LT super, Start pause, Select restart). On phones and tablets a responsive **touch overlay** (8-way thumbstick + action cluster) appears automatically (or append `?touch` to preview on desktop).
+
 Items are picked up by walking over them. Landing hits charges the gold super meter.
 
 ### Enemy archetypes

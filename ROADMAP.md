@@ -51,11 +51,11 @@ Goal: elevate replayability, combat clarity, and audio-visual polish.
 
 ---
 
-## Phase D — Platform Reach & Distribution
+## Phase D — Platform Reach & Distribution (Core Completed)
 Goal: make Yerevan Hood playable everywhere and effortless to ship.
 
-- [ ] Gamepad API support (plug-and-play controller mapping).
-- [ ] Responsive touch controls for mobile/tablet browsers.
+- [x] Gamepad API support (`InputManager.pollGamepad` + `mapGamepadState`, standard layout, tested in Node).
+- [x] Responsive touch controls (`src/core/TouchControls.js`, 8-way thumbstick + action cluster, auto-detected on coarse pointers or `?touch`, never mounted in Studio).
 - [ ] Connect Vercel auto-deploy from `main` + optional packaging for itch.io / Telegram Mini App.
 
 ---

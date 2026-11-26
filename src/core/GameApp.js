@@ -71,6 +71,7 @@ export class GameApp {
       // Presses are only consumed by a frame that actually ran, so a paused app (or one
       // driven externally through step()) keeps them for the next simulated frame.
       if (dt > 0) {
+        this.input.pollGamepad();
         this.scenes.update(dt);
         this.input.update();
       }
