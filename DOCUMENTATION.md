@@ -72,10 +72,10 @@ weapon loses one use per swing however many enemies it hits.
 - **Knockdowns** are rolled per hit (player kicks, hooks and stick hits; enemy kicks;
   boss attacks; grapplers always slam). Bosses often resist being floored.
 - **Blocks:** shielders, and the player holding a trash-can lid, block frontal melee
-  hits and bullets — chip damage only, no knockdown, a steel-blue flash and a grey
-  `-N ԿԼԱՆԿ!` popup. A block feeds no combo, score or super meter.
-- **Feedback:** sparks, impact puffs, hit-stop, screen shake and pooled floating
-  damage numbers that stack instead of overlapping.
+  hits, bullets, and thrown weapons — chip damage only, no knockdown, a steel-blue flash
+  and a grey `-N ԿԼԱՆԿ!` popup. A block feeds no combo, score or super meter.
+- **Feedback:** pooled impact sparks, impact puffs, hit-stop, screen shake and pooled
+  floating damage numbers that stack instead of overlapping.
 
 ### 3.2 Health & damage
 - HP bar with a trailing **ghost bar** (drains slowly behind real HP) and a low-HP
@@ -185,8 +185,9 @@ index.html / studio.html   # import map (pixi.js → CDN) + mount points
 src/main.js                # game entry: GameApp.init() → TitleScene
 src/core/                  # GameApp (ticker, fixed step, step(n)), SceneManager, Scene,
                            # InputManager, SoundManager, TextureManager, Random (seeded), Constants
-src/data/                  # combat.js (tuning defaults + live API), items.js (size table),
-                           # level.js (street layout), tuning/*.js (studio-saved overrides)
+src/data/                  # combat.js (tuning defaults + live API), enemies.js (archetypes,
+                           # bosses, wave queue), items.js (size table), level.js (street
+                           # layout), tuning/*.js (studio-saved overrides)
 src/models/                # pure state + logic, no Pixi: GameModel, FighterModel (physics,
                            # state machine, AI), BulletModel, CrateModel, PickupModel
 src/systems/CombatSystem.js  # hits, blocks, knockdowns, bullets, throws, super, kills, loot
@@ -240,9 +241,10 @@ interludes between waves and around bosses. Pause is a separate flag on the scen
 |---|---|
 | `src/data/combat.js` | documented defaults: attacks, weapons, lanes, hit / knockdown / block rules, super, bullets, throws, loot, AI, movement |
 | `src/data/tuning/balance.js` | studio-saved changes to those defaults (only changed values) |
+| `src/data/enemies.js` | enemy archetypes, chapter bosses, Studio spawn presets, and `buildWaveQueue(n)` |
 | `src/data/items.js` · `tuning/items.js` | item size table (real metres × readability) and its saved changes |
 | `src/data/level.js` | street layout: floor, layers, buildings, props |
-| `src/core/Constants.js` | stage and world size, palettes, faces, story script, chapter titles |
+| `src/core/Constants.js` | stage and world size, texture registries (`LAYERS`, `CHARACTERS`, `PORTRAITS`), story script, chapter titles |
 | `assets/textures/manifest.json` | every texture: file, anchor, resolution, rig sockets, item measurements |
 
 ---

@@ -1,5 +1,5 @@
 import { Container, Graphics, Sprite, Text } from "pixi.js";
-import { ARM_FONT, PALETTES, CHAR_SCALE, BASE_SPEED } from "../core/Constants.js";
+import { ARM_FONT, CHAR_SCALE, BASE_SPEED } from "../core/Constants.js";
 import { ATTACKS, RECOIL, WEAPONS, HIT, SUPER } from "../data/combat.js";
 import { ITEMS, handLength } from "../data/items.js";
 import { textureManager } from "../core/TextureManager.js";
@@ -22,7 +22,6 @@ export class FighterView extends Container {
   constructor(paletteKey, isPlayer = false, scale = 1, name = "") {
     super();
     this.paletteKey = paletteKey;
-    this.palette = PALETTES[paletteKey] || PALETTES.thug1;
     this.isPlayer = isPlayer;
     this.baseScale = scale;
     this.scaleF = scale * CHAR_SCALE;
@@ -199,7 +198,6 @@ export class FighterView extends Container {
     const charTex = textureManager.textures.characters[paletteKey];
     if (!charTex) return;
     this.paletteKey = paletteKey;
-    this.palette = PALETTES[paletteKey] || PALETTES.thug1;
     this.layoutRig(charTex);
   }
 

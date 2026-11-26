@@ -835,4 +835,21 @@ export const SCENARIOS = [
       t.equal(s.memo.everVulnerable, false, "player stayed safe throughout knockdown arc");
     },
   },
+  {
+    id: "block.shielder-throw",
+    group: "Blocking",
+    title: "A shielder facing the player blocks a thrown bottle",
+    frames: 30,
+    setup(s) {
+      s.give("bottle");
+      s.spawn({ archetype: "shielder", x: 380 }, { dummy: true, facing: -1 });
+    },
+    input: [{ at: 0, press: ["KeyE"] }],
+    check(t, s) {
+      t.equal(s.events("block").length, 1, "thrown bottle blocked");
+      t.equal(s.enemies[0].hp, 50 - Math.max(1, Math.round(WEAPONS.bottle.throwDmg * HIT.blockDamageMul)), "chip damage only");
+      t.equal(s.scene.game.combo, 0, "no combo from blocked throw");
+      t.equal(s.scene.pickups.filter((p) => p.type === "bottle").length, 0, "bottle shattered");
+    },
+  },
 ];

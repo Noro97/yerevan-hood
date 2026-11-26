@@ -1,8 +1,9 @@
 import { Container, Sprite } from "pixi.js";
+import { LAYERS } from "../core/Constants.js";
 import { textureManager } from "../core/TextureManager.js";
 import level from "../data/level.js";
 
-export const LAYERS = ["sky", "far", "mid", "street", "fences", "cables", "fore"];
+export { LAYERS };
 
 const PARALLAX = { far: 0.18, mid: 0.45, fore: 1.25 };
 

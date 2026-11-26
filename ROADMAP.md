@@ -28,15 +28,15 @@ Goal: eliminate all player-visible gameplay bugs, Studio desyncs, and doc drift 
 
 ---
 
-## Phase B — Architectural Unification & CI
+## Phase B — Architectural Unification & CI (Completed)
 Goal: remove duplicated definitions, pin external runtime dependencies, and automate checks without premature over-fragmentation.
 
-- [ ] Consolidate enemy archetypes, bosses, and `buildWaveQueue(n)` into one `src/data/enemies.js` shared by `GameplayScene` (unifying `spawnEnemy`/`spawnCustomEnemy`) and Studio `SpawnPanel`.
-- [ ] Extract one private swept-projectile helper inside `CombatSystem` shared by `updateBullets` and `updateThrows` (and align throw shield / boss knockdown rules).
-- [ ] Move impact sparks (`spawnSpark`) onto `ParticleSystem.emit` and delete `GameplayScene.effects` (zero per-hit `Graphics` allocations, no second pool).
-- [ ] Remove procedural remnants (`TUFF`, unused palette/face color props in `Constants.js`) and deduplicate `LAYERS` / `FLOOR_*` / `stateDigest`.
-- [ ] Pin exact `pixi.js@8.x.y` version in `index.html` and `studio.html` import maps.
-- [ ] Add GitHub Actions workflow (`.github/workflows/ci.yml`) running `lint`, `test`, `assets:audit`, and `test:e2e`.
+- [x] Consolidate enemy archetypes, bosses, and `buildWaveQueue(n)` into one `src/data/enemies.js` shared by `GameplayScene` (unifying `spawnEnemy`/`spawnCustomEnemy`) and Studio `SpawnPanel`/`ScreensPanel`.
+- [x] Extract one private swept-projectile helper (`findSweptTarget`) inside `CombatSystem` shared by `updateBullets` and `updateThrows` (and align throw shield / boss knockdown rules).
+- [x] Move impact sparks (`spawnSpark`) onto `ParticleSystem.spark` and delete `GameplayScene.effects` (zero per-hit `Graphics` allocations, no second pool).
+- [x] Remove procedural remnants (`TUFF`, unused palette/face color props in `Constants.js`) and deduplicate `LAYERS` / `FLOOR_*` / `stateDigest`.
+- [x] Pin exact `pixi.js@8.23.0` version in `index.html` and `studio.html` import maps.
+- [x] Add GitHub Actions workflow (`.github/workflows/ci.yml`) running `lint`, `test`, `assets:audit`, and `test:e2e`.
 
 ---
 

@@ -10,7 +10,12 @@ export async function launchBrowser() {
   return puppeteer.launch({
     executablePath: process.env.CHROME_PATH ?? DEFAULT_CHROME[process.platform],
     headless: "new",
-    args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--autoplay-policy=no-user-gesture-required"],
+    args: [
+      "--use-angle=swiftshader",
+      "--enable-unsafe-swiftshader",
+      "--autoplay-policy=no-user-gesture-required",
+      ...(process.env.CI ? ["--no-sandbox", "--disable-setuid-sandbox"] : []),
+    ],
   });
 }
 

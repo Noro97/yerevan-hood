@@ -1,6 +1,7 @@
 import { h } from "../dom.js";
 import { STORY } from "../../core/Constants.js";
 import { WEAPONS } from "../../data/combat.js";
+import { BOSSES } from "../../data/enemies.js";
 import { sfx } from "../../core/SoundManager.js";
 
 const SOUNDS = ["swing", "hit", "heavyHit", "clang", "gunshot", "crateBreak", "glassBreak", "coin", "pickup", "super", "hurt", "ko", "wave"];
@@ -47,7 +48,7 @@ export class ScreensPanel {
         h("button", { onClick: act(() => player().setWeapon({ kind: "pistol", def: WEAPONS.pistol, ammo: 4 })) }, "Pistol readout"),
         h("button", { onClick: act(() => player().setWeapon({ kind: "stick", def: WEAPONS.stick, uses: 3 })) }, "Stick readout"),
         h("button", {
-          onClick: act(() => studio.select(scene().spawnCustomEnemy({ boss: true, name: "ՍԵՎ ՎԱՉՈ", paletteKey: "boss", hp: 280, scale: 1.34, archetype: "dummy" }))),
+          onClick: act(() => studio.select(scene().spawnCustomEnemy({ ...BOSSES[9], archetype: "dummy" }))),
         }, "Boss bar")),
 
       h("h3", {}, "Popups"),

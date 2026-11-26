@@ -25,7 +25,7 @@ Whenever adding or changing a **weapon or pickup**:
 3. Check Studio parity: `src/studio/panels/SpawnPanel.js` (`ENEMIES`, `PICKUPS`), `ItemLabPanel.js`, and `BalancePanel.js`.
 
 Whenever adding or changing an **enemy or boss**:
-1. Sync wave spawning (`GameplayScene.fillSpawnQueue` / `spawnEnemy`), custom spawning (`spawnCustomEnemy`), and Studio (`SpawnPanel.js`).
+1. Edit `src/data/enemies.js` (`ENEMY_ARCHETYPES`, `BOSSES`, `STUDIO_ENEMIES`, `buildWaveQueue`) — both `GameplayScene` and Studio's `SpawnPanel`/`ScreensPanel` read from it directly.
 2. Check AI behavior (`FighterModel.updateAI`), enrage/boss bar triggers, and death drops (`CombatSystem.onKill`).
 
 ## 3. Validate & Document

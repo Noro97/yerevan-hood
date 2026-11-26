@@ -237,3 +237,45 @@ test("picking up grandpa's medal awards score and sets waveClearDelay", () => {
   assert.equal(world.game.score, PICKUP_EFFECTS.medalScore);
   assert.ok(world.game.waveClearDelay > 0);
 });
+
+test("a shielder blocks thrown weapons from the front and takes full damage from behind", () => {
+  const front = makeWorld({
+    player: { weapon: { kind: "bottle", def: WEAPONS.bottle, uses: 4 } },
+    enemies: [{ x: 332, facing: -1, archetype: "shielder" }],
+  });
+  front.combat.throwWeapon();
+  front.combat.updateThrows(1);
+  const chip = Math.max(1, Math.round(WEAPONS.bottle.throwDmg * 0.25));
+  assert.equal(front.world.enemies[0].hp, 100 - chip);
+  assert.equal(front.world.enemies[0].state, "hurt", "blocked throw does not knock down");
+  assert.equal(front.world.game.combo, 0, "blocked throw adds no combo");
+  assert.equal(front.world.pickups.length, 0, "bottle still shatters on the shield");
+
+  const back = makeWorld({
+    player: { weapon: { kind: "bottle", def: WEAPONS.bottle, uses: 4 } },
+    enemies: [{ x: 332, facing: 1, archetype: "shielder" }],
+  });
+  back.combat.throwWeapon();
+  back.combat.updateThrows(1);
+  assert.equal(back.world.enemies[0].hp, 100 - WEAPONS.bottle.throwDmg);
+  assert.equal(back.world.enemies[0].state, "down", "unblocked bottle knocks down");
+  assert.equal(back.world.game.combo, 1);
+});
+
+test("thrown weapons respect boss knockdown resistance", () => {
+  let resisted = 0;
+  let floored = 0;
+  for (let seed = 1; seed <= 30; seed++) {
+    rng.seed(seed);
+    const { world, combat } = makeWorld({
+      player: { weapon: { kind: "stick", def: WEAPONS.stick, uses: 4 } },
+      enemies: [{ x: 332, facing: -1 }],
+    });
+    world.enemies[0].boss = true;
+    combat.throwWeapon();
+    combat.updateThrows(1);
+    if (world.enemies[0].state === "down") floored++;
+    else resisted++;
+  }
+  assert.ok(resisted > 0 && floored > 0, `expected both resist (${resisted}) and knockdown (${floored})`);
+});

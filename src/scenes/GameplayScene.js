@@ -10,6 +10,7 @@ import { CrateModel } from "../models/CrateModel.js";
 import { PickupModel } from "../models/PickupModel.js";
 import { BackgroundView } from "../views/BackgroundView.js";
 import level from "../data/level.js";
+import { bossNameFor, buildWaveQueue } from "../data/enemies.js";
 import { FighterView } from "../views/FighterView.js";
 import { CrateView } from "../views/CrateView.js";
 import { PickupView } from "../views/PickupView.js";
@@ -53,7 +54,6 @@ export class GameplayScene extends Scene {
     this.pickupViews = new Map();
     this.bulletViews = new Map();
     this.throwViews = new Map();
-    this.effects = [];
     this.popupLayer = null;
     this.throws = [];   // Weapons in flight
     this.paused = false;
@@ -67,7 +67,7 @@ export class GameplayScene extends Scene {
     this.floorBottom = level.floor.bottom;
 
     this.combat = new CombatSystem(this, {
-      spark: (x, y, big, color) => this.spawnSpark(x, y, big, color),
+      spark: (x, y, big, color) => this.particles.spark(x, y, big, color),
       popup: (x, y, text, color, size) => this.spawnPopup(x, y, text, color, size),
       sound: (name) => sfx[name](),
       particles: (kind, x, y, arg) => this.particles[kind](x, y, arg),
@@ -154,11 +154,6 @@ export class GameplayScene extends Scene {
     this.pickupViews.clear();
     this.bullets = [];
     this.bulletViews.clear();
-
-    for (const fx of this.effects) {
-      if (!fx.g.destroyed) fx.g.destroy();
-    }
-    this.effects = [];
     this.throws = [];
     this.throwViews.clear();
 
@@ -258,85 +253,11 @@ export class GameplayScene extends Scene {
   }
 
   bossNameFor(n) {
-    if (n === 3) return "ԳԱԳՈ";
-    if (n === 6) return "ՄԱԴՈ";
-    if (n === 9) return "ՍԵՎ ՎԱՉՈ";
-    if (n > 9 && n % 3 === 0) return "BOSS";
-    return null;
+    return bossNameFor(n);
   }
 
   fillSpawnQueue(n) {
-    const types = ["thug1", "thug2", "thug3"];
-    const bossName = this.bossNameFor(n);
-    // gentler late-game curve: fewer thugs, slower damage growth
-    const count = bossName ? 3 : Math.min(2 + Math.ceil(n * 0.7), 8);
-    for (let i = 0; i < count; i++) {
-      const cfg = {
-        paletteKey: types[(i + n) % types.length],
-        hp: 26 + n * 6,
-        speed: 1.25 + rng.next() * 0.6 + n * 0.05,
-        power: 0.5 + n * 0.045,
-        scale: 0.98 + rng.next() * 0.1,
-        aiCool: Math.max(45, 85 - n * 4),
-      };
-      // archetype mix-ins as the waves climb
-      if (n >= 2 && i % 4 === 1) {
-        cfg.archetype = "rusher";
-        cfg.paletteKey = "thug3";
-        cfg.speed = 2.2;
-        cfg.hp = Math.round(cfg.hp * 0.8);
-        cfg.lungeMul = 3.2;
-        cfg.aiCool = 60;
-      } else if (n >= 3 && i % 5 === 2) {
-        cfg.archetype = "grappler";
-        cfg.paletteKey = "thug1";
-        cfg.scale = 1.16;
-        cfg.speed = 1.1;
-        cfg.hp = Math.round(cfg.hp * 1.5);
-        cfg.power = cfg.power * 1.2;
-        cfg.aiCool = 95;
-      }
-      this.game.spawnQueue.push(cfg);
-    }
-    // shielders: trash-lid tanks that must be flanked or floored
-    if (n >= 5) {
-      const num = n >= 8 ? 2 : 1;
-      for (let i = 0; i < num; i++) {
-        this.game.spawnQueue.push({
-          paletteKey: "shielder",
-          archetype: "shielder",
-          hp: 30 + n * 7,
-          speed: 1.2,
-          power: 0.5 + n * 0.04,
-          scale: 1.06,
-          aiCool: 80,
-        });
-      }
-    }
-
-    if (n >= 4) {
-      const gunners = Math.min(2, 1 + Math.floor((n - 4) / 4));
-      for (let i = 0; i < gunners; i++) {
-        this.game.spawnQueue.push({
-          paletteKey: "gunner",
-          hp: 24 + n * 6,
-          speed: 1.5,
-          power: 1,
-          scale: 1,
-          gunner: true,
-        });
-      }
-    }
-
-    if (bossName) {
-      const bossCfg = {
-        3: { paletteKey: "thug1", hp: 120, speed: 1.5, power: 0.95, scale: 1.18 },
-        6: { paletteKey: "thug3", hp: 180, speed: 1.4, power: 1.05, scale: 1.24 },
-        9: { paletteKey: "boss", hp: 280, speed: 1.3, power: 1.2, scale: 1.34 },
-      }[n] || { paletteKey: "boss", hp: 160 + n * 20, speed: 1.25, power: 1.1 + n * 0.05, scale: 1.3 };
-      this.game.spawnQueue.push({ ...bossCfg, boss: true, name: bossName, aiCool: 55 });
-    }
-
+    this.game.spawnQueue.push(...buildWaveQueue(n));
     this.spawnCrates(n);
   }
 
@@ -350,62 +271,25 @@ export class GameplayScene extends Scene {
     }
   }
 
-  spawnEnemy(cfg) {
-    const fromLeft = rng.next() < 0.5;
-    let x = fromLeft ? this.game.camX - 70 : this.game.camX + W + 70;
-    x = Math.max(-80, Math.min(WORLD_W + 80, x));
-    const y = this.floorTop + 10 + rng.next() * (this.floorBottom - this.floorTop - 20);
-
+  /** Shared factory for wave spawns and Studio custom spawns. */
+  createEnemy(cfg, x, y, { custom = false } = {}) {
+    const isDummy = !!cfg.dummy || cfg.archetype === "dummy";
+    const scale = cfg.scale ?? 1.0;
     const model = new FighterModel({
       x,
       y,
-      hp: cfg.hp,
-      speed: cfg.speed,
-      power: cfg.power,
-      scale: cfg.scale,
+      hp: cfg.hp ?? (isDummy ? 500 : 50),
+      speed: cfg.speed !== undefined ? cfg.speed : (isDummy ? 0 : 1.8),
+      power: cfg.power ?? 1.0,
+      scale,
     });
     model.boss = !!cfg.boss;
-    model.bossName = cfg.name || null;
-    model.label = cfg.name || cfg.archetype || (cfg.gunner ? "gunner" : cfg.paletteKey);
+    model.bossName = cfg.name || (custom && cfg.boss ? "BOSS" : null);
     model.gunner = !!cfg.gunner;
-    model.archetype = cfg.archetype || null;
-    model.lungeMul = cfg.lungeMul || 1;
-    model.aiCool = cfg.aiCool;
-    model.shootCd = 60 + rng.next() * 60;
-    if (model.archetype === "shielder") {
-      model.setWeapon({ kind: "lid", def: { ...WEAPONS.lid, melee: false } });
-    } else if (model.gunner) {
-      model.setWeapon({ kind: "pistol", def: WEAPONS.pistol });
-    }
-
-    return this.spawnEntity("enemy", model, new FighterView(cfg.paletteKey, false, cfg.scale, cfg.name));
-  }
-
-  spawnCustomEnemy(cfg = {}, x = null, y = null) {
-    if (x === null || x === undefined) {
-      x = this.playerModel ? this.playerModel.x + (rng.next() < 0.5 ? -140 : 140) : this.game.camX + W / 2;
-    }
-    if (y === null || y === undefined) {
-      y = this.playerModel ? this.playerModel.y : this.floorTop + 50;
-    }
-    x = Math.max(30, Math.min(WORLD_W - 30, x));
-    y = Math.max(this.floorTop + 5, Math.min(this.floorBottom - 5, y));
-
-    const model = new FighterModel({
-      x,
-      y,
-      hp: cfg.hp || (cfg.archetype === "dummy" ? 500 : 50),
-      speed: cfg.speed !== undefined ? cfg.speed : (cfg.archetype === "dummy" ? 0 : 1.8),
-      power: cfg.power || 1.0,
-      scale: cfg.scale || 1.0,
-    });
-    model.boss = !!cfg.boss;
-    model.bossName = cfg.name || (cfg.boss ? "BOSS" : null);
-    model.gunner = !!cfg.gunner;
-    model.dummy = !!cfg.dummy || cfg.archetype === "dummy";
+    model.dummy = isDummy;
     model.archetype = cfg.archetype || null;
     model.lungeMul = cfg.lungeMul || (cfg.archetype === "rusher" ? 3.2 : 1);
-    model.aiCool = cfg.aiCool || (cfg.archetype === "grappler" ? 95 : 60);
+    model.aiCool = custom ? (cfg.aiCool || (cfg.archetype === "grappler" ? 95 : 60)) : cfg.aiCool;
     model.shootCd = 60 + rng.next() * 60;
     model.weaponScale = cfg.weaponScale || 1.0;
 
@@ -420,14 +304,34 @@ export class GameplayScene extends Scene {
 
     const paletteKey = cfg.paletteKey || (cfg.boss ? "boss" : cfg.gunner ? "gunner" : cfg.archetype === "shielder" ? "shielder" : "thug1");
     model.label = cfg.name || cfg.archetype || (cfg.gunner ? "gunner" : paletteKey);
-    const view = new FighterView(paletteKey, false, cfg.scale || 1.0, model.bossName || "");
+    const view = new FighterView(paletteKey, false, scale, custom ? (model.bossName || "") : cfg.name);
 
-    if (model.weapon) {
+    if (custom && model.weapon) {
       view.setWeaponScale(model.weaponScale);
       view.setWeaponGraphic(model.weapon);
     }
 
     return this.spawnEntity("enemy", model, view);
+  }
+
+  spawnEnemy(cfg) {
+    const fromLeft = rng.next() < 0.5;
+    let x = fromLeft ? this.game.camX - 70 : this.game.camX + W + 70;
+    x = Math.max(-80, Math.min(WORLD_W + 80, x));
+    const y = this.floorTop + 10 + rng.next() * (this.floorBottom - this.floorTop - 20);
+    return this.createEnemy(cfg, x, y);
+  }
+
+  spawnCustomEnemy(cfg = {}, x = null, y = null) {
+    if (x === null || x === undefined) {
+      x = this.playerModel ? this.playerModel.x + (rng.next() < 0.5 ? -140 : 140) : this.game.camX + W / 2;
+    }
+    if (y === null || y === undefined) {
+      y = this.playerModel ? this.playerModel.y : this.floorTop + 50;
+    }
+    x = Math.max(30, Math.min(WORLD_W - 30, x));
+    y = Math.max(this.floorTop + 5, Math.min(this.floorBottom - 5, y));
+    return this.createEnemy(cfg, x, y, { custom: true });
   }
 
   removeEnemy(enemyModel) {
@@ -493,21 +397,6 @@ export class GameplayScene extends Scene {
     this.clearAllEnemies();
     this.game.spawnQueue = [];
     this.beginWave(n);
-  }
-
-  spawnSpark(x, y, big = false, color = null) {
-    const g = new Graphics();
-    const r = big ? 16 : 10;
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2 + Math.random() * 0.5;
-      g.moveTo(Math.cos(a) * 3, Math.sin(a) * 3)
-       .lineTo(Math.cos(a) * r, Math.sin(a) * r)
-       .stroke({ width: 3, color: color || (big ? 0xffb347 : 0xffe7b0) });
-    }
-    g.position.set(x, y);
-    g.zIndex = 9999;
-    this.actors.addChild(g);
-    this.effects.push({ g, life: 9 });
   }
 
   spawnPopup(x, y, text, color, size = 15) {
@@ -583,19 +472,6 @@ export class GameplayScene extends Scene {
     this.world.scale.set(zoom);
 
     this.bg.updateCamera(this.game.camX);
-  }
-
-  updateEffects(dt) {
-    for (let i = this.effects.length - 1; i >= 0; i--) {
-      const fx = this.effects[i];
-      fx.life -= dt;
-      fx.g.alpha = fx.life / 9;
-      fx.g.scale.set(1 + (1 - fx.life / 9) * 0.8);
-      if (fx.life <= 0) {
-        fx.g.destroy();
-        this.effects.splice(i, 1);
-      }
-    }
   }
 
   setChapterMood(ch) {
@@ -860,7 +736,6 @@ export class GameplayScene extends Scene {
         else this.game.combo = 0;
 
         this.combat.updatePickups(dt);
-        this.updateEffects(dt);
         this.popupLayer.update(dt);
 
         this.syncViews(dt);

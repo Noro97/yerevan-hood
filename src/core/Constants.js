@@ -1,9 +1,11 @@
+import level from "../data/level.js";
+
 export const W = 960;
 export const H = 540;
 export const WORLD_W = 2880;
 
-export const FLOOR_TOP = 392;
-export const FLOOR_BOTTOM = 538;
+export const FLOOR_TOP = level.floor.top;
+export const FLOOR_BOTTOM = level.floor.bottom;
 export const FINAL_WAVE = 9;
 
 export const CHAR_SCALE = 0.70;
@@ -11,6 +13,11 @@ export const CHAR_SCALE = 0.70;
 export { ATTACKS, AIR_KICK, WEAPONS, COMBAT_DEPTH_BAND, PROJECTILE_DEPTH_BAND, GRAVITY, JUMP_VEL, BASE_SPEED } from "../data/combat.js";
 
 export const ARM_FONT = '"Noto Sans Armenian", "Arial Unicode MS", Arial, sans-serif';
+
+// Shared texture key registries (single source of truth for TextureManager, BackgroundView, RigPanel).
+export const LAYERS = ["sky", "far", "mid", "street", "fences", "cables", "fore"];
+export const CHARACTERS = ["player", "thug1", "thug2", "thug3", "gunner", "shielder", "boss"];
+export const PORTRAITS = ["davo", "tatik", "armo", "gago", "mado", "vacho"];
 
 // Prop and crate scales (world props aren't part of the item size table in data/items.js)
 export const SCALE_CONFIG = {
@@ -21,27 +28,6 @@ export const SCALE_CONFIG = {
   },
   CRATE_SCALE: 0.85,
 };
-
-export const PALETTES = {
-  player: { jacket: 0x1f2126, stripe: 0xffffff, pants: 0x1f2126, skin: 0xd9a06b, cap: 0x2a2d33, shoe: 0xf2f2f2, beard: 0x32241a },
-  thug1: { jacket: 0x4a5d23, stripe: 0x2e3a16, pants: 0x3b3f45, skin: 0xc89465, cap: 0x33401a, shoe: 0x222222, beard: 0x2a1d12 },
-  thug2: { jacket: 0x555c66, stripe: 0x40454d, pants: 0x2c3e57, skin: 0xe0ab76, cap: 0x444a52, shoe: 0x333333, beard: null },
-  thug3: { jacket: 0x6e3b4e, stripe: 0x542c3b, pants: 0x2b2b30, skin: 0xcf9a68, cap: 0x542c3b, shoe: 0x1d1d1d, beard: 0x241810 },
-  gunner: { jacket: 0x8a3a3a, stripe: 0x5e2727, pants: 0x2b2b30, skin: 0xd2a070, cap: 0x5e2727, shoe: 0x222222, beard: null },
-  shielder: { jacket: 0x4a5a6e, stripe: 0x36424f, pants: 0x2b2b30, skin: 0xd2a070, cap: 0x36424f, shoe: 0x222222, beard: null },
-  boss: { jacket: 0x14161a, stripe: 0xd4af37, pants: 0x14161a, skin: 0xc89465, cap: 0x0e0f12, shoe: 0xffffff, beard: 0x1c130c, chain: true },
-};
-
-export const FACES = {
-  davo: { skin: 0xd9a06b, cap: 0x2a2d33, beard: 0x32241a },
-  tatik: { skin: 0xe0b58a, scarf: 0x9c3b4e },
-  armo: { skin: 0xd9a06b, kid: true },
-  gago: { skin: 0xc89465, cap: 0x33401a, beard: 0x2a1d12 },
-  mado: { skin: 0xcf9a68, cap: 0x542c3b, beard: 0x241810 },
-  vacho: { skin: 0xc89465, cap: 0x0e0f12, beard: 0x1c130c, chain: true },
-};
-
-export const TUFF = [0xc97f6a, 0xd9967f, 0xb96b58, 0xe0a98f, 0xcb8a72];
 
 const D = (name, face, text) => ({ name, face, text });
 

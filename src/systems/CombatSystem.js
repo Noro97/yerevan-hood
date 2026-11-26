@@ -73,6 +73,19 @@ export class CombatSystem {
     return true;
   }
 
+  /** Swept horizontal segment check shared by bullets and thrown weapons. */
+  findSweptTarget(list, prevX, x, gy, pad, filter = null) {
+    const minX = Math.min(prevX, x) - pad;
+    const maxX = Math.max(prevX, x) + pad;
+    for (const item of list) {
+      if (filter && !filter(item)) continue;
+      if (item.x >= minX && item.x <= maxX && Math.abs(item.y - gy) <= PROJECTILE_DEPTH_BAND) {
+        return item;
+      }
+    }
+    return null;
+  }
+
   updateThrows(dt) {
     const { throws, enemies, crates } = this.world;
     for (let i = throws.length - 1; i >= 0; i--) {
@@ -85,35 +98,44 @@ export class CombatSystem {
 
       let stopped = th.life <= 0;
       if (!stopped) {
-        const minX = Math.min(prevX, th.x) - THROW.sweepPad;
-        const maxX = Math.max(prevX, th.x) + THROW.sweepPad;
-        for (const t of enemies) {
-          if (!t.vulnerable || t.z > THROW.maxTargetZ * t.scaleF) continue;
-          if (t.x >= minX && t.x <= maxX && Math.abs(t.y - th.gy) <= PROJECTILE_DEPTH_BAND) {
-            const wDef = WEAPONS[th.type];
-            const dmg = wDef ? wDef.throwDmg : THROW.fallbackDamage;
-            const z = t.z;
-            const killed = t.applyHit(dmg, Math.sign(th.vx), THROW.knockback, th.type !== "pistol");
-            this.emit({ type: "hit", source: "throw", weapon: th.type, attacker: this.world.playerModel, target: t, dmg, z, killed });
+        const t = this.findSweptTarget(
+          enemies, prevX, th.x, th.gy, THROW.sweepPad,
+          (e) => e.vulnerable && e.z <= THROW.maxTargetZ * e.scaleF,
+        );
+        if (t) {
+          const wDef = WEAPONS[th.type];
+          const rawDmg = wDef ? wDef.throwDmg : THROW.fallbackDamage;
+          const dir = Math.sign(th.vx);
+          const blocked = this.tryBlock(t, dir);
+          const dmg = blocked ? Math.max(1, Math.round(rawDmg * HIT.blockDamageMul)) : rawDmg;
+          const wantsKd = !blocked && th.type !== "pistol";
+          const kd = wantsKd && !(t.boss && rng.next() < KNOCKDOWN.bossResist);
+          const z = t.z;
+          const killed = t.applyHit(dmg, dir, blocked ? HIT.blockKnockback : THROW.knockback, kd);
+          this.emit({
+            type: blocked ? "block" : "hit", source: "throw", weapon: th.type,
+            attacker: this.world.playerModel, target: t, dmg, z, knockdown: kd, killed,
+          });
+          if (blocked) {
+            this.markBlocked(t);
+            this.fx.spark(th.x, th.ry, false, 0xb9c2cc);
+            this.fx.popup(t.x, t.y - 75 * t.scaleF, `-${dmg} ԿԼԱՆԿ!`, 0xb9c2cc, 13);
+            this.fx.sound("clang");
+          } else {
             this.fx.popup(t.x, t.y - 75 * t.scaleF, `-${dmg}`, 0xffe7b0);
             this.fx.spark(th.x, th.ry, true, th.type === "bottle" ? 0x9fe8d8 : 0xffb347);
             this.fx.sound(th.type === "bottle" ? "glassBreak" : "heavyHit");
             this.registerRangedHit();
-            if (killed) this.onKill(t);
-            stopped = true;
-            break;
           }
+          if (killed) this.onKill(t);
+          stopped = true;
         }
       }
       if (!stopped) {
-        const minX = Math.min(prevX, th.x) - THROW.cratePad;
-        const maxX = Math.max(prevX, th.x) + THROW.cratePad;
-        for (const c of crates) {
-          if (c.x >= minX && c.x <= maxX && Math.abs(c.y - th.gy) <= PROJECTILE_DEPTH_BAND) {
-            this.hitCrate(c, 2);
-            stopped = true;
-            break;
-          }
+        const c = this.findSweptTarget(crates, prevX, th.x, th.gy, THROW.cratePad);
+        if (c) {
+          this.hitCrate(c, 2);
+          stopped = true;
         }
       }
       if (stopped) {
@@ -157,52 +179,45 @@ export class CombatSystem {
           ? enemies.filter((e) => e.vulnerable)
           : (playerModel && playerModel.vulnerable ? [playerModel] : []);
 
-        const minX = Math.min(b.prevX, b.x) - BULLET.sweepPad;
-        const maxX = Math.max(b.prevX, b.x) + BULLET.sweepPad;
+        const t = this.findSweptTarget(
+          targets, b.prevX, b.x, b.gy, BULLET.sweepPad,
+          (e) => e.z <= BULLET.maxTargetZ * e.scaleF,
+        );
+        if (t) {
+          const bulletDir = Math.sign(b.vx);
+          const blocked = this.tryBlock(t, bulletDir);
 
-        for (const t of targets) {
-          if (t.z > BULLET.maxTargetZ * t.scaleF) continue;
-          if (t.x >= minX && t.x <= maxX && Math.abs(t.y - b.gy) <= PROJECTILE_DEPTH_BAND) {
-            const bulletDir = Math.sign(b.vx);
-            const blocked = this.tryBlock(t, bulletDir);
-
-            const dmg = blocked ? BULLET.blockedDamage : b.dmg;
-            const z = t.z;
-            const killed = t.applyHit(dmg, bulletDir, blocked ? BULLET.blockedKnockback : BULLET.knockback);
-            this.emit({ type: blocked ? "block" : "hit", source: "bullet", fromPlayer: b.fromPlayer, target: t, dmg, z, killed });
-            if (blocked) {
-              this.markBlocked(t);
-              this.fx.spark(b.x, b.ry, false, 0xb9c2cc);
-              this.fx.popup(t.x, t.y - 75 * t.scaleF, `-${dmg} ԿԼԱՆԿ!`, 0xb9c2cc, 13);
-              this.fx.sound("clang");
-            } else {
-              this.fx.spark(b.x, b.ry, false);
-              this.fx.popup(t.x, t.y - 75 * t.scaleF, `-${b.dmg}`, b.fromPlayer ? 0xffe7b0 : 0xff6a5e);
-              this.fx.sound("heavyHit");
-            }
-            if (b.fromPlayer) {
-              if (!blocked) this.registerRangedHit();
-              if (killed) this.onKill(t);
-            } else if (killed) {
-              this.game.shake = 12;
-            }
-            dead = true;
-            b.removed = true;
-            break;
+          const dmg = blocked ? BULLET.blockedDamage : b.dmg;
+          const z = t.z;
+          const killed = t.applyHit(dmg, bulletDir, blocked ? BULLET.blockedKnockback : BULLET.knockback);
+          this.emit({ type: blocked ? "block" : "hit", source: "bullet", fromPlayer: b.fromPlayer, target: t, dmg, z, killed });
+          if (blocked) {
+            this.markBlocked(t);
+            this.fx.spark(b.x, b.ry, false, 0xb9c2cc);
+            this.fx.popup(t.x, t.y - 75 * t.scaleF, `-${dmg} ԿԼԱՆԿ!`, 0xb9c2cc, 13);
+            this.fx.sound("clang");
+          } else {
+            this.fx.spark(b.x, b.ry, false);
+            this.fx.popup(t.x, t.y - 75 * t.scaleF, `-${b.dmg}`, b.fromPlayer ? 0xffe7b0 : 0xff6a5e);
+            this.fx.sound("heavyHit");
           }
+          if (b.fromPlayer) {
+            if (!blocked) this.registerRangedHit();
+            if (killed) this.onKill(t);
+          } else if (killed) {
+            this.game.shake = 12;
+          }
+          dead = true;
+          b.removed = true;
         }
       }
 
       if (!dead && b.fromPlayer) {
-        const minX = Math.min(b.prevX, b.x) - BULLET.cratePad;
-        const maxX = Math.max(b.prevX, b.x) + BULLET.cratePad;
-        for (const c of crates) {
-          if (c.x >= minX && c.x <= maxX && Math.abs(c.y - b.gy) <= PROJECTILE_DEPTH_BAND) {
-            this.hitCrate(c, 2);
-            dead = true;
-            b.removed = true;
-            break;
-          }
+        const c = this.findSweptTarget(crates, b.prevX, b.x, b.gy, BULLET.cratePad);
+        if (c) {
+          this.hitCrate(c, 2);
+          dead = true;
+          b.removed = true;
         }
       }
 

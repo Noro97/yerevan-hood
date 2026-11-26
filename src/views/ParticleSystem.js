@@ -95,4 +95,22 @@ export class ParticleSystem {
   puff(x, y) {
     this.emit({ x, y, count: 4, colors: [0xffe7b0, 0xf0e8f8], speed: 1.8, life: 12, gravity: 0, size: 2.6, upBias: 0.3 });
   }
+
+  /** pooled impact sparks (hits, blocks, muzzle flash, shatter) */
+  spark(x, y, big = false, color = null) {
+    const base = color ?? (big ? 0xffb347 : 0xffe7b0);
+    this.emit({
+      x,
+      y,
+      count: big ? 10 : 6,
+      colors: [base, 0xffffff],
+      speed: big ? 4.4 : 3.2,
+      life: 10,
+      gravity: 0.04,
+      size: big ? 4 : 3,
+      shape: "rect",
+      upBias: 0,
+      spread: Math.PI * 2,
+    });
+  }
 }

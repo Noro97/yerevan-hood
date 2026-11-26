@@ -3,25 +3,15 @@
  * fixed seed every run is identical. Runs inside the page via page.evaluate — keep it
  * self-contained. Returns a state digest every `sampleEvery` frames.
  */
-export function playAndTrace({ frames, sampleEvery }) {
+export async function playAndTrace({ frames, sampleEvery }) {
+  const { snapshotState } = await import("/src/studio/digest.js");
   const scene = window.__hood.app.scenes.currentScene;
   const app = scene.app;
   const input = app.input;
-  const r = (v) => (typeof v === "number" ? Math.round(v * 1e4) / 1e4 : v);
   const samples = [];
   let attacks = 0;
 
-  const digest = (f) => {
-    const g = scene.game;
-    const p = scene.playerModel;
-    return [
-      f, g.mode, g.wave, g.score, g.combo, r(g.super), r(g.camX),
-      p && [r(p.x), r(p.y), r(p.z), r(p.hp), p.state, p.weapon?.kind ?? "-"],
-      scene.enemies.map((e) => [r(e.x), r(e.y), r(e.z), r(e.hp), e.state, e.archetype ?? (e.gunner ? "gun" : "")]),
-      scene.pickups.map((k) => k.type).join(","),
-      scene.crates.length, scene.bullets.length, scene.throws.length,
-    ];
-  };
+  const digest = (f) => [f, ...snapshotState(scene)];
 
   for (let f = 0; f < frames; f++) {
     const down = new Set();

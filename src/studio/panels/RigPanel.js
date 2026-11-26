@@ -1,8 +1,7 @@
 import { h } from "../dom.js";
+import { CHARACTERS } from "../../core/Constants.js";
 import { ATTACKS, RECOIL, WEAPONS, GRAVITY, JUMP_VEL, SUPER } from "../../data/combat.js";
 import { textureManager } from "../../core/TextureManager.js";
-
-const PALETTES = ["player", "thug1", "thug2", "thug3", "gunner", "shielder", "boss"];
 
 // pose → [() => frames, apply(model, frame)] so live Balance edits stay in sync
 const POSES = {
@@ -72,7 +71,7 @@ export class RigPanel {
       title: "Rig viewer",
       setup(s) {
         s.setPlayer({ x: 110, y: 470 });
-        PALETTES.slice(1).forEach((paletteKey, i) => s.dummy(220 + i * 110, {}, { paletteKey, y: 470 }));
+        CHARACTERS.slice(1).forEach((paletteKey, i) => s.dummy(220 + i * 110, {}, { paletteKey, y: 470 }));
       },
     });
     this.studio.select(null);
