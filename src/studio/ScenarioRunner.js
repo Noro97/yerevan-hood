@@ -102,7 +102,11 @@ export class ScenarioRunner {
     const p = this.scene.playerModel;
     if (this.god && p) {
       p.hp = p.maxHp;
-      if (!p.alive) p.state = "idle";
+      if (!p.alive) {
+        p.releaseGrab?.(0);
+        p.resetSprint?.();
+        p.state = "idle";
+      }
     }
     this.app.step(1);
     for (const { model, x, y } of this.pins) {

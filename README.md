@@ -29,9 +29,10 @@ Then open the printed localhost URL. For the testing studio see [Development & t
 
 | Key | Action |
 | --- | --- |
-| ← → ↑ ↓ or WASD | Move (8-directional, with momentum) |
-| J or Z | Punch / swing weapon / **fire pistol** — chain **J·J·J** for a hook finisher |
+| ← → ↑ ↓ or WASD | Move (8-directional, with momentum) — **double-tap ← / → to sprint** |
+| J or Z | Punch / swing weapon / **fire pistol** — chain **J·J·J** cancel combo into a hook finisher; **sprint + J** launches a knockdown **Blitz** tackle |
 | K or X | Kick (slower, stronger, chance to floor enemies) |
+| Walk into enemy (unarmed) | **Auto-clinch grab** — press **J** for up to 3× knees, **K** (or **←/→ + J**) for a **bowling-pin shoulder throw** through crowds, **Space** to jump free |
 | Space | **Jump** — jump over bullets! |
 | J or K in the air | **Flying kick** — always knocks down |
 | E | **Throw** the held weapon (bottles shatter and floor the target) |
@@ -59,9 +60,10 @@ Items are picked up by walking over them. Landing hits charges the gold super me
 ### Health & damage
 
 - Floating damage numbers on every hit; green popups for heals and buffs.
-- The HP bar shows a pale **ghost trail** of recent damage and pulses when you're below 30%.
+- Both Davo's and the **boss's** HP bars show a pale **ghost trail** of recent damage; Davo's bar pulses below 30% and displays a live weapon icon + durability/ammo readout.
 - **Mercy invulnerability**: after taking a hit you blink and can't be re-hit for a moment — no more gang stunlocks. Same after getting up from a knockdown.
-- Bosses get a big named health bar at the top of the screen.
+- Bosses get a big named health bar at the top of the screen and enrage at half health.
+- Clearing a chapter unlocks the next Kond Street zone with a classic arcade **`ԱՌԱՋ · GO →`** prompt across the 5040 px 3-zone street.
 - Beating a chapter boss grants **+10 max HP** (River City Ransom-style growth).
 
 ### Throwing & dropping weapons

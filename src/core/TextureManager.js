@@ -1,4 +1,4 @@
-import { Assets, Sprite } from "pixi.js";
+import { Assets, Rectangle, Sprite, Texture } from "pixi.js";
 import { CHARACTERS, PORTRAITS, LAYERS } from "./Constants.js";
 
 const MANIFEST_URL = "./assets/textures/manifest.json";
@@ -12,7 +12,7 @@ class TextureManager {
   constructor() {
     this.textures = {
       sky: null, far: null, mid: null, street: null, fore: null, fences: null, cables: null,
-      buildings: [], props: {}, characters: {}, shadow: null, crate: null,
+      buildings: [], props: {}, characters: {}, sprites: {}, shadow: null, crate: null,
       pickups: {}, pickupShadow: null, weapons: {}, bullet: null, portraits: {},
     };
     this.manifest = null;
@@ -55,7 +55,11 @@ class TextureManager {
 
     const required = [
       ...LAYERS.map((l) => `environment/${l}`),
-      ...CHARACTERS.flatMap((p) => BODY_PARTS.map((part) => `characters/${p}_${part}`)),
+      ...CHARACTERS.flatMap((p) => (
+        `sprites/${p}` in this.manifest
+          ? [`sprites/${p}`]
+          : BODY_PARTS.map((part) => `characters/${p}_${part}`)
+      )),
       ...PORTRAITS.map((f) => `portraits/${f}`),
       ...SINGLES,
     ];
@@ -68,8 +72,40 @@ class TextureManager {
       .sort((a, b) => Number(a.split("_")[1]) - Number(b.split("_")[1]))
       .map((name) => texMap[`buildings/${name}`]);
     t.props = Object.fromEntries(namesUnder(keys, "props").map((n) => [n, texMap[`props/${n}`]]));
-    t.characters = Object.fromEntries(CHARACTERS.map((p) =>
-      [p, Object.fromEntries(BODY_PARTS.map((part) => [part, texMap[`characters/${p}_${part}`]]))]));
+
+    // Legacy 4-part rigs (only for characters whose parts exist in the manifest)
+    t.characters = {};
+    for (const p of CHARACTERS) {
+      if (BODY_PARTS.every((part) => `characters/${p}_${part}` in texMap)) {
+        t.characters[p] = Object.fromEntries(BODY_PARTS.map((part) => [part, texMap[`characters/${p}_${part}`]]));
+      }
+    }
+
+    // Single-atlas character sprite sheets (pre-sliced once in logical units via Texture({ source, frame }))
+    t.sprites = {};
+    for (const name of namesUnder(keys, "sprites")) {
+      const key = `sprites/${name}`;
+      const baseTex = texMap[key];
+      const meta = this.manifest[key];
+      if (!baseTex || !meta?.clips) continue;
+      const clips = {};
+      for (const [clipName, clipDef] of Object.entries(meta.clips)) {
+        clips[clipName] = {
+          fps: clipDef.fps ?? 8,
+          loop: clipDef.loop ?? false,
+          phases: clipDef.phases ?? null,
+          bakedWeapon: Boolean(clipDef.bakedWeapon),
+          frames: clipDef.frames.map((f) => ({
+            ...f,
+            texture: new Texture({
+              source: baseTex.source,
+              frame: new Rectangle(f.x, f.y, f.w, f.h),
+            }),
+          })),
+        };
+      }
+      t.sprites[name] = { base: baseTex, meta, clips };
+    }
     t.shadow = texMap["characters/shadow"];
     t.crate = texMap["objects/crate"];
     t.bullet = texMap["objects/bullet"];

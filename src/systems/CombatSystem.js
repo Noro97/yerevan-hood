@@ -1,5 +1,5 @@
 import {
-  WEAPONS, COMBAT_DEPTH_BAND, PROJECTILE_DEPTH_BAND, HIT, KNOCKDOWN, COMBO_WINDOW, SCORE, SUPER,
+  ATTACKS, WEAPONS, GRAB, COMBAT_DEPTH_BAND, PROJECTILE_DEPTH_BAND, HIT, KNOCKDOWN, COMBO_WINDOW, SCORE, SUPER,
   BULLET, THROW, LOOT_TABLE, DROPS, PICKUP_EFFECTS, BOSS_SPECIAL,
 } from "../data/combat.js";
 import { BulletModel } from "../models/BulletModel.js";
@@ -175,6 +175,7 @@ export class CombatSystem {
           // bottles (and enemy throws) shatter on impact/landing
           this.fx.spark(th.x, th.gy - 18, true, 0x9fe8d8);
           this.fx.particles("glass", th.x, th.gy - 18);
+          if (th.life <= 0) this.fx.sound("glassBreak");
         } else {
           this.world.spawnPickup(th.x, th.gy, th.type, th.meta);
         }
@@ -194,6 +195,7 @@ export class CombatSystem {
     }));
 
     this.fx.spark(owner.x + dir * 30, ry, false, 0xfff3c0);
+    this.fx.particles("casing", owner.x + dir * 10, ry, { dir, floorY: owner.y });
     this.fx.sound("gunshot");
     owner.startRecoil("shoot");
   }
@@ -302,7 +304,7 @@ export class CombatSystem {
       case "bottle":
       case "pistol":
       case "lid": {
-        if (pm.weapon) return false;
+        if (pm.weapon || pm.state === "grab") return false;
         const def = WEAPONS[p.type];
         if (!def) return false;
         pm.setWeapon({
@@ -344,7 +346,9 @@ export class CombatSystem {
   trySuper() {
     const p = this.world.playerModel;
     if (this.game.super < SUPER.max || !p || !p.alive || p.z > 0) return;
-    if (p.state !== "idle" && p.state !== "walk") return;
+    if (!["idle", "walk", "run", "grab"].includes(p.state)) return;
+    if (p.state === "grab") p.releaseGrab(GRAB.breakCooldown);
+    p.resetSprint();
     this.game.super = 0;
     p.superSpin = SUPER.spin;
     p.invul = Math.max(p.invul, SUPER.invul);
@@ -352,6 +356,7 @@ export class CombatSystem {
     this.world.hitstop = SUPER.hitstop;
     this.fx.popup(p.x, p.y - 120 * p.scaleF, "ԿԱՅԾԱԿ!", 0xffe14a, 22);
     this.fx.particles("burst", p.x, p.y - 40, true);
+    this.fx.particles("ring", p.x, p.y, { color: 0xffe14a, scale: 3.4, life: 18, flat: true });
     this.fx.sound("super");
     this.emit({ type: "super", attacker: p });
     for (const e of this.world.enemies) {
@@ -406,6 +411,177 @@ export class CombatSystem {
     }
   }
 
+  /** Streets of Rage auto-clinch: unarmed Davo walking/sprinting into a standing enemy locks a grab. */
+  tryAutoGrab(moveX) {
+    const p = this.world.playerModel;
+    const dir = Math.sign(moveX || 0);
+    if (!p || !p.alive || p.weapon || p.z > 0 || p.grabCd > 0 || dir === 0) return false;
+    if (p.state !== "walk" && p.state !== "run") return false;
+
+    let best = null;
+    let bestDist = Infinity;
+    for (const e of this.world.enemies) {
+      if (!e || !e.alive || e.z > 0 || e.grabCd > 0 || e.grabbedBy) continue;
+      if (e.state !== "idle" && e.state !== "walk") continue;
+      if (e.archetype === "shielder" && e.facing === -dir) continue;
+      const dx = (e.x - p.x) * dir;
+      const maxX = GRAB.triggerDistX * Math.max(p.scaleF, e.scaleF);
+      const maxY = GRAB.triggerDistY * Math.min(p.scaleF, e.scaleF);
+      if (dx >= 0 && dx <= maxX && Math.abs(e.y - p.y) <= maxY && dx < bestDist) {
+        best = e;
+        bestDist = dx;
+      }
+    }
+    if (!best) return false;
+
+    p.resetSprint();
+    p.state = "grab";
+    p.facing = dir;
+    p.grabTarget = best;
+    p.grabKnees = 0;
+    p.grabKneeTimer = 0;
+    const holdFrames = Math.round(GRAB.holdMaxFrames * (best.boss ? GRAB.bossHoldFactor : 1));
+    p.grabTimer = holdFrames;
+
+    best.clearPendingActions();
+    best.state = "grabbed";
+    best.grabbedBy = p;
+    best.facing = -dir;
+    best.grabTimer = holdFrames;
+
+    const snap = GRAB.snapDist * p.scaleF;
+    const minX = (this.world.activeMinX ?? 0) + 30;
+    const maxX = (this.world.activeMaxX ?? 3400) - 30;
+    let ex = p.x + dir * snap;
+    if (ex < minX) {
+      ex = minX;
+      p.x = ex - dir * snap;
+    } else if (ex > maxX) {
+      ex = maxX;
+      p.x = ex - dir * snap;
+    }
+    best.x = ex;
+    best.y = p.y;
+
+    this.fx.sound("grab");
+    this.emit({ type: "grab", attacker: p, target: best });
+    return true;
+  }
+
+  /** Knee strike inside a clinch grab; final knee knocks down and releases. */
+  grabKnee() {
+    const p = this.world.playerModel;
+    if (!p || p.state !== "grab" || !p.grabTarget || p.grabKneeTimer > 0) return false;
+    const e = p.grabTarget;
+    if (!e.alive || e.state !== "grabbed") {
+      p.releaseGrab(GRAB.breakCooldown);
+      return false;
+    }
+    p.grabKnees++;
+    p.grabKneeTimer = ATTACKS.knee.dur;
+    const maxKnees = e.boss ? GRAB.bossMaxKnees : GRAB.maxKnees;
+    const isFinal = p.grabKnees >= maxKnees;
+    const dmg = Math.round(ATTACKS.knee.dmg * p.power);
+    const z = e.z;
+    const killed = e.applyHit(dmg, p.facing, isFinal ? ATTACKS.hook.kb : ATTACKS.knee.kb, isFinal, { keepGrab: !isFinal });
+
+    this.emit({
+      type: "hit", source: "grab", kind: "knee", weapon: null,
+      attacker: p, target: e, dmg, z, knockdown: isFinal, killed,
+    });
+    const hitX = (p.x + e.x) / 2;
+    const hitY = e.y - 36 * e.scaleF;
+    this.fx.spark(hitX, hitY, isFinal);
+    this.fx.popup(e.x, e.y - 75 * e.scaleF, `-${dmg}`, isFinal ? 0xffb347 : 0xffe7b0);
+    this.fx.sound(isFinal ? "heavyHit" : "hit");
+    this.fx.particles("puff", hitX, hitY);
+    this.world.hitstop = isFinal ? HIT.hitstopHeavy : HIT.hitstopPunch;
+
+    this.game.super = Math.min(SUPER.max, this.game.super + (isFinal ? SUPER.gainHeavy : SUPER.gainPunch));
+    this.game.combo++;
+    this.game.comboTimer = COMBO_WINDOW;
+    this.game.score += isFinal ? SCORE.kick : SCORE.punch;
+    if (killed) this.onKill(e);
+    return true;
+  }
+
+  /** Overhead shoulder throw out of a clinch: launches victim as a bowling projectile. */
+  grabThrow(throwDir = 0) {
+    const p = this.world.playerModel;
+    if (!p || p.state !== "grab" || !p.grabTarget) return false;
+    const e = p.grabTarget;
+    if (!e.alive || e.state !== "grabbed") {
+      p.releaseGrab(GRAB.breakCooldown);
+      return false;
+    }
+    const dir = Math.sign(throwDir) || -p.facing;
+    p.facing = dir;
+    const dmg = Math.round(GRAB.throwDmg * p.power);
+    const z = e.z;
+
+    p.releaseGrab(GRAB.breakCooldown);
+    const killed = e.applyHit(dmg, dir, 0, true);
+    e.vz = GRAB.throwArcVz;
+    e.z = Math.max(e.z, 0.01);
+    e.kbX = 0;
+    e.thrownVx = dir * GRAB.throwSpeed;
+    e.thrownByPlayer = true;
+    e.thrownHitIds = new Set();
+
+    p.grabThrowTimer = 14;
+    p.cooldown = 8;
+
+    this.emit({
+      type: "hit", source: "grab", kind: "throw", weapon: null,
+      attacker: p, target: e, dmg, z, knockdown: true, killed,
+    });
+    this.fx.spark(e.x, e.y - 48 * e.scaleF, true);
+    this.fx.popup(e.x, e.y - 80 * e.scaleF, `-${dmg}`, 0xffb347);
+    this.fx.sound("grabThrow");
+    this.fx.particles("puff", e.x, e.y - 40 * e.scaleF);
+    this.world.hitstop = HIT.hitstopHeavy;
+
+    this.game.super = Math.min(SUPER.max, this.game.super + SUPER.gainHeavy);
+    this.game.combo++;
+    this.game.comboTimer = COMBO_WINDOW;
+    this.game.score += SCORE.kick;
+    if (killed) this.onKill(e);
+    return true;
+  }
+
+  resolveBowlingHits() {
+    const { playerModel, enemies } = this.world;
+    for (const proj of enemies) {
+      if (!proj.thrownByPlayer || proj.z <= 0 || proj.thrownVx === 0) continue;
+      if (!proj.thrownHitIds) proj.thrownHitIds = new Set();
+      const dir = Math.sign(proj.thrownVx) || 1;
+      for (const other of enemies) {
+        if (other === proj || !other.vulnerable || proj.thrownHitIds.has(other.id)) continue;
+        const maxX = GRAB.bowlingRadius * Math.max(proj.scaleF, other.scaleF);
+        const maxY = COMBAT_DEPTH_BAND * Math.min(proj.scaleF, other.scaleF);
+        if (Math.abs(other.x - proj.x) > maxX || Math.abs(other.y - proj.y) > maxY) continue;
+        proj.thrownHitIds.add(other.id);
+        const dmg = Math.round(GRAB.bowlingDmg * (playerModel?.power ?? 1));
+        const kd = !(other.boss && rng.next() < KNOCKDOWN.bossResist);
+        const z = other.z;
+        const killed = other.applyHit(dmg, dir, 7, kd);
+        this.emit({
+          type: "hit", source: "bowling", kind: "throw", weapon: null,
+          attacker: playerModel, target: other, dmg, z, knockdown: kd, killed,
+        });
+        this.fx.spark(other.x, other.y - 42 * other.scaleF, true);
+        this.fx.popup(other.x, other.y - 75 * other.scaleF, `-${dmg}`, 0xffb347);
+        this.fx.sound("bowling");
+        this.fx.particles("puff", other.x, other.y - 42 * other.scaleF);
+        this.game.super = Math.min(SUPER.max, this.game.super + SUPER.gainHeavy);
+        this.game.combo++;
+        this.game.comboTimer = COMBO_WINDOW;
+        this.game.score += SCORE.kick;
+        if (killed) this.onKill(other);
+      }
+    }
+  }
+
   resolveBodyCollisions() {
     const { playerModel, enemies } = this.world;
     const fighters = playerModel && playerModel.alive ? [playerModel, ...enemies] : [...enemies];
@@ -416,6 +592,7 @@ export class CombatSystem {
       for (let j = i + 1; j < fighters.length; j++) {
         const f2 = fighters[j];
         if (!f2 || !f2.alive || f2.z > 8 || f2.state === "down") continue;
+        if (f1.grabTarget === f2 || f2.grabTarget === f1) continue;
 
         const dx = f1.x - f2.x;
         const dy = (f1.y - f2.y) * 2.0; // isometric depth compression
@@ -473,6 +650,7 @@ export class CombatSystem {
       if (landed || crateHit) atk.hitDone = true;
       if (landed && atk.isPlayer && hit.weapon) this.wearWeapon(atk, hit.weapon, landed);
     }
+    this.resolveBowlingHits();
   }
 
   inReach(atk, hit, t) {
@@ -540,7 +718,12 @@ export class CombatSystem {
         t.x, t.y - 75 * t.scaleF, `-${dmg}`,
         atk.isPlayer ? (hit.kind === "punch" ? 0xffe7b0 : 0xffb347) : 0xff6a5e,
       );
-      this.fx.sound(hit.kind === "kick" || hit.weapon || atk.boss ? "heavyHit" : "hit");
+      const wKind = hit.weapon?.kind;
+      const hitSfx = wKind === "stick" ? "woodHit"
+        : wKind === "bottle" ? "bottleHit"
+        : wKind === "lid" ? "clang"
+        : (hit.kind === "kick" || hit.kind === "hook" || hit.kind === "blitz" || atk.boss ? "heavyHit" : "hit");
+      this.fx.sound(hitSfx);
       this.world.hitstop = hit.kind === "punch" ? HIT.hitstopPunch : HIT.hitstopHeavy;
     }
     this.fx.particles("puff", hitX, hitY);

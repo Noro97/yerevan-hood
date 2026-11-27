@@ -1,37 +1,49 @@
-import { Container, Graphics } from "pixi.js";
+import { Container, Graphics, Sprite } from "pixi.js";
 
 const MAX_LIVE = 240;
+const MAX_RINGS = 24;
+const MAX_CASINGS = 24;
+const MAX_GHOSTS = 12;
 
 /**
- * Pooled particle emitter. Particles are tiny pre-drawn Graphics recycled
- * between bursts — no per-frame allocation, no per-frame tessellation.
+ * Pooled particle & combat-VFX emitter. Particles, shockwave rings, shell casings, and
+ * sheet-mode afterimages are pre-drawn once and recycled across bursts — zero per-hit
+ * allocation and zero per-spawn Graphics re-tessellation.
  */
 export class ParticleSystem {
   constructor(parent) {
+    this.actorsParent = parent;
     this.root = new Container();
     this.root.zIndex = 9990; // above fighters inside the y-sorted actors layer
     parent.addChild(this.root);
+
     this.pool = [];
     this.live = [];
+    this.ringPool = [];
+    this.liveRings = [];
+    this.casingPool = [];
+    this.liveCasings = [];
+    this.ghostPool = [];
+    this.liveGhosts = [];
   }
 
   obtain(color, size, shape) {
     let p = this.pool.pop();
     if (!p) {
-      p = { g: new Graphics(), vx: 0, vy: 0, life: 0, maxLife: 0, gravity: 0, color: 0, size: 0, shape: "" };
+      p = { g: new Graphics(), vx: 0, vy: 0, life: 0, maxLife: 0, gravity: 0, baseSize: 1, shape: "" };
     }
-    // redraw only when the look changes (pool reuse usually matches)
-    if (p.color !== color || p.size !== size || p.shape !== shape) {
-      p.color = color;
-      p.size = size;
+    // Draw unit-sized white geometry only when the shape changes; drive color/size via tint & scale
+    if (p.shape !== shape) {
       p.shape = shape;
       p.g.clear();
-      if (shape === "rect") p.g.rect(-size / 2, -size / 2, size, size * 0.7).fill(color);
-      else p.g.circle(0, 0, size / 2).fill(color);
+      if (shape === "rect") p.g.rect(-0.5, -0.35, 1, 0.7).fill(0xffffff);
+      else p.g.circle(0, 0, 0.5).fill(0xffffff);
     }
+    p.baseSize = size;
+    p.g.tint = color;
     p.g.visible = true;
     p.g.alpha = 1;
-    p.g.scale.set(1);
+    p.g.scale.set(size);
     this.root.addChild(p.g);
     return p;
   }
@@ -52,6 +64,77 @@ export class ParticleSystem {
     }
   }
 
+  /** Pooled expanding shockwave ring (flat isometric ring for ground supers, circular for impacts). */
+  ring(x, y, opts = {}) {
+    if (this.liveRings.length >= MAX_RINGS) return;
+    const { color = 0xffe7b0, scale = 1.4, life = 14, flat = false } = opts ?? {};
+    let r = this.ringPool.pop();
+    if (!r) {
+      const g = new Graphics();
+      g.circle(0, 0, 20).stroke({ width: 2.5, color: 0xffffff });
+      r = { g, life: 0, maxLife: 0, endScale: 1, flat: false };
+    }
+    r.life = r.maxLife = life;
+    r.endScale = scale;
+    r.flat = Boolean(flat);
+    r.g.tint = color;
+    r.g.alpha = 0.9;
+    r.g.position.set(x, y);
+    r.g.scale.set(0.25, r.flat ? 0.11 : 0.25);
+    r.g.visible = true;
+    this.root.addChild(r.g);
+    this.liveRings.push(r);
+  }
+
+  /** Pooled ejected brass pistol casing with spin and a crisp asphalt bounce. */
+  casing(x, y, opts = {}) {
+    if (this.liveCasings.length >= MAX_CASINGS) return;
+    const { dir = 1, floorY = y + 48 } = opts ?? {};
+    let c = this.casingPool.pop();
+    if (!c) {
+      const g = new Graphics();
+      g.rect(-2.5, -1, 5, 2).fill(0xf2c94c);
+      c = { g, vx: 0, vy: 0, rotV: 0, floorY: 0, life: 0, maxLife: 0, bounced: false };
+    }
+    c.vx = -dir * (1.8 + Math.random() * 1.4);
+    c.vy = -(2.4 + Math.random() * 1.4);
+    c.rotV = -dir * (0.28 + Math.random() * 0.22);
+    c.floorY = floorY + (Math.random() - 0.5) * 4;
+    c.life = c.maxLife = 36;
+    c.bounced = false;
+    c.g.position.set(x, y);
+    c.g.rotation = Math.random() * Math.PI;
+    c.g.alpha = 1;
+    c.g.visible = true;
+    this.root.addChild(c.g);
+    this.liveCasings.push(c);
+  }
+
+  /** Pooled sprite-sheet afterimage sorted just behind the fighter inside actors layer. */
+  afterimage(fighterView, model, color = 0x7ac8ff) {
+    if (!fighterView || fighterView.mode !== "sheet" || !fighterView.sprite?.texture) return;
+    if (this.liveGhosts.length >= MAX_GHOSTS || !this.actorsParent || this.actorsParent.destroyed) return;
+    let gh = this.ghostPool.pop();
+    if (!gh) {
+      gh = { s: new Sprite(), life: 0, maxLife: 0 };
+    }
+    const s = gh.s;
+    const body = fighterView.body;
+    s.texture = fighterView.sprite.texture;
+    s.anchor.set(fighterView.sprite.anchor.x, fighterView.sprite.anchor.y);
+    s.pivot.set(body.pivot.x, body.pivot.y);
+    s.rotation = body.rotation;
+    s.scale.set(body.scale.x, body.scale.y);
+    s.position.set(fighterView.x + body.x, fighterView.y + body.y);
+    s.tint = color;
+    s.alpha = 0.45;
+    s.zIndex = model.y - 0.5;
+    s.visible = true;
+    gh.life = gh.maxLife = 10;
+    this.actorsParent.addChild(s);
+    this.liveGhosts.push(gh);
+  }
+
   update(dt) {
     for (let i = this.live.length - 1; i >= 0; i--) {
       const p = this.live[i];
@@ -61,7 +144,7 @@ export class ParticleSystem {
       p.g.y += p.vy * dt;
       const t = Math.max(0, p.life / p.maxLife);
       p.g.alpha = t;
-      p.g.scale.set(0.5 + t * 0.6);
+      p.g.scale.set(p.baseSize * (0.5 + t * 0.6));
       if (p.life <= 0) {
         p.g.visible = false;
         this.root.removeChild(p.g);
@@ -69,6 +152,87 @@ export class ParticleSystem {
         this.live.splice(i, 1);
       }
     }
+
+    for (let i = this.liveRings.length - 1; i >= 0; i--) {
+      const r = this.liveRings[i];
+      r.life -= dt;
+      const p = 1 - Math.max(0, r.life / r.maxLife);
+      const sx = 0.25 + (r.endScale - 0.25) * (1 - Math.pow(1 - p, 2));
+      r.g.scale.set(sx, r.flat ? sx * 0.42 : sx);
+      r.g.alpha = Math.max(0, (1 - p) * 0.85);
+      if (r.life <= 0) {
+        r.g.visible = false;
+        this.root.removeChild(r.g);
+        this.ringPool.push(r);
+        this.liveRings.splice(i, 1);
+      }
+    }
+
+    for (let i = this.liveCasings.length - 1; i >= 0; i--) {
+      const c = this.liveCasings[i];
+      c.life -= dt;
+      c.vy += 0.28 * dt;
+      c.g.x += c.vx * dt;
+      c.g.y += c.vy * dt;
+      c.g.rotation += c.rotV * dt;
+      if (c.g.y >= c.floorY) {
+        c.g.y = c.floorY;
+        if (!c.bounced) {
+          c.bounced = true;
+          c.vy = -Math.abs(c.vy) * 0.38;
+          c.vx *= 0.55;
+          c.rotV *= 0.5;
+        } else {
+          c.vy = 0;
+          c.vx *= Math.pow(0.75, dt);
+          c.rotV = 0;
+        }
+      }
+      const t = Math.max(0, c.life / c.maxLife);
+      c.g.alpha = t < 0.35 ? t / 0.35 : 1;
+      if (c.life <= 0) {
+        c.g.visible = false;
+        this.root.removeChild(c.g);
+        this.casingPool.push(c);
+        this.liveCasings.splice(i, 1);
+      }
+    }
+
+    for (let i = this.liveGhosts.length - 1; i >= 0; i--) {
+      const gh = this.liveGhosts[i];
+      gh.life -= dt;
+      gh.s.alpha = Math.max(0, (gh.life / gh.maxLife) * 0.45);
+      if (gh.life <= 0) {
+        gh.s.visible = false;
+        gh.s.parent?.removeChild(gh.s);
+        this.ghostPool.push(gh);
+        this.liveGhosts.splice(i, 1);
+      }
+    }
+  }
+
+  /** Releases all pooled and live Graphics/Sprites without touching shared atlas textures. */
+  destroy() {
+    for (const p of [...this.live, ...this.pool]) {
+      if (!p.g.destroyed) p.g.destroy();
+    }
+    for (const r of [...this.liveRings, ...this.ringPool]) {
+      if (!r.g.destroyed) r.g.destroy();
+    }
+    for (const c of [...this.liveCasings, ...this.casingPool]) {
+      if (!c.g.destroyed) c.g.destroy();
+    }
+    for (const gh of [...this.liveGhosts, ...this.ghostPool]) {
+      if (!gh.s.destroyed) gh.s.destroy({ texture: false });
+    }
+    this.live.length = 0;
+    this.pool.length = 0;
+    this.liveRings.length = 0;
+    this.ringPool.length = 0;
+    this.liveCasings.length = 0;
+    this.casingPool.length = 0;
+    this.liveGhosts.length = 0;
+    this.ghostPool.length = 0;
   }
 
   /** ground dust: running, landing, knockdowns */
@@ -89,6 +253,7 @@ export class ParticleSystem {
   /** golden KO burst */
   burst(x, y, big = false) {
     this.emit({ x, y, count: big ? 26 : 14, colors: [0xffd98a, 0xffb347, 0xfff3c0], speed: big ? 4.5 : 3.2, life: 30, gravity: 0.1, size: big ? 5 : 4, upBias: 1.4 });
+    this.ring(x, y, { color: big ? 0xffd98a : 0xffb347, scale: big ? 2.8 : 1.7, life: big ? 20 : 14 });
   }
 
   /** quick impact puff at a hit point */
@@ -112,5 +277,8 @@ export class ParticleSystem {
       upBias: 0,
       spread: Math.PI * 2,
     });
+    if (big) {
+      this.ring(x, y, { color: base, scale: 1.35, life: 12 });
+    }
   }
 }

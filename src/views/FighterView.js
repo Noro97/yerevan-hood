@@ -2,20 +2,17 @@ import { Container, Graphics, Sprite, Text } from "pixi.js";
 import { ARM_FONT, CHAR_SCALE, BASE_SPEED } from "../core/Constants.js";
 import { ATTACKS, RECOIL, WEAPONS, HIT, SUPER } from "../data/combat.js";
 import { ITEMS, handLength } from "../data/items.js";
+import socketOverrides from "../data/tuning/sockets.js";
 import { textureManager } from "../core/TextureManager.js";
-
-const NECK_TUCK = 6;
-const FOOT_SINK = 1;
-const HAND_INSET = 6;
-const LIE_HEIGHT = 12;
-const FALL_ANGLE = 1.45;
-// At full extension a punch is thrown toward the camera; shortening the arm keeps the fist's
-// visible reach in line with the hit reach of ATTACKS.punch.
-const PUNCH_FORESHORTEN = 0.3;
-const PUNCH_ARM_ROTATION = -1.65;
+import { buildLegacyRig, layoutLegacyRig, poseLegacyRig } from "./legacyRig.js";
+import { ATTACK_FALLBACKS, resolveSheetClip, phaseFrameIndex, isClipWeaponBaked } from "./sheetClip.js";
 
 function createSprite(tex) {
   return textureManager.createSprite(tex);
+}
+
+function firstClip(atlas, candidates, weaponKind = null) {
+  return resolveSheetClip(atlas.clips, candidates, weaponKind);
 }
 
 export class FighterView extends Container {
@@ -26,8 +23,11 @@ export class FighterView extends Container {
     this.baseScale = scale;
     this.scaleF = scale * CHAR_SCALE;
     this.currentWeaponKind = null;
-
-    const charTex = textureManager.textures.characters[paletteKey] || textureManager.textures.characters.thug1;
+    this.mode = "legacy"; // "sheet" | "legacy"
+    this.atlas = null;
+    this.activeClip = "idle";
+    this.activeFrameIdx = 0;
+    this.activeFrameMeta = null;
 
     this.shadow = createSprite(textureManager.textures.shadow);
     this.shadow.anchor.set(0.5, 0.5);
@@ -38,21 +38,15 @@ export class FighterView extends Container {
     this.body.scale.set(this.scaleF);
     this.addChild(this.body);
 
-    this.backArm = new Sprite();
-    this.backLeg = new Sprite();
-    this.frontLeg = new Sprite();
-    this.torso = new Sprite();
-    this.head = new Sprite();
-    this.frontArm = new Sprite();
-
-    // A sibling of the arm placed at the hand each frame, so arm foreshortening never skews it.
+    // Single sprite for atlas mode + shared weapon sprite
+    this.sprite = new Sprite();
     this.weaponSprite = new Sprite();
     this.weaponSprite.visible = false;
     this.weaponItem = null;
+    this.tintables = [];
+    this.legacyParts = null;
 
-    this.tintables = [this.backArm, this.backLeg, this.frontLeg, this.torso, this.head, this.frontArm];
-    this.body.addChild(...this.tintables, this.weaponSprite);
-    this.layoutRig(charTex);
+    this.initVisualMode(paletteKey);
 
     this.hpBar = null;
     if (!isPlayer) {
@@ -100,42 +94,33 @@ export class FighterView extends Container {
     }
   }
 
-  /**
-   * Places the parts from the sockets measured by scripts/slice_all_characters.py.
-   * Body space: feet on y=0, `body` pivots at the hips so falls and spins turn around the waist.
-   */
-  layoutRig(charTex) {
-    const parts = [
-      [this.backArm, charTex.arm], [this.frontArm, charTex.arm],
-      [this.backLeg, charTex.leg], [this.frontLeg, charTex.leg],
-      [this.torso, charTex.torso], [this.head, charTex.head],
-    ];
-    for (const [sprite, tex] of parts) {
-      sprite.texture = tex;
-      sprite.anchor.set(tex.defaultAnchor.x, tex.defaultAnchor.y);
+  /** Selects sprite-sheet atlas mode when available, else falls back cleanly to legacy 4-part rig. */
+  initVisualMode(paletteKey) {
+    this.body.removeChildren();
+    this.body.pivot.set(0, 0);
+    this.body.rotation = 0;
+
+    const atlas = textureManager.textures.sprites?.[paletteKey] ?? null;
+    if (atlas) {
+      this.mode = "sheet";
+      this.atlas = atlas;
+      this.sprite.visible = true;
+      this.body.addChild(this.sprite, this.weaponSprite);
+      this.tintables = [this.sprite];
+      this.applySheetFrame("idle", 0);
+    } else {
+      this.mode = "legacy";
+      this.atlas = null;
+      const charTex = textureManager.textures.characters[paletteKey] || textureManager.textures.characters.thug1;
+      if (!this.legacyParts) buildLegacyRig(this, charTex);
+      else {
+        this.body.addChild(...this.legacyParts);
+        layoutLegacyRig(this, charTex);
+      }
+      this.body.addChild(this.weaponSprite);
+      this.tintables = this.legacyParts;
     }
-    // NOTE: the leg art has its toes pointing left, so both legs are mirrored to face +x.
-    this.backArm.scale.x = -1;
-    this.backLeg.scale.x = -1;
-    this.frontLeg.scale.x = -1;
-
-    const leg = charTex.leg;
-    const sk = charTex.torso.sockets;
-    const hipY = -(leg.height * (1 - leg.defaultAnchor.y) - leg.pad) + FOOT_SINK;
-    const torsoY = hipY - sk.hipL[1];
-    this.backLeg.position.set(sk.hipL[0], hipY);
-    this.frontLeg.position.set(sk.hipR[0], hipY);
-    this.torso.position.set(0, torsoY);
-    this.head.position.set(sk.neck[0], torsoY + sk.neck[1] + NECK_TUCK);
-    this.backArm.position.set(sk.shoulderL[0], torsoY + sk.shoulderL[1]);
-    this.frontArm.position.set(sk.shoulderR[0], torsoY + sk.shoulderR[1]);
-
-    const arm = charTex.arm;
-    this.handY = arm.height * (1 - arm.defaultAnchor.y) - arm.pad - HAND_INSET;
     if (this.heldWeapon) this.setWeaponGraphic(this.heldWeapon);
-
-    this.hipY = hipY;
-    this.body.pivot.set(0, hipY);
   }
 
   /** Weapon sprite from the item size table: gripped at ITEMS[kind].grip, sized by handLength(). */
@@ -156,20 +141,6 @@ export class FighterView extends Container {
     this.applyWeaponScale(weapon.scale ?? this.weaponScale ?? 1);
   }
 
-  /** Impact rotation matching live weapon range and HIT.reachAhead so Balance edits apply immediately. */
-  weaponImpactAngle(kind) {
-    const def = WEAPONS[kind];
-    const item = ITEMS[kind];
-    const tex = this.weaponSprite.texture;
-    if (!def?.melee || !item || !tex?.content) return item?.carry ?? 0;
-    const nominalTargetReach = 16 * CHAR_SCALE * HIT.reachAhead;
-    const reach = def.range + nominalTargetReach / this.scaleF;
-    const fist = this.frontArm.x + Math.sin(-PUNCH_ARM_ROTATION) * this.handY * (1 - PUNCH_FORESHORTEN);
-    const tipLength = (tex.content.bottom - item.grip[1]) * this.weaponSprite.scale.y;
-    const forward = tipLength > 0 ? Math.max(0, Math.min(1, (reach - fist) / tipLength)) : 0;
-    return -Math.asin(forward) - PUNCH_ARM_ROTATION;
-  }
-
   applyWeaponScale(mul) {
     this.weaponSprite.scale.set(this.weaponBaseScale * mul);
   }
@@ -184,21 +155,31 @@ export class FighterView extends Container {
     if (this.heldWeapon) this.setWeaponGraphic(this.heldWeapon);
   }
 
-  placeWeapon(model) {
-    if (!this.weaponItem) return;
-    const FA = this.frontArm;
-    const hand = this.handY * FA.scale.y;
-    this.weaponSprite.position.set(FA.x - Math.sin(FA.rotation) * hand, FA.y + Math.cos(FA.rotation) * hand);
-    let rel = this.weaponItem.carry;
-    const isMeleeSwing = model.state === "attack" && (model.attackKind === "punch" || model.attackKind === "hook") && model.weapon?.def?.melee;
-    const isGunAim = (model.state === "recoil" && model.recoilKind === "shoot")
-      || (model.state === "telegraph" && (model.telegraphKind === "shoot" || model.telegraphKind === "burst"));
-    if (isGunAim) rel = 0;
-    else if (isMeleeSwing) {
-      const impact = this.weaponImpactAngle(model.weapon.kind);
-      rel = this.weaponItem.carry + (impact - this.weaponItem.carry) * this.punchExtension;
+  /** Mode-agnostic pivot points in actors-layer space for Studio's Rig pivots overlay. */
+  getPivotPoints(targetLayer) {
+    if (this.mode === "sheet") {
+      const pts = [targetLayer.toLocal(this.sprite.getGlobalPosition())];
+      const hand = this.resolveHandSocket(this.activeClip, this.activeFrameIdx, this.activeFrameMeta);
+      if (hand) {
+        pts.push(targetLayer.toLocal(this.body.toGlobal({ x: hand[0], y: hand[1] })));
+      }
+      const tip = this.activeFrameMeta?.tip ?? this.activeFrameMeta?.muzzle;
+      if (tip) {
+        pts.push(targetLayer.toLocal(this.body.toGlobal({ x: tip[0], y: tip[1] })));
+      }
+      return pts;
     }
-    this.weaponSprite.rotation = FA.rotation + rel;
+    return [this.head, this.torso, this.frontArm, this.backArm, this.frontLeg, this.backLeg]
+      .filter(Boolean)
+      .map((part) => targetLayer.toLocal(part.getGlobalPosition()));
+  }
+
+  /** Mode-agnostic leading punch reach X in world coordinates (used by melee.punch-reach). */
+  getPunchTipWorldX(world, facing = 1) {
+    const obj = this.mode === "sheet" ? this.sprite : this.frontArm;
+    const b = obj.getBounds();
+    const edge = facing >= 0 ? { x: b.maxX, y: (b.minY + b.maxY) / 2 } : { x: b.minX, y: (b.minY + b.maxY) / 2 };
+    return world.toLocal(edge).x;
   }
 
   redrawEnemyHp(hp, maxHp) {
@@ -213,10 +194,11 @@ export class FighterView extends Container {
   }
 
   setPalette(paletteKey) {
-    const charTex = textureManager.textures.characters[paletteKey];
-    if (!charTex) return;
+    const hasSheet = Boolean(textureManager.textures.sprites?.[paletteKey]);
+    const hasLegacy = Boolean(textureManager.textures.characters?.[paletteKey]);
+    if (!hasSheet && !hasLegacy) return;
     this.paletteKey = paletteKey;
-    this.layoutRig(charTex);
+    this.initVisualMode(paletteKey);
   }
 
   setScaleMultiplier(mult) {
@@ -226,6 +208,222 @@ export class FighterView extends Container {
     this.refreshWeapon();
   }
 
+  applySheetFrame(clipName, frameIdx) {
+    const clip = this.atlas.clips[clipName] ?? Object.values(this.atlas.clips)[0];
+    const idx = Math.max(0, Math.min(clip.frames.length - 1, frameIdx));
+    const entry = clip.frames[idx];
+    this.activeClip = clipName;
+    this.activeFrameIdx = idx;
+    this.activeFrameMeta = entry;
+    this.sprite.texture = entry.texture;
+    this.sprite.anchor.set(entry.ax, entry.ay);
+    this.sprite.position.set(0, 0);
+  }
+
+  resolveHandSocket(clipName, frameIdx, frameMeta) {
+    const override = socketOverrides[this.paletteKey]?.[clipName]?.[String(frameIdx)];
+    return override ?? frameMeta?.hand ?? null;
+  }
+
+  placeSheetWeapon(model) {
+    if (!this.weaponItem || !this.heldWeapon) {
+      this.weaponSprite.visible = false;
+      return;
+    }
+    const isBaked = isClipWeaponBaked(this.atlas?.clips, this.activeClip);
+    const hand = this.resolveHandSocket(this.activeClip, this.activeFrameIdx, this.activeFrameMeta);
+    if (!hand || model.state === "roll" || model.state === "dead") {
+      this.weaponSprite.visible = false;
+      return;
+    }
+    // Keep weaponSprite transform updated even when hidden on baked weapon frames so Studio
+    // reach/aim telemetry stays accurate without double-drawing an overlay weapon.
+    this.weaponSprite.visible = !isBaked;
+    const wKind = model.weapon?.kind;
+    const isShield = Boolean(model.weapon?.def?.shield);
+    const isGunAim = (model.state === "recoil" && model.recoilKind === "shoot")
+      || (model.state === "telegraph" && (model.telegraphKind === "shoot" || model.telegraphKind === "burst"));
+    const isMeleeSwing = model.state === "attack" && (model.attackKind === "punch" || model.attackKind === "hook") && model.weapon?.def?.melee;
+
+    if (isShield && !isMeleeSwing) {
+      // Raise trash-can lid squarely in front of Davo's torso; brace slightly forward on block impact
+      const brace = model.blockFlash > 0 ? 5 : 0;
+      this.weaponSprite.position.set(hand[0] + 6 + brace, hand[1] - 18);
+      this.weaponSprite.rotation = model.blockFlash > 0 ? -0.06 : -0.18;
+    } else if (isGunAim) {
+      // Weapon PNGs point along local +y, so -PI/2 levels the barrel straight along +x
+      this.weaponSprite.position.set(hand[0], hand[1]);
+      this.weaponSprite.rotation = -Math.PI / 2;
+    } else if (isMeleeSwing) {
+      const a = ATTACKS[model.attackKind];
+      const inActive = a && model.attackTimer >= a.from && model.attackTimer <= a.to;
+      if (inActive) {
+        const def = WEAPONS[wKind];
+        const tex = this.weaponSprite.texture;
+        const nominalTargetReach = 16 * CHAR_SCALE * HIT.reachAhead;
+        const reach = def.range + nominalTargetReach / this.scaleF;
+        const tipLength = (tex.content.bottom - this.weaponItem.grip[1]) * this.weaponSprite.scale.y;
+        // Choke the grip slightly back along the outstretched arm on long weapons so the swing levels horizontally while the tip matches combat reach
+        const gripX = Math.max(16, Math.min(hand[0], reach - tipLength * 0.995));
+        this.weaponSprite.position.set(gripX, hand[1]);
+        const forward = tipLength > 0 ? Math.max(0, Math.min(1, (reach - gripX) / tipLength)) : 1;
+        this.weaponSprite.rotation = -Math.asin(forward);
+      } else {
+        // Windup / follow-through: cocked back upward ready to swing
+        this.weaponSprite.position.set(hand[0], hand[1]);
+        this.weaponSprite.rotation = -2.5;
+      }
+    } else if (wKind === "stick" || wKind === "bottle") {
+      // Carry bat/bottle angled back over guard shoulder to blend cleanly with baked idle until full walk/run/jump sheets arrive
+      this.weaponSprite.position.set(hand[0] - 2, hand[1] - 4);
+      this.weaponSprite.rotation = wKind === "stick" ? -2.68 : -2.52;
+    } else {
+      // Pistol at low-ready carry angle (pointing forward & slightly down)
+      this.weaponSprite.position.set(hand[0] + 2, hand[1] + 2);
+      this.weaponSprite.rotation = (hand[2] ?? -0.15) + (this.weaponItem.carry ?? 0);
+    }
+  }
+
+  poseSheet(model) {
+    const atlas = this.atlas;
+    const wKind = model.weapon?.kind ?? null;
+    let clipName = firstClip(atlas, ["idle"], wKind);
+    let frameIdx = 0;
+    let rot = 0;
+    let pivotY = 0;
+
+    if (model.superSpin > 0) {
+      const spinDur = SUPER.spin > 0 ? SUPER.spin : 20;
+      const p = 1 - model.superSpin / spinDur;
+      clipName = firstClip(atlas, ["kick", "hook", "punch", "idle"]);
+      const clip = atlas.clips[clipName];
+      frameIdx = clip.phases?.active?.[0] ?? Math.floor(clip.frames.length / 2);
+      // Alternating facing flip gives a crisp classic arcade hurricane-kick spin
+      this.body.scale.x = (Math.floor(p * 8) % 2 === 0 ? 1 : -1) * model.facing * this.scaleF;
+      this.body.y -= 4;
+    } else {
+      switch (model.state) {
+        case "dead": {
+          clipName = firstClip(atlas, ["down", "kdAir", "hurt", "idle"]);
+          frameIdx = atlas.clips[clipName].frames.length - 1;
+          if (model.deadTimer > 45) {
+            this.alpha = Math.max(0, 1 - (model.deadTimer - 45) / 35);
+          }
+          break;
+        }
+        case "down": {
+          clipName = model.z > 6 ? firstClip(atlas, ["kdAir", "down", "hurt", "idle"]) : firstClip(atlas, ["down", "kdAir", "hurt", "idle"]);
+          frameIdx = atlas.clips[clipName].frames.length - 1;
+          break;
+        }
+        case "rise": {
+          clipName = firstClip(atlas, ["rise", "down", "idle"], wKind);
+          const n = atlas.clips[clipName].frames.length;
+          frameIdx = Math.min(n - 1, Math.floor((model.riseTimer / 18) * n));
+          break;
+        }
+        case "hurt":
+        case "grabbed": {
+          clipName = firstClip(atlas, ["hurt", "idle"], model.state === "hurt" ? wKind : null);
+          frameIdx = 0;
+          break;
+        }
+        case "roll": {
+          clipName = firstClip(atlas, ["roll", "jump", "idle"]);
+          const p = 1 - Math.max(0, model.rollTimer) / 14;
+          pivotY = -58;
+          rot = p * Math.PI * 2 * model.facing;
+          this.body.y += -8 - Math.sin(p * Math.PI) * 10;
+          break;
+        }
+        case "grab": {
+          if (model.grabKneeTimer > 0) {
+            clipName = firstClip(atlas, ["knee", "grab", "kick", "idle"]);
+            frameIdx = clipName === "grab" ? Math.min(1, atlas.clips.grab.frames.length - 1) : 0;
+          } else {
+            clipName = firstClip(atlas, ["grab", "idle"]);
+            frameIdx = 0;
+          }
+          break;
+        }
+        case "telegraph": {
+          if (model.telegraphKind === "shoot" || model.telegraphKind === "burst") {
+            clipName = firstClip(atlas, ["shoot", "punch", "idle"], wKind);
+            const c = atlas.clips[clipName];
+            frameIdx = c.phases?.active?.[0] ?? 0;
+          } else {
+            const cands = ATTACK_FALLBACKS[model.telegraphKind] ?? ["punch", "idle"];
+            clipName = firstClip(atlas, cands, wKind);
+            frameIdx = 0;
+          }
+          break;
+        }
+        case "attack": {
+          const cands = ATTACK_FALLBACKS[model.attackKind] ?? [model.attackKind, "punch", "idle"];
+          clipName = firstClip(atlas, cands, wKind);
+          frameIdx = phaseFrameIndex(atlas.clips[clipName], model.attackTimer, ATTACKS[model.attackKind]);
+          break;
+        }
+        case "recoil": {
+          if (model.recoilKind === "shoot") {
+            clipName = firstClip(atlas, ["shoot", "punch", "idle"], wKind);
+            const c = atlas.clips[clipName];
+            if (c.frames.length > 1) {
+              const dur = Math.max(1, RECOIL.shoot ?? 12);
+              const frac = Math.max(0, Math.min(0.9999, 1 - model.recoilTimer / dur));
+              frameIdx = Math.floor(frac * c.frames.length);
+            } else {
+              frameIdx = c.phases?.active?.[0] ?? 0;
+            }
+          } else {
+            clipName = firstClip(atlas, ["throw", "hook", "punch", "idle"]);
+            const c = atlas.clips[clipName];
+            frameIdx = c.phases?.active?.[0] ?? 0;
+          }
+          break;
+        }
+        case "idle":
+        case "walk":
+        case "run": {
+          if (model.z > 0) {
+            clipName = model.airKick
+              ? firstClip(atlas, ["airKick", "kick", "jump", "idle"], wKind)
+              : firstClip(atlas, ["jump", "idle"], wKind);
+            frameIdx = 0;
+          } else if (model.grabThrowTimer > 0) {
+            clipName = firstClip(atlas, ["grabThrow", "grab", "hook", "idle"]);
+            frameIdx = atlas.clips[clipName].frames.length - 1;
+          } else if (model.blockFlash > 0 && model.weapon?.def?.shield) {
+            clipName = firstClip(atlas, ["block", "idle"], wKind);
+            frameIdx = 0;
+          } else if (model.state === "run") {
+            clipName = firstClip(atlas, ["run", "walk", "idle"], wKind);
+            const clip = atlas.clips[clipName];
+            const fps = clip.fps ?? 12;
+            frameIdx = Math.floor((model.t * fps) / 60) % clip.frames.length;
+          } else if (model.vx !== 0 || model.vy !== 0) {
+            clipName = firstClip(atlas, ["walk", "idle"], wKind);
+            const clip = atlas.clips[clipName];
+            const fps = clip.fps ?? 10;
+            frameIdx = Math.floor((model.t * fps) / 60) % clip.frames.length;
+          } else {
+            clipName = firstClip(atlas, ["idle"], wKind);
+            const clip = atlas.clips[clipName];
+            const fps = clip.fps ?? 6;
+            frameIdx = Math.floor((model.t * fps) / 60) % clip.frames.length;
+          }
+          break;
+        }
+      }
+    }
+
+    this.body.pivot.set(0, pivotY);
+    this.body.rotation = rot;
+    this.body.y += pivotY * this.body.scale.y;
+    this.applySheetFrame(clipName, frameIdx);
+    this.placeSheetWeapon(model);
+  }
+
   updateView(dt, model) {
     this.x = model.x;
     this.y = model.y;
@@ -233,7 +431,6 @@ export class FighterView extends Container {
 
     this.body.scale.x = model.facing * this.scaleF;
     this.body.scale.y = this.scaleF;
-
     this.body.y = -model.z;
 
     const sh = Math.max(0.45, 1 - model.z / 140);
@@ -290,190 +487,7 @@ export class FighterView extends Container {
       }
     }
 
-    // Body rotations are facing-relative: positive leans toward the facing direction.
-    const f = model.facing;
-    const FA = this.frontArm;
-    const BA = this.backArm;
-    const FL = this.frontLeg;
-    const BL = this.backLeg;
-    const restArm = 0.06;
-    const swing = Math.sin(model.t * 0.25);
-    const lyingDrop = (-this.hipY - LIE_HEIGHT) * this.scaleF;
-    let lean = 0;
-    FA.scale.y = 1;
-    this.punchExtension = 0;
-
-    switch (model.state) {
-      case "idle":
-      case "walk": {
-        const moving = model.vx !== 0 || model.vy !== 0;
-        if (model.z > 0) {
-          if (model.airKick) {
-            FL.rotation = -1.5;
-            BL.rotation = 0.5;
-            FA.rotation = restArm + 0.8;
-            BA.rotation = restArm - 1;
-            lean = -0.25;
-          } else {
-            FL.rotation = 0.55;
-            BL.rotation = -0.35;
-            FA.rotation = restArm - 0.5;
-            BA.rotation = restArm + 0.5;
-          }
-        } else if (moving) {
-          FL.rotation = swing * 0.5;
-          BL.rotation = -swing * 0.5;
-          FA.rotation = restArm - swing * 0.4;
-          BA.rotation = restArm + swing * 0.4;
-          this.body.y += Math.abs(Math.cos(model.t * 0.25)) * -2.5;
-        } else {
-          const breathe = Math.sin(model.t * 0.07);
-          FL.rotation = 0;
-          BL.rotation = 0;
-          FA.rotation = restArm + breathe * 0.04;
-          BA.rotation = restArm - breathe * 0.04;
-          this.body.y += breathe * 1.2;
-        }
-        break;
-      }
-      case "telegraph": {
-        const dur = model.telegraphDur || 18;
-        const p = Math.max(0, Math.min(1, 1 - model.telegraphTimer / dur));
-        if (model.telegraphKind === "shoot" || model.telegraphKind === "burst") {
-          FA.rotation = -1.55;
-          BA.rotation = restArm + 0.35;
-          FL.rotation = 0.2;
-          BL.rotation = -0.2;
-          lean = -0.06;
-        } else {
-          // coiled wind-up crouch before lunge, charge, sweep or bottle toss
-          FA.rotation = restArm + 0.95 * p;
-          BA.rotation = restArm - 0.55 * p;
-          FL.rotation = 0.35 * p;
-          BL.rotation = -0.35 * p;
-          lean = -0.2 * p;
-          this.body.y += 4 * p;
-        }
-        break;
-      }
-      case "attack": {
-        const dur = ATTACKS[model.attackKind]?.dur ?? 18;
-        const p = Math.min(model.attackTimer / dur, 1);
-        let ext;
-        if (p < 0.35) ext = p / 0.35;
-        else if (p < 0.6) ext = 1;
-        else ext = 1 - (p - 0.6) / 0.4;
-        ext = Math.max(0, Math.min(1, ext));
-
-        if (model.attackKind === "charge") {
-          FA.rotation = -1.1 * ext;
-          BA.rotation = 0.9 * ext;
-          FL.rotation = -0.7 * ext;
-          BL.rotation = 0.7 * ext;
-          lean = 0.32 * ext;
-          this.body.y -= 2 * ext;
-        } else if (model.attackKind === "punch" || model.attackKind === "hook" || model.attackKind === "sweep") {
-          const isMeleeHook = model.attackKind === "hook" && model.weapon?.def?.melee;
-          const armPower = model.attackKind === "sweep" ? 1.35 : (model.attackKind === "hook" && !isMeleeHook ? 1.25 : 1);
-          const bodyPower = model.attackKind === "sweep" ? 1.4 : (model.attackKind === "hook" ? 1.25 : 1);
-          FA.rotation = restArm + (PUNCH_ARM_ROTATION * armPower - restArm) * ext;
-          if (model.attackKind === "punch" || isMeleeHook) {
-            FA.scale.y = 1 - PUNCH_FORESHORTEN * ext;
-            this.punchExtension = ext;
-          }
-          BA.rotation = restArm + 0.5 * bodyPower * ext;
-          FL.rotation = 0.2 * ext;
-          BL.rotation = -0.2 * ext;
-          lean = 0.1 * bodyPower * ext;
-        } else {
-          FL.rotation = -1.6 * ext;
-          BL.rotation = 0.3 * ext;
-          FA.rotation = restArm + 0.7 * ext;
-          BA.rotation = restArm - 0.9 * ext;
-          lean = -0.15 * ext;
-          this.body.y -= 2 * ext;
-        }
-        break;
-      }
-      case "recoil": {
-        const p = 1 - Math.max(0, model.recoilTimer) / RECOIL[model.recoilKind];
-        if (model.recoilKind === "shoot") {
-          // arm levelled at the target, muzzle flip in the first few frames
-          FA.rotation = -1.55 - 0.3 * Math.max(0, 1 - p * 4);
-          lean = -0.04;
-        } else {
-          // throw: wind back, then release forward
-          FA.rotation = p < 0.3 ? restArm + 0.9 * (p / 0.3) : restArm + 0.9 - 2.4 * Math.min(1, (p - 0.3) / 0.3);
-          lean = p < 0.3 ? -0.08 : 0.08;
-        }
-        BA.rotation = restArm + 0.3;
-        FL.rotation = 0.15;
-        BL.rotation = -0.15;
-        break;
-      }
-      case "hurt": {
-        lean = -0.22;
-        FA.rotation = restArm + 0.6;
-        BA.rotation = restArm - 0.4;
-        FL.rotation = 0.1;
-        BL.rotation = -0.1;
-        break;
-      }
-      case "roll": {
-        const p = 1 - Math.max(0, model.rollTimer) / 14;
-        lean = p * Math.PI * 2;
-        this.body.y += -6 - Math.sin(p * Math.PI) * 8;
-        FA.rotation = 1.2;
-        BA.rotation = -1.2;
-        FL.rotation = 1.4;
-        BL.rotation = -1.0;
-        break;
-      }
-      case "down": {
-        const fall = model.z > 0 ? Math.min(1, model.downTimer / 10) : 1;
-        lean = -FALL_ANGLE * fall;
-        this.body.y += lyingDrop * fall;
-        FA.rotation = 0.5;
-        BA.rotation = -0.4;
-        FL.rotation = 0.2;
-        BL.rotation = -0.15;
-        break;
-      }
-      case "rise": {
-        const p = Math.min(1, model.riseTimer / 18);
-        lean = -FALL_ANGLE * (1 - p);
-        this.body.y += lyingDrop * (1 - p);
-        FA.rotation = restArm;
-        BA.rotation = restArm;
-        FL.rotation = 0;
-        BL.rotation = 0;
-        break;
-      }
-      case "dead": {
-        const fall = Math.min(model.deadTimer / 14, 1);
-        lean = -FALL_ANGLE * fall;
-        this.body.y += lyingDrop * fall;
-        FA.rotation = 0.4;
-        BA.rotation = -0.3;
-        FL.rotation = 0.15;
-        BL.rotation = -0.15;
-        if (model.deadTimer > 45) {
-          this.alpha = Math.max(0, 1 - (model.deadTimer - 45) / 35);
-        }
-        break;
-      }
-    }
-
-    if (model.superSpin > 0) {
-      const spinDur = SUPER.spin > 0 ? SUPER.spin : 20;
-      lean = (1 - model.superSpin / spinDur) * Math.PI * 4;
-      this.body.y -= 4;
-      FA.rotation = -1.4;
-      BA.rotation = 1.4;
-    }
-
-    this.body.rotation = lean * f;
-    this.body.y += this.hipY * this.body.scale.y;
-    this.placeWeapon(model);
+    if (this.mode === "sheet") this.poseSheet(model);
+    else poseLegacyRig(this, model);
   }
 }

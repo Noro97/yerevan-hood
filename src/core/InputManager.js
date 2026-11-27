@@ -1,20 +1,26 @@
-const STICK_DEADZONE = 0.35;
+const STICK_ENGAGE = 0.40;
+const STICK_RELEASE = 0.22;
 
 /**
  * Pure mapper from a Web Gamepad snapshot to Yerevan Hood key codes (standard layout).
- * Exported separately from browser listeners so Node unit tests verify every binding.
+ * Supports Schmitt-trigger hysteresis when `prevCodes` (a Set) is passed, preventing
+ * analog stick jitter from falsely double-tapping sprint.
  */
-export function mapGamepadState(pad, deadzone = STICK_DEADZONE) {
+export function mapGamepadState(pad, prevOrDeadzone = null) {
   const codes = new Set();
   if (!pad || pad.connected === false) return codes;
   const pressed = (i) => Boolean(pad.buttons?.[i]?.pressed || (pad.buttons?.[i]?.value ?? 0) > 0.5);
   const ax = pad.axes?.[0] ?? 0;
   const ay = pad.axes?.[1] ?? 0;
 
-  if (ax < -deadzone || pressed(14)) codes.add("ArrowLeft");
-  if (ax > deadzone || pressed(15)) codes.add("ArrowRight");
-  if (ay < -deadzone || pressed(12)) codes.add("ArrowUp");
-  if (ay > deadzone || pressed(13)) codes.add("ArrowDown");
+  const fixed = typeof prevOrDeadzone === "number" ? prevOrDeadzone : null;
+  const prev = prevOrDeadzone instanceof Set ? prevOrDeadzone : null;
+  const thresh = (code) => (fixed !== null ? fixed : (prev?.has(code) ? STICK_RELEASE : STICK_ENGAGE));
+
+  if (ax < -thresh("ArrowLeft") || pressed(14)) codes.add("ArrowLeft");
+  if (ax > thresh("ArrowRight") || pressed(15)) codes.add("ArrowRight");
+  if (ay < -thresh("ArrowUp") || pressed(12)) codes.add("ArrowUp");
+  if (ay > thresh("ArrowDown") || pressed(13)) codes.add("ArrowDown");
 
   if (pressed(2)) codes.add("KeyJ"); // X / Square — punch / fire
   if (pressed(1)) codes.add("KeyK"); // B / Circle — kick
@@ -36,6 +42,7 @@ export class InputManager {
     this.physicalKeys = new Set();
     this.touchKeys = new Set();
     this.padKeys = new Set();
+    this.touchSprintDir = 0;
 
     this.onKeyDown = (e) => {
       if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) {
@@ -97,7 +104,7 @@ export class InputManager {
     const next = new Set();
     for (const pad of pads) {
       if (!pad) continue;
-      for (const code of mapGamepadState(pad)) next.add(code);
+      for (const code of mapGamepadState(pad, this.padKeys)) next.add(code);
     }
     for (const code of next) {
       if (!this.padKeys.has(code)) {
@@ -131,6 +138,7 @@ export class InputManager {
     this.touchKeys.clear();
     this.keys.clear();
     this.justPressed.clear();
+    this.touchSprintDir = 0;
   }
 
   destroy() {

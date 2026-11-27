@@ -3,9 +3,9 @@
 ## Vision
 A crisp, atmospheric browser-based 2D side-scrolling beat-'em-up set in Yerevan's **Kond** neighborhood — blending classic arcade feel (*Streets of Rage*, *River City Ransom*, *Metal Slug*) with a deterministic, zero-build engineering foundation and an in-browser Testing Studio.
 
-## Current Baseline (v0.1.0)
-- **Playable campaign:** 3 chapters / 9 waves (Gago → Mado → Sev Vacho) + Endless mode, dialogue cutscenes, 72 PNG textures, procedural WebAudio SFX.
-- **Engineering foundation:** Pure simulation (`models/` + `CombatSystem`), seeded RNG, ESLint, 28 Node unit tests, 33 Studio scenarios, 3 golden traces, live Studio editors (Balance, Level, Items, Rig, Recorder).
+## Current Baseline (v0.2.0 — Refactor In Progress)
+- **Playable campaign:** 3 chapters / 9 waves across a calibrated **5040 px** 3-zone Kond Street (`GO →` camera ratchet, Gago → Mado → Sev Vacho) + Endless mode, dialogue cutscenes, 74 PNG textures (including `res: 2` Davo sprite atlas with 50 frames & 14 baked weapon clips, plus all 14 `res: 2` pickups/weapons), and WebAudio SFX + dhol-percussion BGM.
+- **Engineering foundation:** Pure simulation (`models/` + `CombatSystem`), seeded RNG, ESLint, **65 Node unit tests**, **61 Studio scenarios**, 3 deterministic golden traces, live Studio editors (Balance, Level, Items, Rig/Sockets, Recorder, Screens).
 
 ---
 
@@ -57,6 +57,17 @@ Goal: make Yerevan Hood playable everywhere and effortless to ship.
 - [x] Gamepad API support (`InputManager.pollGamepad` + `mapGamepadState`, standard layout, tested in Node).
 - [x] Responsive touch controls (`src/core/TouchControls.js`, 8-way thumbstick + action cluster, auto-detected on coarse pointers or `?touch`, never mounted in Studio).
 - [ ] Connect Vercel auto-deploy from `main` + optional packaging for itch.io / Telegram Mini App.
+
+---
+
+## Phase E — Mechanics 2.0, Kond Scale Overhaul & Sprite-Atlas Rollout (In Progress)
+- [x] Unified `~52 px/m` Kond Street layout (`5040 px`, 3 chapter zones with monotonic `GO →` camera, `solidBottom` grounded foundations + contact shadows, restored `building_3` & `building_8`, seamless painterly street/fences/cables/fore/tree, animated street-lamp light cones).
+- [x] Combat 2.0: punch cancel windows (`J·J·J`), double-tap sprint + knockdown Blitz tackle, unarmed auto-clinch grab with 3× knees and bowling-pin shoulder throws through crowds.
+- [x] Dual-mode `FighterView` + `sheetClip.js` weapon-baked clip routing, `sprites/player.png` (`res: 2`, 50 unique frames: 18 unarmed + 14 baked weapon-in-hand clips), and all 14 `res: 2` pickups & weapons.
+- [x] Pooled combat VFX overhaul (unit-tinted particles, shockwave rings, bouncing brass pistol casings, sheet-mode afterimages, shared-`GraphicsContext` pickup halos, zero-leak cleanup), HUD upgrades (weapon icon, boss ghost bar, grab prompt), and WebAudio dhol percussion + weapon/grab/bowling SFX.
+- [ ] Davo weapon-in-hand locomotion & action sheets (`walk`, `run`, `jump`, `airKick`, `kick`, `hurt` for `stick`, `bottle`, `pistol`, `lid`).
+- [ ] High-res `res: 2` street props (`lada`, `bin`, `crate`) and `res: 2` enemy sprite atlases (`thug1` vertical-slice sign-off → `thug2`, `thug3`, `gunner`, `shielder`, `boss`), followed by legacy rig removal.
+- [ ] Post-art crowd AI flanking / attack-slot pacing pass.
 
 ---
 

@@ -109,7 +109,11 @@ export class OverlayView extends Container {
     this.titleSub.text = "PAUSED";
     this.titlePrompt.text = "ESC / ENTER — CONTINUE · T — TITLE";
     this.titleInfo.text = `M — ${muted ? "ձայնը միացնել" : "ձայնը անջատել"}  ·  B — ${musicMuted ? "երաժշտ. միացնել" : "երաժշտ. անջատել"}`;
-    this.extraText.text = "";
+    this.extraText.text = [
+      "COMBO: J·J·J (հուկ)  ·  2×←/→ վազք + J (BLITZ)  ·  SPACE + J/K օդային հարված",
+      "ԲՌՆՈՒՄ (մոտեցիր անզեն): J ծունկ (×3)  ·  K / ←J ուսի նետում (բոուլինգ)",
+      "E նետել զենքը  ·  L / Shift գլորվել  ·  U ԿԱՅԾԱԿ սուպեր",
+    ].join("\n");
     this.titleBig.position.set(W / 2, 170);
     this.titlePrompt.alpha = 1;
   }

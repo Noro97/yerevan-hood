@@ -1,23 +1,32 @@
 const MUTE_KEY = "yerevan-hood.muted";
 const MUSIC_MUTE_KEY = "yerevan-hood.musicMuted";
 
-// Compact 16-step procedural chapter grooves (frequencies in Hz, 0 = rest):
+// Compact 16-step procedural chapter grooves (frequencies in Hz, 0 = rest) + Armenian dhol percussion:
 // Ch.1 Dusk (Phrygian/Hijaz Kond yard), Ch.2 Night (Market synth bass), Ch.3 Dawn (Gorge boss push).
 const CHAPTER_TRACKS = {
   1: {
     stepMs: 150,
     bass: [110, 0, 110, 0, 116.5, 0, 110, 0, 98, 0, 110, 0, 146.8, 0, 138.6, 116.5],
     lead: [440, 0, 0, 466.2, 554.4, 0, 466.2, 0, 440, 0, 392, 0, 440, 0, 0, 0],
+    kick: [1, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 1, 0],
+    snare: [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1],
+    hat: [0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1, 0, 1],
   },
   2: {
     stepMs: 136,
     bass: [98, 0, 98, 116.5, 130.8, 0, 98, 0, 87.3, 0, 98, 0, 116.5, 110, 98, 0],
     lead: [392, 0, 466.2, 0, 440, 0, 392, 0, 349.2, 0, 392, 466.2, 523.3, 0, 466.2, 0],
+    kick: [1, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 0, 0],
+    snare: [0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1, 0],
+    hat: [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1],
   },
   3: {
     stepMs: 120,
     bass: [123.5, 123.5, 0, 130.8, 146.8, 0, 130.8, 123.5, 110, 110, 0, 123.5, 164.8, 0, 155.6, 130.8],
     lead: [493.9, 0, 523.3, 622.3, 659.3, 0, 622.3, 523.3, 493.9, 0, 440, 493.9, 659.3, 0, 622.3, 0],
+    kick: [1, 0, 1, 0, 0, 1, 1, 0, 1, 0, 1, 0, 0, 1, 0, 1],
+    snare: [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0],
+    hat: [1, 1, 1, 0, 1, 1, 1, 0, 1, 1, 1, 0, 1, 1, 1, 1],
   },
 };
 
@@ -34,6 +43,7 @@ export class SoundManager {
     this.desiredChapter = null;
     this.bgmTimer = null;
     this.bgmStep = 0;
+    this.nextNoteTime = 0;
     try {
       this.muted = localStorage.getItem(MUTE_KEY) === "1";
       this.musicMuted = localStorage.getItem(MUSIC_MUTE_KEY) === "1";
@@ -74,6 +84,7 @@ export class SoundManager {
 
   setMusicPaused(paused) {
     this.musicPaused = paused;
+    if (!paused && this.ctx) this.nextNoteTime = this.ctx.currentTime + 0.03;
   }
 
   ac() {
@@ -96,6 +107,13 @@ export class SoundManager {
     return this.ctx;
   }
 
+  /** Returns a running AudioContext only when unmuted (prevents Safari queued burst on resume). */
+  liveCtx() {
+    if (this.muted) return null;
+    const a = this.ac();
+    return a && a.state === "running" ? a : null;
+  }
+
   unlock() {
     this.ac();
   }
@@ -107,8 +125,10 @@ export class SoundManager {
     this.stopMusic();
     this.desiredChapter = ch;
     this.bgmStep = 0;
+    this.nextNoteTime = 0;
     const track = CHAPTER_TRACKS[ch];
-    this.bgmTimer = setInterval(() => this.tickMusic(track), track.stepMs);
+    // Lookahead scheduler keeps dhol percussion tight without setInterval jitter or tab-resume bursts
+    this.bgmTimer = setInterval(() => this.scheduleMusic(track), 40);
   }
 
   stopMusic() {
@@ -117,31 +137,57 @@ export class SoundManager {
       this.bgmTimer = null;
     }
     this.desiredChapter = null;
+    this.nextNoteTime = 0;
   }
 
-  tickMusic(track) {
+  scheduleMusic(track) {
+    if (!this.ctx || this.ctx.state !== "running" || this.muted || this.musicMuted || this.musicPaused) {
+      this.nextNoteTime = 0;
+      return;
+    }
+    const now = this.ctx.currentTime;
+    const stepSec = track.stepMs / 1000;
+    if (this.nextNoteTime <= 0 || now - this.nextNoteTime > 0.25) {
+      this.nextNoteTime = now + 0.02;
+    }
+    while (this.nextNoteTime < now + 0.12) {
+      this.tickMusic(track, this.nextNoteTime);
+      this.nextNoteTime += stepSec;
+    }
+  }
+
+  tickMusic(track, at = null) {
     if (!this.ctx || this.ctx.state !== "running" || this.muted || this.musicMuted || this.musicPaused) return;
+    const t = at ?? this.ctx.currentTime;
     const i = this.bgmStep++ % track.bass.length;
     const bass = track.bass[i];
     const lead = track.lead[i];
     const dur = (track.stepMs / 1000) * 0.85;
-    if (bass > 0) this.blip(bass, bass * 0.98, dur, "triangle", 0.085, this.bgmGain);
-    if (lead > 0) this.blip(lead, lead, dur * 0.8, "sine", 0.045, this.bgmGain);
+    if (bass > 0) this.blip(bass, bass * 0.98, dur, "triangle", 0.08, this.bgmGain, t);
+    if (lead > 0) this.blip(lead, lead, dur * 0.8, "sine", 0.042, this.bgmGain, t);
+    // Armenian dhol percussion routed strictly into bgmGain so B mute silences drums too
+    if (track.kick?.[i]) this.blip(118, 40, 0.11, "triangle", 0.12, this.bgmGain, t);
+    if (track.snare?.[i]) {
+      this.blip(210, 105, 0.055, "triangle", 0.05, this.bgmGain, t);
+      this.noise(0.065, 0.055, 1900, this.bgmGain, "bandpass", t);
+    }
+    if (track.hat?.[i]) this.noise(0.032, 0.028, 6800, this.bgmGain, "highpass", t);
   }
 
-  blip(f0, f1, dur, type = "square", vol = 0.15, dest = null) {
-    const a = this.ac();
+  blip(f0, f1, dur, type = "square", vol = 0.15, dest = null, at = null) {
+    const a = this.liveCtx();
     if (!a) return;
+    const t = at ?? a.currentTime;
     const o = a.createOscillator();
     const g = a.createGain();
     o.type = type;
-    o.frequency.setValueAtTime(f0, a.currentTime);
-    o.frequency.exponentialRampToValueAtTime(Math.max(f1, 1), a.currentTime + dur);
-    g.gain.setValueAtTime(vol, a.currentTime);
-    g.gain.exponentialRampToValueAtTime(0.0001, a.currentTime + dur);
+    o.frequency.setValueAtTime(Math.max(f0, 1), t);
+    o.frequency.exponentialRampToValueAtTime(Math.max(f1, 1), t + dur);
+    g.gain.setValueAtTime(Math.max(vol, 0.0001), t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     o.connect(g).connect(dest ?? this.master);
-    o.start();
-    o.stop(a.currentTime + dur + 0.02);
+    o.start(t);
+    o.stop(t + dur + 0.02);
   }
 
   /** One second of white noise, generated once; each sound plays a random slice of it. */
@@ -154,19 +200,21 @@ export class SoundManager {
     return this.noiseBuf;
   }
 
-  noise(dur, vol = 0.1, freq = 1000) {
-    const a = this.ac();
+  noise(dur, vol = 0.1, freq = 1000, dest = null, filterType = "bandpass", at = null) {
+    const a = this.liveCtx();
     if (!a) return;
+    const t = at ?? a.currentTime;
+    const safeDur = Math.min(dur, 0.99);
     const src = a.createBufferSource();
     src.buffer = this.noiseBuffer(a);
     const filt = a.createBiquadFilter();
-    filt.type = "bandpass";
-    filt.frequency.value = freq;
+    filt.type = filterType;
+    filt.frequency.value = Math.max(freq, 20);
     const g = a.createGain();
-    g.gain.setValueAtTime(vol, a.currentTime);
-    g.gain.exponentialRampToValueAtTime(0.0001, a.currentTime + dur);
-    src.connect(filt).connect(g).connect(this.master);
-    src.start(a.currentTime, Math.random() * Math.max(0, 1 - dur), dur);
+    g.gain.setValueAtTime(Math.max(vol, 0.0001), t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + safeDur);
+    src.connect(filt).connect(g).connect(dest ?? this.master);
+    src.start(t, Math.random() * Math.max(0, 1 - safeDur), safeDur);
   }
 
   swing() {
@@ -183,8 +231,41 @@ export class SoundManager {
     this.noise(0.12, 0.22, 450);
   }
 
+  /** Dense hollow wooden crack for baseball-bat strikes. */
+  woodHit() {
+    this.blip(340, 110, 0.085, "triangle", 0.24);
+    this.blip(180, 75, 0.11, "square", 0.13);
+    this.noise(0.06, 0.18, 950);
+  }
+
+  /** Crisp glass clink + blunt thud for melee bottle impacts. */
+  bottleHit() {
+    this.blip(1650, 920, 0.09, "sine", 0.14);
+    this.blip(240, 70, 0.11, "triangle", 0.2);
+    this.noise(0.07, 0.16, 2600);
+  }
+
+  /** Short cloth/collar clinch catch. */
+  grab() {
+    this.blip(160, 240, 0.06, "triangle", 0.14);
+    this.noise(0.055, 0.12, 900);
+  }
+
+  /** Shoulder-throw whoosh + heavy launch thump. */
+  grabThrow() {
+    this.noise(0.14, 0.17, 1100);
+    this.blip(210, 62, 0.18, "triangle", 0.24);
+  }
+
+  /** Heavy crowd bowling collision punch. */
+  bowling() {
+    this.blip(150, 38, 0.2, "sawtooth", 0.26);
+    this.blip(290, 95, 0.12, "triangle", 0.16);
+    this.noise(0.12, 0.22, 550);
+  }
+
   clang() {
-    const a = this.ac();
+    const a = this.liveCtx();
     if (!a) return;
     const now = a.currentTime;
 
@@ -206,7 +287,7 @@ export class SoundManager {
   }
 
   gunshot() {
-    const a = this.ac();
+    const a = this.liveCtx();
     if (!a) return;
     const now = a.currentTime;
 
@@ -233,7 +314,7 @@ export class SoundManager {
   }
 
   glassBreak() {
-    const a = this.ac();
+    const a = this.liveCtx();
     if (!a) return;
     const now = a.currentTime;
     for (const freq of [2200, 3400, 4100]) {
@@ -252,7 +333,7 @@ export class SoundManager {
   }
 
   coin() {
-    const a = this.ac();
+    const a = this.liveCtx();
     if (!a) return;
     const now = a.currentTime;
     // B5 (987Hz) then E6 (1318Hz) arcade chime

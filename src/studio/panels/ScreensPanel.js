@@ -4,7 +4,7 @@ import { WEAPONS } from "../../data/combat.js";
 import { BOSSES } from "../../data/enemies.js";
 import { sfx } from "../../core/SoundManager.js";
 
-const SOUNDS = ["swing", "hit", "heavyHit", "clang", "gunshot", "crateBreak", "glassBreak", "coin", "pickup", "super", "hurt", "ko", "wave"];
+const SOUNDS = ["swing", "hit", "heavyHit", "woodHit", "bottleHit", "grab", "grabThrow", "bowling", "clang", "gunshot", "crateBreak", "glassBreak", "coin", "pickup", "super", "hurt", "ko", "wave"];
 
 /** Preview every HUD / overlay / dialogue state without playing up to it. */
 export class ScreensPanel {

@@ -1,3 +1,5 @@
+import { WORLD_W } from "../core/Constants.js";
+
 export class GameModel {
   constructor() {
     this.mode = "title"; // title | dialogue | banner | playing | gameover | victory
@@ -5,15 +7,20 @@ export class GameModel {
     this.score = 0;
     this.combo = 0;
     this.comboTimer = 0;
-    
+
     this.buffs = {
       speed: 0,
       rage: 0,
     };
-    
+
     this.spawnQueue = [];
     this.spawnTimer = 0;
     this.camX = 0;
+    this.zoneMinX = 0;
+    this.zoneMaxX = WORLD_W;
+    this.advancingZone = false;
+    this.nextZone = null;
+    this.pendingWave = 0;
     this.shake = 0;
     this.zoomPunch = 0; // camera zoom kick on boss KOs
     this.super = 0;     // ԿԱՅԾԱԿ meter, 0..100
@@ -34,6 +41,11 @@ export class GameModel {
     this.spawnQueue = [];
     this.spawnTimer = 0;
     this.camX = 0;
+    this.zoneMinX = 0;
+    this.zoneMaxX = WORLD_W;
+    this.advancingZone = false;
+    this.nextZone = null;
+    this.pendingWave = 0;
     this.shake = 0;
     this.zoomPunch = 0;
     this.super = 0;

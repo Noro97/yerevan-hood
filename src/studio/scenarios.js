@@ -1,7 +1,7 @@
-import { ATTACKS, WEAPONS, HIT, SUPER, COMBAT_DEPTH_BAND, RECOIL, TELEGRAPH, PICKUP_EFFECTS, BOSS_SPECIAL } from "../data/combat.js";
+import { ATTACKS, WEAPONS, GRAB, HIT, SUPER, COMBAT_DEPTH_BAND, RECOIL, TELEGRAPH, PICKUP_EFFECTS, BOSS_SPECIAL } from "../data/combat.js";
 import { BOSSES } from "../data/enemies.js";
 import { ITEMS } from "../data/items.js";
-import { STORY } from "../core/Constants.js";
+import { STORY, ZONES, CHAR_SCALE } from "../core/Constants.js";
 
 /**
  * Studio scenarios. Each one starts from an empty street (player at x=300, y=460, seeded RNG),
@@ -22,8 +22,8 @@ export const FREE_PLAY = {
   setup: (s) => s.dummy(430),
 };
 
-const PLAYER_SCALE = 1.08 * 0.7;
-const DUMMY_RADIUS = 16 * 0.7;
+const PLAYER_SCALE = 1.08 * CHAR_SCALE;
+const DUMMY_RADIUS = 16 * CHAR_SCALE;
 const meleeReach = (kind) => ATTACKS[kind].range * PLAYER_SCALE + DUMMY_RADIUS * HIT.reachAhead;
 
 export const SCENARIOS = [
@@ -84,7 +84,7 @@ export const SCENARIOS = [
     group: "Melee",
     title: "Attacks miss a target outside the depth lane",
     frames: 25,
-    setup: (s) => s.dummy(335, {}, { y: 460 + COMBAT_DEPTH_BAND * 0.7 + 5 }),
+    setup: (s) => s.dummy(335, {}, { y: 460 + COMBAT_DEPTH_BAND * CHAR_SCALE + 5 }),
     input: [{ at: 0, press: ["KeyJ"] }],
     check(t, s) {
       t.equal(s.hits().length, 0, "no hit");
@@ -442,7 +442,7 @@ export const SCENARIOS = [
     onFrame(s) {
       const p = s.player;
       if (p.state === "attack" && p.attackTimer >= 7 && p.attackTimer <= 9) {
-        const reach = s.worldBounds(s.view(p).frontArm).maxX - p.x;
+        const reach = s.view(p).getPunchTipWorldX(s.scene.world, p.facing) - p.x;
         s.memo.visual = Math.max(s.memo.visual ?? 0, reach);
       }
     },
@@ -729,6 +729,7 @@ export const SCENARIOS = [
     check(t, s) {
       const hint = s.scene.hud.hudHint.text;
       for (const key of ["WASD", "J/Z", "K/X", "SPACE", "E ", "L/Shift", "U ", "Esc", "M ", "B "]) t.ok(hint.includes(key), `mentions ${key.trim()}`);
+      t.atMost(s.scene.hud.hudHint.width, 944, "hint fits inside 960px canvas");
     },
   },
   {
@@ -968,6 +969,146 @@ export const SCENARIOS = [
     check(t, s) {
       t.ok(s.scene.hud.edgeRight.visible, "right edge indicator shown");
       t.equal(s.scene.hud.edgeRight.text, "1 ▶", "shows count and direction");
+    },
+  },
+  {
+    id: "camera.zone-go",
+    group: "Flow",
+    title: "Zone lock bounds Davo until GO -> unlocks, ratchets camera monotonically, and triggers the next wave",
+    frames: 240,
+    setup(s) {
+      s.scene.lockZone(ZONES[0], { placePlayer: false });
+      s.setPlayer({ x: ZONES[0].maxX - 40 });
+      s.scene.game.camX = ZONES[0].maxX - 960;
+      s.memo.prevMinX = s.scene.game.zoneMinX;
+      s.memo.monotonic = true;
+      s.memo.sawGo = false;
+      s.memo.lockedMaxX = 0;
+    },
+    input: [{ from: 0, to: 239, hold: ["KeyD"] }],
+    onFrame(s, f) {
+      const g = s.scene.game;
+      if (f < 20) s.memo.lockedMaxX = Math.max(s.memo.lockedMaxX, s.player.x);
+      if (f === 20) s.scene.startZoneAdvance(ZONES[1], 4);
+      if (s.scene.hud.hudGo.visible) s.memo.sawGo = true;
+      if (g.zoneMinX < s.memo.prevMinX) s.memo.monotonic = false;
+      s.memo.prevMinX = g.zoneMinX;
+    },
+    check(t, s) {
+      t.atMost(s.memo.lockedMaxX, ZONES[0].maxX - 30, "player stayed inside locked Zone 1");
+      t.ok(s.memo.sawGo, "GO -> HUD indicator displayed during zone advance");
+      t.ok(s.memo.monotonic, "zoneMinX ratcheted monotonically without snapping back");
+      t.equal(s.scene.game.advancingZone, false, "advancingZone cleared on arrival");
+      t.equal(s.scene.game.zoneMinX, ZONES[1].minX, "locked to Zone 2 minX");
+      t.equal(s.scene.game.zoneMaxX, ZONES[1].maxX, "locked to Zone 2 maxX");
+      t.equal(s.scene.game.wave, 4, "triggered wave 4 on reaching Zone 2");
+    },
+  },
+  // ---------- phase 3: Combat 2.0 ----------
+  {
+    id: "combat.punch-cancel",
+    group: "Melee",
+    title: "Pressing J right after hitstop cancels recovery directly into punch -> punch -> hook",
+    frames: 55,
+    setup(s) {
+      s.pin(s.dummy(335));
+      s.memo.presses = 0;
+    },
+    input(f, s) {
+      const p = s.player;
+      if (s.memo.presses === 0 && p.canAct) {
+        s.memo.presses++;
+        return { press: ["KeyJ"] };
+      }
+      if (s.memo.presses < 3 && p.state === "attack" && p.hitDone && p.attackTimer >= ATTACKS.punch.cancelFrom) {
+        s.memo.presses++;
+        return { press: ["KeyJ"] };
+      }
+      return null;
+    },
+    check(t, s) {
+      t.equal(s.hits().map((h) => h.kind).join(","), "punch,punch,hook", "cancel chain landed punch,punch,hook");
+      t.equal(500 - s.enemies[0].hp, ATTACKS.punch.dmg * 2 + ATTACKS.hook.dmg, "full combo damage");
+    },
+  },
+  {
+    id: "combat.sprint-blitz",
+    group: "Melee",
+    title: "Double-tap right sprints and run + J launches a knockdown blitz tackle",
+    frames: 45,
+    setup(s) {
+      s.dummy(430);
+      s.memo.sawRun = false;
+    },
+    input: [
+      { at: 0, press: ["KeyD"] },
+      { from: 0, to: 1, hold: ["KeyD"] },
+      { at: 4, press: ["KeyD"] },
+      { from: 4, to: 14, hold: ["KeyD"] },
+      { at: 15, press: ["KeyJ"] },
+    ],
+    onFrame(s) {
+      if (s.player.state === "run") s.memo.sawRun = true;
+    },
+    check(t, s) {
+      t.ok(s.memo.sawRun, "entered run state on double-tap");
+      const hit = s.hits({ kind: "blitz" })[0];
+      t.ok(hit, "blitz connected");
+      t.equal(hit?.knockdown, true, "blitz knocks down");
+    },
+  },
+  {
+    id: "combat.grab-knee",
+    group: "Melee",
+    title: "Unarmed walk-in auto-clinches; 3 knees hold twice and floor on the 3rd",
+    frames: 75,
+    setup(s) {
+      s.dummy(330);
+      s.memo.sawGrab = false;
+    },
+    input(f, s) {
+      const p = s.player;
+      if (p.state === "grab") {
+        return p.grabKneeTimer <= 0 ? { press: ["KeyJ"] } : null;
+      }
+      return !s.memo.sawGrab ? { hold: ["KeyD"] } : null;
+    },
+    onFrame(s) {
+      if (s.player.state === "grab") s.memo.sawGrab = true;
+    },
+    check(t, s) {
+      t.ok(s.memo.sawGrab, "auto-clinch engaged");
+      const knees = s.hits({ source: "grab", kind: "knee" });
+      t.equal(knees.length, GRAB.maxKnees, "landed maxKnees strikes");
+      t.equal(knees[knees.length - 1]?.knockdown, true, "final knee knocked down");
+      t.equal(s.player.grabTarget, null, "released cleanly");
+    },
+  },
+  {
+    id: "combat.grab-throw-bowling",
+    group: "Melee",
+    title: "Shoulder throw out of a clinch bowls through a second enemy behind them",
+    frames: 65,
+    setup(s) {
+      s.memo.victim = s.dummy(330);
+      s.memo.bystander = s.dummy(410);
+      s.memo.thrown = false;
+    },
+    input(f, s) {
+      const p = s.player;
+      if (p.state === "grab" && !s.memo.thrown) {
+        s.memo.thrown = true;
+        return { hold: ["KeyD"], press: ["KeyK"] };
+      }
+      return !s.memo.thrown ? { hold: ["KeyD"] } : null;
+    },
+    check(t, s) {
+      t.ok(s.memo.thrown, "threw grabbed enemy");
+      t.equal(s.hits({ source: "grab", kind: "throw" }).length, 1, "victim took throw damage");
+      const bowl = s.hits({ source: "bowling" })[0];
+      t.ok(bowl, "bowling hit connected on bystander");
+      t.equal(bowl?.target, s.memo.bystander, "hit bystander");
+      t.equal(bowl?.dmg, GRAB.bowlingDmg, "bowling damage");
     },
   },
 ];

@@ -12,38 +12,63 @@ export let JUMP_VEL = 9.6; // a punchy ~26-frame jump arc
 export let BASE_SPEED = 2.7;
 
 export const ATTACKS = {
-  punch: { dur: 18, from: 5, to: 11, range: 46, dmg: 9, kb: 4, lunge: 1.8 },
-  kick: { dur: 26, from: 9, to: 16, range: 54, dmg: 14, kb: 8, lunge: 1.2 },
+  punch: { dur: 18, from: 4, to: 12, cancelFrom: 8, range: 54, dmg: 9, kb: 4, lunge: 1.8 },
+  kick: { dur: 25, from: 7, to: 16, range: 64, dmg: 14, kb: 8, lunge: 1.5, extraLane: 4 },
   // 3rd hit of the J-J-J chain: slower, harder, sends them flying
-  hook: { dur: 22, from: 6, to: 13, range: 50, dmg: 15, kb: 9, lunge: 2.4 },
+  hook: { dur: 22, from: 5, to: 13, range: 58, dmg: 15, kb: 9, lunge: 2.6, extraLane: 6 },
+  // Combat 2.0: sprint blitz shoulder tackle and clinch knee strike
+  blitz: { dur: 24, from: 4, to: 15, range: 64, dmg: 17, kb: 10, lunge: 6.5, extraLane: 6, knockdown: true },
+  knee: { dur: 14, from: 3, to: 7, range: 40, dmg: 8, kb: 3, lunge: 0 },
   // Boss signature attacks (reused by getActiveHit, resolveHits, BalancePanel & OverlayRenderer)
-  charge: { dur: 28, from: 4, to: 18, range: 60, dmg: 16, kb: 10, lunge: 8.5, knockdown: true },
-  sweep: { dur: 26, from: 8, to: 16, range: 74, dmg: 16, kb: 10, lunge: 1.6, extraLane: 16, knockdown: true },
+  charge: { dur: 28, from: 4, to: 18, range: 62, dmg: 16, kb: 10, lunge: 8.5, knockdown: true },
+  sweep: { dur: 26, from: 8, to: 16, range: 76, dmg: 16, kb: 10, lunge: 1.6, extraLane: 16, knockdown: true },
 };
 
-export const AIR_KICK = { range: 52, dmg: 17, kb: 9 };
+export const RUN = {
+  doubleTapWindow: 16,
+  speedMul: 1.65,
+  maxSpeedMul: 2.0,
+};
+
+export const GRAB = {
+  triggerDistX: 42,
+  triggerDistY: 20,
+  snapDist: 26,
+  holdMaxFrames: 110,
+  bossHoldFactor: 0.45,
+  maxKnees: 3,
+  bossMaxKnees: 2,
+  throwDmg: 14,
+  throwSpeed: 10.5,
+  throwArcVz: 6.5,
+  bowlingDmg: 12,
+  bowlingRadius: 36,
+  breakCooldown: 45,
+};
+
+export const AIR_KICK = { range: 60, dmg: 17, kb: 9 };
 
 export const WEAPONS = {
-  stick: { melee: true, range: 60, dmg: 16, kb: 6, uses: 8, throwDmg: 16, label: "ՓԱՅՏ" },
-  bottle: { melee: true, range: 50, dmg: 13, kb: 5, uses: 4, throwDmg: 20, shatter: true, label: "ՇԻՇ" },
+  stick: { melee: true, range: 68, dmg: 16, kb: 6, uses: 8, throwDmg: 16, label: "ՓԱՅՏ" },
+  bottle: { melee: true, range: 58, dmg: 13, kb: 5, uses: 4, throwDmg: 20, shatter: true, label: "ՇԻՇ" },
   pistol: { melee: false, ammo: 6, dmg: 24, throwDmg: 10, label: "ՄԱԿԱՐՈՎ" },
-  lid: { melee: true, range: 45, dmg: 8, kb: 4, uses: 6, throwDmg: 14, shield: true, label: "ԿԱՓԱԿ" },
+  lid: { melee: true, range: 54, dmg: 8, kb: 4, uses: 6, throwDmg: 14, shield: true, label: "ԿԱՓԱԿ" },
 };
 
 // Max |Δy| between attacker and target lanes (× the smaller scaleF for melee).
-export let COMBAT_DEPTH_BAND = 28;
-export let PROJECTILE_DEPTH_BAND = 22;
+export let COMBAT_DEPTH_BAND = 36;
+export let PROJECTILE_DEPTH_BAND = 26;
 
 export const HIT = {
-  stickExtraLane: 6,
+  stickExtraLane: 8,
   groundTargetMaxZ: 18, // × target scaleF: ground attacks pass under jumping targets higher than this
   juggleMaxZ: 28, // knocked-down targets can be juggled by ground attacks up to this height (a knockdown peaks ≈ 20)
   jumpAttackMinZ: 6, // attacker z above this is a jumping attack
   jumpAttackZTolerance: 22, // × attacker scaleF
   airKickBelow: 8, // × attacker scaleF
   airKickAbove: 65, // × target scaleF
-  reachBehind: 0.5, // × target hurtbox radius
-  reachAhead: 0.8, // × target hurtbox radius
+  reachBehind: 0.9, // × target hurtbox radius
+  reachAhead: 0.95, // × target hurtbox radius
   blockDamageMul: 0.25,
   blockKnockback: 2,
   hitstopPunch: 2.5,
@@ -201,7 +226,7 @@ export const AI = {
 };
 
 const TABLES = {
-  ATTACKS, AIR_KICK, WEAPONS, HIT, KNOCKDOWN, SCORE, SUPER, BULLET, THROW,
+  ATTACKS, AIR_KICK, WEAPONS, RUN, GRAB, HIT, KNOCKDOWN, SCORE, SUPER, BULLET, THROW,
   LOOT_TABLE, DROPS, PICKUP_EFFECTS, RECOIL, TELEGRAPH, BOSS_SPECIAL, AI,
 };
 

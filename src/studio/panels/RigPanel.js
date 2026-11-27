@@ -7,10 +7,15 @@ import { textureManager } from "../../core/TextureManager.js";
 const POSES = {
   idle: [() => 120, (m, f) => { m.t = f; }],
   walk: [() => 48, (m, f) => { Object.assign(m, { state: "walk", vx: 1, t: f }); }],
+  run: [() => 32, (m, f) => { Object.assign(m, { state: "run", running: true, vx: 4, t: f }); }],
   telegraph: [() => Math.max(1, TELEGRAPH.boss), (m, f) => { Object.assign(m, { state: "telegraph", telegraphKind: "charge", telegraphDur: TELEGRAPH.boss, telegraphTimer: TELEGRAPH.boss - f, t: f }); }],
   punch: [() => ATTACKS.punch.dur, (m, f) => { Object.assign(m, { state: "attack", attackKind: "punch", attackTimer: f }); }],
   hook: [() => ATTACKS.hook.dur, (m, f) => { Object.assign(m, { state: "attack", attackKind: "hook", attackTimer: f }); }],
   kick: [() => ATTACKS.kick.dur, (m, f) => { Object.assign(m, { state: "attack", attackKind: "kick", attackTimer: f }); }],
+  blitz: [() => ATTACKS.blitz.dur, (m, f) => { Object.assign(m, { state: "attack", attackKind: "blitz", attackTimer: f }); }],
+  grab: [() => 20, (m) => { Object.assign(m, { state: "grab", grabKneeTimer: 0 }); }],
+  knee: [() => ATTACKS.knee.dur, (m, f) => { Object.assign(m, { state: "grab", grabKneeTimer: ATTACKS.knee.dur - f }); }],
+  grabbed: [() => 20, (m) => { Object.assign(m, { state: "grabbed" }); }],
   charge: [() => ATTACKS.charge.dur, (m, f) => { Object.assign(m, { state: "attack", attackKind: "charge", attackTimer: f }); }],
   sweep: [() => ATTACKS.sweep.dur, (m, f) => { Object.assign(m, { state: "attack", attackKind: "sweep", attackTimer: f }); }],
   jump: [() => Math.max(1, Math.ceil((2 * JUMP_VEL) / GRAVITY)), (m, f) => { m.z = Math.max(0, JUMP_VEL * f - (GRAVITY * f * f) / 2); }],
@@ -27,7 +32,8 @@ const POSES = {
 
 const NEUTRAL = {
   state: "idle", z: 0, vz: 0, vx: 0, vy: 0, kbX: 0, airKick: false, superSpin: 0, flash: 0, blockFlash: 0,
-  invul: 0, justLanded: 0, lampGlow: 0, enraged: false, attackKind: null,
+  invul: 0, justLanded: 0, lampGlow: 0, enraged: false, attackKind: null, running: false,
+  grabKneeTimer: 0, grabThrowTimer: 0,
   telegraphKind: null, telegraphTimer: 0, telegraphDur: 0,
 };
 

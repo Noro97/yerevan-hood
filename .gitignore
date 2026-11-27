@@ -6,4 +6,6 @@ node_modules/
 .archive/
 scratch/
 .venv/
+__pycache__/
+*.pyc
 assets/textures_reference_sheet.png

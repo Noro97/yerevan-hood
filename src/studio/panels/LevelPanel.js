@@ -1,11 +1,11 @@
 import { h } from "../dom.js";
 import { persist } from "../persist.js";
-import { W, WORLD_W } from "../../core/Constants.js";
+import { W, WORLD_W, SCALE_CONFIG } from "../../core/Constants.js";
 import { LAYERS } from "../../views/BackgroundView.js";
 import level from "../../data/level.js";
 import { clone } from "../../data/patch.js";
 
-const PROP_TYPES = ["lamp", "lada", "bin"];
+const PROP_TYPES = Object.keys(SCALE_CONFIG.PROP_SCALES);
 const LAYER_FIELDS = [["x", 1], ["y", 1], ["scaleX", 0.05], ["scaleY", 0.05], ["alpha", 0.05]];
 
 /** Edits src/data/level.js live: floor, layers, buildings, props; drag props/buildings on the canvas. */

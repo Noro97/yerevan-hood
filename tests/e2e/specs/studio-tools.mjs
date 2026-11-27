@@ -58,12 +58,15 @@ export async function run({ browser, baseUrl }) {
     out.snippetReplay = st.runner.runSync(snippet).pass;
     out.snippetSteps = snippet.input.length;
 
-    // rig: a kick pose extends the front leg forward
+    // rig: a kick pose switches to the active kick frame / extends the leg forward
     st.rig.open();
     st.rig.setPlaying(false);
     st.rig.setPose("kick");
     st.rig.setFrame(12);
-    out.kickLeg = st.scene.playerView.frontLeg.rotation;
+    const pv = st.scene.playerView;
+    out.kickActive = pv.mode === "sheet"
+      ? (pv.activeClip === "kick" && pv.activeFrameIdx > 0)
+      : (pv.frontLeg.rotation < -1);
     out.rigFighters = st.rig.models.length;
     return out;
   });
@@ -77,7 +80,7 @@ export async function run({ browser, baseUrl }) {
   assert.equal(r.frames, 240);
   assert.ok(r.directReplay, "recording replays identically");
   assert.ok(r.snippetReplay, `scenario snippet (${r.snippetSteps} steps) replays identically`);
-  assert.ok(r.kickLeg < -1, `kick pose extends the leg (rotation ${r.kickLeg})`);
+  assert.ok(r.kickActive, "kick pose shows active kick frame / extended leg");
   assert.equal(r.rigFighters, 7);
   return `recording ${r.frames} f → snippet ${r.snippetSteps} steps, both replays identical`;
 }

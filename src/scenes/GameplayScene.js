@@ -1,7 +1,7 @@
 import { Container, Graphics, ColorMatrixFilter } from "pixi.js";
 import { Scene } from "../core/Scene.js";
 import { ParticleSystem } from "../views/ParticleSystem.js";
-import { W, H, WORLD_W, BASE_SPEED, WEAPONS, STORY, CHAPTERS, chapterOf } from "../core/Constants.js";
+import { W, H, WORLD_W, BASE_SPEED, WEAPONS, STORY, CHAPTERS, chapterOf, zoneForChapter } from "../core/Constants.js";
 import { BOSS_SPECIAL } from "../data/combat.js";
 import { sfx } from "../core/SoundManager.js";
 import { rng } from "../core/Random.js";
@@ -62,6 +62,7 @@ export class GameplayScene extends Scene {
     this.paused = false;
     this.skipHold = 0;
     this.walkDustTimer = 0;
+    this.afterimageTimer = 0;
     this.onVisibility = () => {
       if (document.hidden && !this.studio) this.pause();
     };
@@ -127,6 +128,7 @@ export class GameplayScene extends Scene {
   onExit() {
     document.removeEventListener("visibilitychange", this.onVisibility);
     if (!this.studio) sfx.stopMusic();
+    this.particles?.destroy();
     super.onExit();
   }
 
@@ -134,6 +136,7 @@ export class GameplayScene extends Scene {
   pause() {
     if (this.paused || !["playing", "banner", "dialogue"].includes(this.game.mode)) return;
     this.paused = true;
+    this.playerModel?.resetSprint();
     sfx.setMusicPaused(true);
     this.overlay.showPause(sfx.muted, sfx.musicMuted);
   }
@@ -166,6 +169,9 @@ export class GameplayScene extends Scene {
   }
 
   clearWorld() {
+    this.playerModel?.releaseGrab(0);
+    for (const e of this.enemies) e.releaseGrab(0);
+    this.particles?.destroy();
     this.actors.removeChildren().forEach((c) => c.destroy({ children: true, texture: false }));
     
     this.enemies = [];
@@ -201,14 +207,47 @@ export class GameplayScene extends Scene {
     this.actors.addChild(this.playerView);
   }
 
+  get activeMinX() {
+    return this.game.zoneMinX ?? 0;
+  }
+
+  get activeMaxX() {
+    return this.game.zoneMaxX ?? WORLD_W;
+  }
+
+  lockZone(zone, { placePlayer = false } = {}) {
+    this.game.zoneMinX = zone.minX;
+    this.game.zoneMaxX = zone.maxX;
+    this.game.advancingZone = false;
+    this.game.nextZone = null;
+    this.game.pendingWave = 0;
+    if (placePlayer && this.playerModel) {
+      this.playerModel.x = zone.spawnX;
+      this.playerModel.y = Math.max(this.floorTop, Math.min(this.floorBottom, 460));
+      const maxCam = Math.max(zone.minX, zone.maxX - W);
+      this.game.camX = Math.max(zone.minX, Math.min(maxCam, zone.spawnX - W / 2));
+    }
+  }
+
+  startZoneAdvance(nextZone, nextWave) {
+    this.game.advancingZone = true;
+    this.game.nextZone = nextZone;
+    this.game.pendingWave = nextWave;
+    this.game.zoneMaxX = Math.max(this.game.zoneMaxX, nextZone.maxX);
+    this.game.mode = "playing";
+    sfx.wave();
+  }
+
   startGame() {
     this.clearWorld();
     this.spawnPlayer();
 
     this.game.reset();
+    this.lockZone(zoneForChapter(this.startChapter), { placePlayer: true });
     this.paused = false;
     this.skipHold = 0;
     this.walkDustTimer = 0;
+    this.afterimageTimer = 0;
     this.overlay.hide();
     this.hud?.setObjective("");
     this.hud?.setEdgeIndicators(0, 0);
@@ -234,6 +273,7 @@ export class GameplayScene extends Scene {
     this.paused = false;
     this.skipHold = 0;
     this.walkDustTimer = 0;
+    this.afterimageTimer = 0;
     this.overlay.hide();
     this.hud?.setObjective("");
     this.hud?.setEdgeIndicators(0, 0);
@@ -243,6 +283,7 @@ export class GameplayScene extends Scene {
 
   startEndless() {
     this.game.endless = true;
+    this.lockZone({ minX: 0, maxX: WORLD_W }, { placePlayer: false });
     this.overlay.hide();
     if (this.playerModel) {
       this.playerModel.hp = this.playerModel.maxHp;
@@ -251,6 +292,7 @@ export class GameplayScene extends Scene {
   }
 
   showDialogue(lines, onDone) {
+    this.playerModel?.resetSprint();
     this.game.mode = "dialogue";
     this.dialogue.show(lines, onDone);
   }
@@ -299,10 +341,12 @@ export class GameplayScene extends Scene {
 
   spawnCrates(n) {
     const num = 2 + (n % 2);
+    const minX = this.activeMinX + 80;
+    const maxX = Math.max(minX, this.activeMaxX - 80);
     for (let i = 0; i < num && this.crates.length < 4; i++) {
-      const x = Math.max(80, Math.min(WORLD_W - 80, this.game.camX + 100 + rng.next() * (W - 200)));
+      const x = Math.max(minX, Math.min(maxX, this.game.camX + 100 + rng.next() * (W - 200)));
       const y = this.floorTop + 14 + rng.next() * (this.floorBottom - this.floorTop - 28);
-      
+
       this.spawnEntity("crate", new CrateModel({ x, y }), new CrateView());
     }
   }
@@ -355,7 +399,7 @@ export class GameplayScene extends Scene {
   spawnEnemy(cfg) {
     const fromLeft = rng.next() < 0.5;
     let x = fromLeft ? this.game.camX - 70 : this.game.camX + W + 70;
-    x = Math.max(-80, Math.min(WORLD_W + 80, x));
+    x = Math.max(this.activeMinX - 80, Math.min(this.activeMaxX + 80, x));
     const y = this.floorTop + 10 + rng.next() * (this.floorBottom - this.floorTop - 20);
     return this.createEnemy(cfg, x, y);
   }
@@ -434,6 +478,10 @@ export class GameplayScene extends Scene {
   setWave(n) {
     this.clearAllEnemies();
     this.game.spawnQueue = [];
+    if (!this.studio) {
+      if (this.game.endless || n > 9) this.lockZone({ minX: 0, maxX: WORLD_W }, { placePlayer: false });
+      else this.lockZone(zoneForChapter(chapterOf(n)), { placePlayer: true });
+    }
     this.beginWave(n);
   }
 
@@ -442,8 +490,8 @@ export class GameplayScene extends Scene {
   }
 
   spawnPickup(x, y, type, meta = null) {
-    // keep loot reachable: clamp into the walkable strip
-    x = Math.max(40, Math.min(WORLD_W - 40, x));
+    // keep loot reachable: clamp into the active zone's walkable strip
+    x = Math.max(this.activeMinX + 40, Math.min(this.activeMaxX - 40, x));
     y = Math.max(this.floorTop, Math.min(this.floorBottom, y));
     return this.spawnEntity("pickup", new PickupModel({ x, y, type, meta }), new PickupView(type));
   }
@@ -457,6 +505,7 @@ export class GameplayScene extends Scene {
   }
 
   despawn(kind, model) {
+    if (kind === "enemy") model?.releaseGrab?.(0);
     const [list, views] = ENTITY_KINDS[kind];
     const view = this[views].get(model);
     if (view) {
@@ -485,9 +534,24 @@ export class GameplayScene extends Scene {
   }
 
   updateCamera(dt) {
+    const minCam = this.activeMinX;
+    const maxCam = Math.max(minCam, this.activeMaxX - W);
     if (this.playerModel) {
-      const target = Math.max(0, Math.min(WORLD_W - W, this.playerModel.x - W / 2));
+      const target = Math.max(minCam, Math.min(maxCam, this.playerModel.x - W / 2));
       this.game.camX += (target - this.game.camX) * Math.min(1, 0.12 * dt);
+    }
+    this.game.camX = Math.max(minCam, Math.min(maxCam, this.game.camX));
+
+    if (this.game.advancingZone && this.game.nextZone) {
+      const targetMinX = this.game.nextZone.minX;
+      this.game.zoneMinX = Math.max(this.game.zoneMinX, Math.min(targetMinX, Math.floor(this.game.camX)));
+      if (this.game.camX >= targetMinX - 1) {
+        const nextWave = this.game.pendingWave;
+        this.lockZone(this.game.nextZone, { placePlayer: false });
+        const lockedMax = Math.max(this.game.zoneMinX, this.game.zoneMaxX - W);
+        this.game.camX = Math.max(this.game.zoneMinX, Math.min(lockedMax, this.game.camX));
+        if (nextWave > 0) this.beginWave(nextWave);
+      }
     }
 
     let ox = 0, oy = 0;
@@ -557,7 +621,8 @@ export class GameplayScene extends Scene {
     if (!this.game.endless && w === 9) {
       this.showDialogue(STORY.ending, () => this.showVictory());
     } else if (post) {
-      this.showDialogue(post, () => this.beginWave(w + 1));
+      const nextZone = zoneForChapter(chapterOf(w + 1));
+      this.showDialogue(post, () => this.startZoneAdvance(nextZone, w + 1));
     } else {
       this.beginWave(w + 1);
     }
@@ -629,6 +694,14 @@ export class GameplayScene extends Scene {
     }
 
     if (this.game.mode === "banner" || this.game.mode === "playing" || this.game.mode === "gameover") {
+      // Read horizontal tap edges BEFORE hitstop skip so rapid double-taps are never dropped
+      if (this.playerModel && this.playerModel.alive && this.game.mode === "playing") {
+        const tapR = input.isPressed("KeyD", "ArrowRight");
+        const tapL = input.isPressed("KeyA", "ArrowLeft");
+        if (tapR && !tapL) this.playerModel.feedTap(1);
+        else if (tapL && !tapR) this.playerModel.feedTap(-1);
+      }
+
       if (this.hitstop > 0) {
         this.hitstop -= dt;
       } else {
@@ -640,34 +713,56 @@ export class GameplayScene extends Scene {
           }
         }
 
+        let playerMoveX = 0;
         if (this.playerModel && this.playerModel.alive && this.game.mode === "playing") {
           const mx = (this.app.input.isDown("KeyD", "ArrowRight") ? 1 : 0) - (this.app.input.isDown("KeyA", "ArrowLeft") ? 1 : 0);
           const my = (this.app.input.isDown("KeyS", "ArrowDown") ? 1 : 0) - (this.app.input.isDown("KeyW", "ArrowUp") ? 1 : 0);
-          this.playerModel.setMove(mx, my);
+          playerMoveX = mx;
 
-          if (this.app.input.isPressed("Space")) {
-            this.playerModel.jump();
-          } else if (this.app.input.isPressed("KeyJ", "KeyZ")) {
-            const w = this.playerModel.weapon;
-            if (this.playerModel.z > 0) {
-              this.playerModel.tryAirKick();
-            } else if (w && w.kind === "pistol") {
-              this.combat.tryShoot();
-            } else {
-              this.playerModel.tryAttack("punch");
+          if (this.playerModel.state === "grab") {
+            if (this.app.input.isPressed("Space")) {
+              this.playerModel.releaseGrab();
+              this.playerModel.jump();
+            } else if (this.app.input.isPressed("KeyU")) {
+              this.combat.trySuper();
+            } else if (this.app.input.isPressed("KeyK", "KeyX")) {
+              this.combat.grabThrow(mx !== 0 ? mx : this.playerModel.facing);
+            } else if (this.app.input.isPressed("KeyJ", "KeyZ")) {
+              if (mx === -this.playerModel.facing) this.combat.grabThrow(mx);
+              else this.combat.grabKnee();
             }
-          } else if (this.app.input.isPressed("KeyK", "KeyX")) {
-            if (this.playerModel.z > 0) this.playerModel.tryAirKick();
-            else this.playerModel.tryAttack("kick");
-          } else if (this.app.input.isPressed("KeyE")) {
-            this.combat.throwWeapon();
-          } else if (this.app.input.isPressed("KeyL", "ShiftLeft", "ShiftRight")) {
-            if (this.playerModel.tryRoll()) {
-              this.particles.dust(this.playerModel.x, this.playerModel.y, 4);
-              sfx.swing();
+          } else {
+            if (this.app.input.touchSprintDir && mx === this.app.input.touchSprintDir
+              && this.playerModel.z <= 0 && ["idle", "walk", "run"].includes(this.playerModel.state)) {
+              this.playerModel.running = true;
+              this.playerModel.runDir = mx;
             }
-          } else if (this.app.input.isPressed("KeyU")) {
-            this.combat.trySuper();
+            this.playerModel.setMove(mx, my);
+
+            if (this.app.input.isPressed("Space")) {
+              this.playerModel.jump();
+            } else if (this.app.input.isPressed("KeyJ", "KeyZ")) {
+              const w = this.playerModel.weapon;
+              if (this.playerModel.z > 0) {
+                this.playerModel.tryAirKick();
+              } else if (w && w.kind === "pistol") {
+                this.combat.tryShoot();
+              } else {
+                this.playerModel.tryAttack("punch");
+              }
+            } else if (this.app.input.isPressed("KeyK", "KeyX")) {
+              if (this.playerModel.z > 0) this.playerModel.tryAirKick();
+              else this.playerModel.tryAttack("kick");
+            } else if (this.app.input.isPressed("KeyE")) {
+              this.combat.throwWeapon();
+            } else if (this.app.input.isPressed("KeyL", "ShiftLeft", "ShiftRight")) {
+              if (this.playerModel.tryRoll()) {
+                this.particles.dust(this.playerModel.x, this.playerModel.y, 4);
+                sfx.swing();
+              }
+            } else if (this.app.input.isPressed("KeyU")) {
+              this.combat.trySuper();
+            }
           }
         }
 
@@ -691,15 +786,17 @@ export class GameplayScene extends Scene {
 
         if (this.playerModel) {
           this.playerModel.update(dt);
-          if (this.playerModel.x <= 30) {
-            this.playerModel.x = 30;
+          const pMinX = this.activeMinX + 30;
+          const pMaxX = this.activeMaxX - 30;
+          if (this.playerModel.x <= pMinX) {
+            this.playerModel.x = pMinX;
             if (this.playerModel.kbX < 0) {
               this.playerModel.kbX = 0;
               this.particles.dust(this.playerModel.x, this.playerModel.y, 4);
               this.game.shake = Math.max(this.game.shake, 4);
             }
-          } else if (this.playerModel.x >= WORLD_W - 30) {
-            this.playerModel.x = WORLD_W - 30;
+          } else if (this.playerModel.x >= pMaxX) {
+            this.playerModel.x = pMaxX;
             if (this.playerModel.kbX > 0) {
               this.playerModel.kbX = 0;
               this.particles.dust(this.playerModel.x, this.playerModel.y, 4);
@@ -709,10 +806,10 @@ export class GameplayScene extends Scene {
           this.playerModel.y = Math.max(this.floorTop, Math.min(this.floorBottom, this.playerModel.y));
         }
 
-        const minEnemyX = Math.max(10, this.game.camX - 35);
-        const maxEnemyX = Math.min(WORLD_W - 10, this.game.camX + W + 35);
+        const minEnemyX = Math.max(this.activeMinX + 10, this.game.camX - 35);
+        const maxEnemyX = Math.min(this.activeMaxX - 10, this.game.camX + W + 35);
 
-        const aiBounds = { top: this.floorTop, bottom: this.floorBottom, left: 40, right: WORLD_W - 40 };
+        const aiBounds = { top: this.floorTop, bottom: this.floorBottom, left: this.activeMinX + 40, right: this.activeMaxX - 40 };
         for (const e of this.enemies) {
           e.updateAI(dt, this.playerModel, this.enemies, aiBounds);
           e.update(dt);
@@ -742,6 +839,11 @@ export class GameplayScene extends Scene {
           e.y = Math.max(this.floorTop, Math.min(this.floorBottom, e.y));
         }
 
+        // Auto-clinch grab runs before body separation so Davo can step into clinch distance
+        if (this.game.mode === "playing") {
+          this.combat.tryAutoGrab(playerMoveX);
+        }
+
         // Apply physical 2.5D body separation, then keep everyone on the street
         this.combat.resolveBodyCollisions();
         this.clampToStreet(minEnemyX, maxEnemyX);
@@ -758,12 +860,12 @@ export class GameplayScene extends Scene {
             this.particles.dust(f.x, f.y, 6);
           }
         }
-        // running kicks up dust (dt-scaled so 120Hz/144Hz matches 60Hz)
-        if (this.playerModel && this.playerModel.state === "walk" && this.playerModel.z === 0) {
+        // walking / sprinting kicks up dust (dt-scaled so 120Hz/144Hz matches 60Hz)
+        if (this.playerModel && (this.playerModel.state === "walk" || this.playerModel.state === "run") && this.playerModel.z === 0) {
           this.walkDustTimer -= dt;
           if (this.walkDustTimer <= 0) {
-            this.walkDustTimer = 11;
-            this.particles.dust(this.playerModel.x - this.playerModel.facing * 10, this.playerModel.y, 1);
+            this.walkDustTimer = this.playerModel.state === "run" ? 6 : 11;
+            this.particles.dust(this.playerModel.x - this.playerModel.facing * 10, this.playerModel.y, this.playerModel.state === "run" ? 2 : 1);
           }
         } else {
           this.walkDustTimer = 0;
@@ -796,11 +898,28 @@ export class GameplayScene extends Scene {
 
         this.syncViews(dt);
 
+        // Spawn pooled sheet-mode afterimages on high-momentum moves (blitz, roll, super spin)
+        if (dt > 0 && this.playerModel?.alive && this.playerView) {
+          const pm = this.playerModel;
+          const isBlitz = pm.state === "attack" && pm.attackKind === "blitz";
+          const trailing = pm.state === "roll" || isBlitz || pm.superSpin > 0;
+          if (trailing) {
+            this.afterimageTimer -= dt;
+            if (this.afterimageTimer <= 0) {
+              this.afterimageTimer = pm.superSpin > 0 ? 2 : 3;
+              const tint = pm.superSpin > 0 ? 0xffe14a : isBlitz ? 0xffb347 : 0x7ac8ff;
+              this.particles.afterimage(this.playerView, pm, tint);
+            }
+          } else {
+            this.afterimageTimer = 0;
+          }
+        }
+
         for (const e of this.enemies.filter((enemy) => enemy.removed)) {
           this.despawn("enemy", e);
         }
 
-        const waveDefeated = !this.studio && this.game.mode === "playing" && this.game.spawnQueue.length === 0
+        const waveDefeated = !this.studio && !this.game.advancingZone && this.game.mode === "playing" && this.game.spawnQueue.length === 0
           && this.enemies.length === 0 && this.playerModel && this.playerModel.alive;
         const pendingMedal = waveDefeated ? this.pickups.find((p) => p.type === "medal") ?? null : null;
         if (pendingMedal) {
@@ -829,6 +948,7 @@ export class GameplayScene extends Scene {
     }
 
     this.updateCamera(dt);
+    this.bg.update(dt, chapterOf(Math.min(this.game.wave || 1, 9)));
     let leftOff = 0, rightOff = 0;
     if (this.game.mode === "playing") {
       for (const e of this.enemies) {
@@ -882,7 +1002,7 @@ export class GameplayScene extends Scene {
     };
     const p = this.playerModel;
     if (p) {
-      p.x = Math.max(30, Math.min(WORLD_W - 30, p.x));
+      p.x = Math.max(this.activeMinX + 30, Math.min(this.activeMaxX - 30, p.x));
       clampY(p);
     }
     for (const e of this.enemies) {

@@ -1,5 +1,5 @@
 import { Graphics } from "pixi.js";
-import { WORLD_W } from "../core/Constants.js";
+import { WORLD_W, CHAR_SCALE } from "../core/Constants.js";
 import { ATTACKS, COMBAT_DEPTH_BAND, PROJECTILE_DEPTH_BAND, HIT } from "../data/combat.js";
 import { FLOOR_PX_PER_METER } from "../data/items.js";
 
@@ -105,7 +105,7 @@ export class OverlayRenderer {
       if (L.reach && f === selected) {
         const ticks = [["punch", 0xffffff], ["kick", 0xff9f0a], ["hook", 0xff453a]];
         for (const [kind, color] of ticks) {
-          const x = f.x + f.facing * (ATTACKS[kind].range * f.scaleF + 16 * 0.7 * HIT.reachAhead);
+          const x = f.x + f.facing * (ATTACKS[kind].range * f.scaleF + 16 * CHAR_SCALE * HIT.reachAhead);
           g.moveTo(x, f.y - 8).lineTo(x, f.y + 8).stroke({ width: 2, color, alpha: 0.9 });
         }
       }
@@ -127,8 +127,7 @@ export class OverlayRenderer {
       if (L.pivots) {
         const view = f.isPlayer ? scene.playerView : scene.enemyViews.get(f);
         if (view && !view.destroyed) {
-          for (const part of [view.head, view.torso, view.frontArm, view.backArm, view.frontLeg, view.backLeg]) {
-            const p = scene.actors.toLocal(part.getGlobalPosition());
+          for (const p of view.getPivotPoints(scene.actors)) {
             g.moveTo(p.x - 3, p.y).lineTo(p.x + 3, p.y).moveTo(p.x, p.y - 3).lineTo(p.x, p.y + 3)
               .stroke({ width: 1.5, color: COLORS.pivot, alpha: 1 });
           }

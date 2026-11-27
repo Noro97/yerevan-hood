@@ -17,6 +17,7 @@ const SAVE_TARGETS = {
   balance: "src/data/tuning/balance.js",
   items: "src/data/tuning/items.js",
   level: "src/data/level.js",
+  sockets: "src/data/tuning/sockets.js",
 };
 const MAX_BODY = 512 * 1024;
 

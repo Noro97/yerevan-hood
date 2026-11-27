@@ -37,9 +37,10 @@ Each chapter shifts the lighting mood (dusk → night → dawn).
 
 | Key | Action |
 |---|---|
-| ← → ↑ ↓ / WASD | Move (8-directional, momentum-based) |
-| J / Z | Punch · swing a melee weapon · **fire the pistol** |
+| ← → ↑ ↓ / WASD | Move (8-directional, momentum-based) — **double-tap ← / → to sprint** |
+| J / Z | Punch · swing a melee weapon · **fire the pistol** · **sprint + J** = knockdown **Blitz** tackle |
 | K / X | Kick (slower, stronger, can knock down) |
+| Walk into enemy (unarmed) | **Auto-clinch grab**: **J** = knee (3rd knee floors), **K** or **←/→ + J** = bowling-pin shoulder throw, **Space** = break free |
 | Space | **Jump** (jump over bullets) |
 | J or K while airborne | **Flying kick** (always knocks down) |
 | E | **Throw** the held weapon |
@@ -60,9 +61,7 @@ Each chapter shifts the lighting mood (dusk → night → dawn).
   mobile/tablet devices (or with `?touch` in production `index.html`; never mounted in
   `studio.html`) with an 8-way thumbstick D-pad and arcade action cluster.
 
-**Combo string:** J·J·J chains punch → punch → **hook** when each press lands inside
-the chain window that opens after the previous swing. Holding a melee weapon applies
-its reach and adds the hook finisher bonus on the 3rd hit.
+**Combo string & Combat 2.0:** `J·J·J` supports recovery **hit-cancels** (`ATTACKS.punch.cancelFrom`) into `punch → punch → hook`; holding a melee weapon applies its reach and adds the hook finisher bonus on the 3rd hit. Double-tapping left/right engages **sprint** (`RUN`, capped with Tan speed boost) and `run + J` launches a knockdown **Blitz** shoulder tackle. Walking unarmed into a standing enemy auto-clinches into a **grab** (`GRAB`), showing a contextual HUD prompt (`J` knees, `K` / `←J` bowling-pin shoulder throw through crowds).
 
 Items are picked up by walking over them.
 
@@ -84,12 +83,16 @@ weapon loses one use per swing however many enemies it hits.
 - **Blocks:** shielders, and the player holding a trash-can lid, block frontal melee
   hits, bullets, and thrown weapons — chip damage only, no knockdown, a steel-blue flash
   and a grey `-N ԿԼԱՆԿ!` popup. A block feeds no combo, score or super meter.
-- **Feedback:** pooled impact sparks, impact puffs, hit-stop, screen shake and pooled
-  floating damage numbers that stack instead of overlapping.
+- **Feedback:** pooled impact sparks, expanding shockwave rings on heavy hits/finishers/supers,
+  bouncing brass pistol casings, sheet-mode afterimages on `blitz`/`roll`/`super`, impact
+  puffs, hit-stop, screen shake, and pooled floating damage numbers that stack instead of
+  overlapping.
 
 ### 3.2 Health & damage
-- HP bar with a trailing **ghost bar** (drains slowly behind real HP) and a low-HP
-  pulse.
+- Davo's HP bar and the top **boss health bar** both show a `dt`-independent trailing
+  **ghost bar** behind recent damage; Davo's HUD also displays a cached `res: 2` icon for
+  the held weapon alongside durability/ammo, and a contextual grab-clinch prompt while
+  holding an enemy.
 - **Mercy invulnerability** after being hit and after getting up — prevents gang
   stun-locks. `FighterModel.vulnerable` gates all damage.
 - **Bosses** show a large named health bar at the top of the screen and **enrage at
@@ -166,32 +169,50 @@ A lightweight 2.5D model on `FighterModel`:
   height; bullets pass under jumping fighters.
 - **Knockback** (`kbX`) with exponential friction; body collisions push overlapping
   fighters apart, then everyone is clamped back onto the street.
-- The walkable strip is `level.floor` in `src/data/level.js`; the world is 2880 px wide
-  on a 960×540 stage.
+- The walkable strip is `level.floor` in `src/data/level.js`; the street is **5040 px**
+  wide on a 960×540 stage, divided into **3 chapter zones** (`Yard`, `Market`, `Gorge`)
+  calibrated to a unified real-world scale (`~52 px/m`, `CHAR_SCALE = 0.62`). Clearing a
+  chapter unlocks the next zone with a classic `ԱՌԱՋ · GO →` prompt and a monotonic
+  `zoneMinX` camera ratchet.
 
 ### 3.8 Rendering pipeline & VFX
-- **Characters** are a modular sprite rig (head, torso, arms, legs) cut from the source
-  sheets in `art/characters/src` by `scripts/slice_all_characters.py`: background
-  flood-fill matte, uniform scaling, 4× resolution, and attachment sockets (neck,
-  shoulders, hips) measured from the art and stored in the manifest. `FighterView`
-  places the parts from those sockets, pivots falls at the hips, and foreshortens the
-  punching arm so the fist's visible reach matches the hit reach.
-- **Street**: sky / far / mid layers scroll with parallax, street / fences / buildings /
-  cables scroll with the world, props are y-sorted with the fighters — all laid out by
-  `src/data/level.js`. A faint out-of-focus foreground strip slides in front.
-- **Pooled particle system** (dust, wood debris, glass shards, KO bursts, impact
-  puffs) and pooled popups.
-- **Per-chapter color grade** (`ColorMatrixFilter`) plus mood tint; a warm glow on
-  fighters near street lamps; landing squash-and-stretch; roll and super spin poses.
+- **Dual-mode characters (`FighterView` + `sheetClip.js`):**
+  - **Sprite-sheet atlas mode (`sprites/<char>.png`, `res: 2`):** Pre-sliced once at load
+    time in logical units (`TextureManager`). Davo (`sprites/player.png`) ships with 50
+    unique frames covering 18 unarmed clips plus 14 weapon-baked clips (`stick_*`,
+    `bottle_*`, `pistol_*`, `lid_*` including shield `lid_block` and two-frame muzzle/smoke
+    `pistol_shoot`), generated from single-row strips via `scripts/slice_spritesheet.py`
+    (analytical `#FF00FF` chroma-key + despill + geodesic connected-component split).
+    Baked clips hide the overlay `weaponSprite` automatically; Studio's Rig panel supports
+    per-frame hand socket overrides saved to `src/data/tuning/sockets.js`.
+  - **Legacy fallback (`src/views/legacyRig.js`):** Unconverted enemies still render via
+    the 4-part modular rig until Phase 5 sprite sheets complete.
+- **High-res `res: 2` items & pickups:** All 10 pickups and 4 weapon sprites render at `res: 2`
+  with PCA logical-unit metrics (`scripts/measure_items.py`), subtle shared-`GraphicsContext`
+  additive floor halos (hidden while thrown), and matching floor/in-hand sizing (`src/data/items.js`).
+- **Street**: sky / far / mid layers scroll with parallax (`0.18 / 0.40`), street / fences /
+  cables / fore tile seamlessly via PixiJS v8 `TilingSprite`; buildings anchor to their
+  measured `solidBottom` foundation line over a soft ambient-occlusion contact shadow
+  (`groundShadow`); warm additive **street-lamp light cones** live in `lampGlowLayer`
+  (chapter-mood modulated and synced live when dragging props in Studio).
+- **Pooled VFX (`ParticleSystem`):** Unit-tinted particles (zero per-spawn re-tessellation),
+  dust, wood debris, glass shards, KO bursts, impact puffs, expanding shockwave rings,
+  bouncing brass pistol casings, and sheet-mode afterimages (`blitz`, `roll`, `super`),
+  cleaned up via `ParticleSystem.destroy()` on scene reset/exit.
+- **Per-chapter color grade** (`ColorMatrixFilter`) plus mood tint; warm lamp glow on
+  nearby fighters; landing squash-and-stretch; roll and super spin poses.
 
 ### 3.9 Audio
 `SoundManager` (singleton `sfx`) synthesizes every sound effect with oscillators and a
-cached filtered-noise buffer (swing, hit, heavy hit, clang, gunshot, crate / glass break,
-coin, pickup, super, hurt, KO, wave) plus three 16-step procedural chapter BGM grooves
-(dusk / night / dawn) routed through `bgmGain → master`. Mute all audio with `M` or
-toggle music independently with `B` (both remembered in `localStorage`; volumes and BGM
-preview live in Studio's Screens tab). The AudioContext unlocks on the first key press
-or click.
+cached filtered-noise buffer (`swing`, `hit`, `heavyHit`, `woodHit`, `bottleHit`, `grab`,
+`grabThrow`, `bowling`, `clang`, `gunshot`, `crateBreak`, `glassBreak`, `coin`, `pickup`,
+`super`, `hurt`, `ko`, `wave`) plus three 16-step procedural chapter BGM grooves (dusk /
+night / dawn) with an **Armenian dhol percussion layer** (kick / snare / hat) driven by a
+WebAudio `currentTime` lookahead scheduler routed through `bgmGain → master`. Playback is
+guarded against muted / suspended contexts (preventing Safari resume bursts). Mute all
+audio with `M` or toggle music (including percussion) independently with `B` (both
+remembered in `localStorage`; volumes, tracks, and all SFX preview live in Studio's
+Screens tab).
 
 ---
 
@@ -242,9 +263,9 @@ synchronously for tests and the studio.
 9. Camera (follow, shake, zoom punch, parallax), HUD, overlay.
 
 ### 4.3 State machine (FighterModel.state)
-`idle / walk → telegraph → attack | recoil (shoot, throw) | roll → hurt → down → rise → dead`.
-Models hold all logic; `FighterView` reads state, timers and `z` to pose the rig —
-rendering never mutates game state.
+`idle / walk / run → grab / grabbed | telegraph → attack (punch, hook, kick, blitz, charge, sweep) | recoil (shoot, throw) | roll → hurt → down → rise → dead`.
+Models hold all logic; `FighterView` reads state, timers and `z` to select sprite-atlas
+clips (or pose the legacy rig) — rendering never mutates game state.
 
 ### 4.4 Mode flow (GameModel.mode)
 `title → dialogue → banner → playing → (gameover | victory)`, with dialogue and banner

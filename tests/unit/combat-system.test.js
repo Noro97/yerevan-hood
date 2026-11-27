@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { rng } from "../../src/core/Random.js";
+import { CHAR_SCALE } from "../../src/core/Constants.js";
 import { ATTACKS, WEAPONS, SCORE, SUPER, COMBO_WINDOW, LOOT_TABLE, PICKUP_EFFECTS, RECOIL, BOSS_SPECIAL, COMBAT_DEPTH_BAND } from "../../src/data/combat.js";
 import { CrateModel } from "../../src/models/CrateModel.js";
 import { BulletModel } from "../../src/models/BulletModel.js";
@@ -311,7 +312,7 @@ test("enemy thrown bottle hits the player, respects lid block, and never awards 
 
 test("boss sweep extraLane reaches targets outside the standard melee depth band", () => {
   const { world, combat } = makeWorld({
-    enemies: [{ x: 340, y: 470 + COMBAT_DEPTH_BAND * 0.7 + 6, facing: -1 }],
+    enemies: [{ x: 340, y: 470 + COMBAT_DEPTH_BAND * CHAR_SCALE + 6, facing: -1 }],
   });
   const boss = world.enemies[0];
   Object.assign(boss, { state: "attack", attackKind: "sweep", attackTimer: ATTACKS.sweep.from, hitDone: false });

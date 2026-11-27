@@ -1,0 +1,268 @@
+{
+  "character": "player",
+  "res": 2,
+  "bodyUnits": 140,
+  "maxWidth": 2048,
+  "outPng": "assets/textures/sprites/player.png",
+  "sheets": {
+    "idle": { "path": "art/sprites/player/idle.jpg", "rows": 1, "cols": 4 },
+    "walk": { "path": "art/sprites/player/walk.jpg", "rows": 1, "cols": 6 },
+    "run": { "path": "art/sprites/player/run.jpg", "rows": 1, "cols": 4, "scaleMul": 1.08 },
+    "combo1": { "path": "art/sprites/player/combo1.jpg", "rows": 1, "cols": 4 },
+    "combo2": { "path": "art/sprites/player/combo2.jpg", "rows": 1, "cols": 4 },
+    "kick_blitz": { "path": "art/sprites/player/kick_blitz.jpg", "rows": 1, "cols": 4, "scaleMul": 1.065 },
+    "grab": { "path": "art/sprites/player/grab.jpg", "rows": 1, "cols": 4 },
+    "poses_air": { "path": "art/sprites/player/poses_air.jpg", "rows": 1, "cols": 4, "scaleMul": 1.11 },
+    "poses_ground": { "path": "art/sprites/player/poses_ground.jpg", "rows": 1, "cols": 3 },
+    "wpn_stick": { "path": "art/sprites/player/wpn_stick.jpg", "rows": 1, "cols": 4 },
+    "wpn_bottle": { "path": "art/sprites/player/wpn_bottle.jpg", "rows": 1, "cols": 4 },
+    "wpn_pistol": { "path": "art/sprites/player/wpn_pistol.jpg", "rows": 1, "cols": 4 },
+    "wpn_lid": { "path": "art/sprites/player/wpn_lid.jpg", "rows": 1, "cols": 3 },
+    "wpn_lid_bash": { "path": "art/sprites/player/wpn_lid_bash.jpg", "rows": 1, "cols": 1 }
+  },
+  "clips": {
+    "idle": {
+      "fps": 6,
+      "loop": true,
+      "frames": [
+        { "sheet": "idle", "row": 0, "col": 0, "hand": [18, -90, -0.15] },
+        { "sheet": "idle", "row": 0, "col": 1, "hand": [18, -91, -0.15] },
+        { "sheet": "idle", "row": 0, "col": 2, "hand": [18, -89, -0.15] },
+        { "sheet": "idle", "row": 0, "col": 3, "hand": [18, -90, -0.15] }
+      ]
+    },
+    "walk": {
+      "fps": 10,
+      "loop": true,
+      "frames": [
+        { "sheet": "walk", "row": 0, "col": 0, "hand": [19, -89, -0.15] },
+        { "sheet": "walk", "row": 0, "col": 1, "hand": [18, -88, -0.15] },
+        { "sheet": "walk", "row": 0, "col": 2, "hand": [16, -86, -0.15] },
+        { "sheet": "walk", "row": 0, "col": 3, "hand": [18, -89, -0.15] },
+        { "sheet": "walk", "row": 0, "col": 4, "hand": [16, -86, -0.15] },
+        { "sheet": "walk", "row": 0, "col": 5, "hand": [19, -89, -0.15] }
+      ]
+    },
+    "run": {
+      "fps": 12,
+      "loop": true,
+      "frames": [
+        { "sheet": "run", "row": 0, "col": 0, "hand": [26, -82, -0.3] },
+        { "sheet": "run", "row": 0, "col": 1, "scaleMul": 1.03, "hand": [24, -76, -0.3] },
+        { "sheet": "run", "row": 0, "col": 2, "scaleMul": 1.03, "hand": [26, -82, -0.3] },
+        { "sheet": "run", "row": 0, "col": 3, "scaleMul": 1.07, "hand": [24, -76, -0.3] }
+      ]
+    },
+    "punch": {
+      "phases": { "startup": [0, 0], "active": [1, 1], "recovery": [2, 2] },
+      "frames": [
+        { "sheet": "combo1", "row": 0, "col": 0, "hand": [18, -90, -0.2] },
+        { "sheet": "combo1", "row": 0, "col": 1, "hand": [44, -111, -1.55] },
+        { "sheet": "combo1", "row": 0, "col": 3, "hand": [18, -90, -0.2] }
+      ]
+    },
+    "hook": {
+      "phases": { "startup": [0, 0], "active": [1, 2], "recovery": [3, 3] },
+      "frames": [
+        { "sheet": "combo2", "row": 0, "col": 0, "hand": [18, -90, -0.2] },
+        { "sheet": "combo1", "row": 0, "col": 2, "hand": [38, -92, -1.55] },
+        { "sheet": "combo2", "row": 0, "col": 2, "hand": [34, -84, -1.3] },
+        { "sheet": "combo2", "row": 0, "col": 3, "hand": [18, -90, -0.2] }
+      ]
+    },
+    "kick": {
+      "phases": { "startup": [0, 0], "active": [1, 1], "recovery": [2, 2] },
+      "frames": [
+        { "sheet": "kick_blitz", "row": 0, "col": 0, "hand": [18, -92, -0.15] },
+        { "sheet": "kick_blitz", "row": 0, "col": 1, "hand": [14, -92, -0.15] },
+        { "sheet": "kick_blitz", "row": 0, "col": 0, "hand": [18, -92, -0.15] }
+      ]
+    },
+    "blitz": {
+      "phases": { "startup": [0, 0], "active": [1, 1], "recovery": [2, 2] },
+      "frames": [
+        { "sheet": "kick_blitz", "row": 0, "col": 2, "hand": [28, -68, -0.35] },
+        { "sheet": "kick_blitz", "row": 0, "col": 3, "hand": [30, -72, -0.35] },
+        { "sheet": "kick_blitz", "row": 0, "col": 2, "hand": [28, -68, -0.35] }
+      ]
+    },
+    "grab": {
+      "frames": [
+        { "sheet": "grab", "row": 0, "col": 0, "hand": [20, -90, -0.15] },
+        { "sheet": "grab", "row": 0, "col": 1, "hand": [18, -90, -0.15] },
+        { "sheet": "grab", "row": 0, "col": 2, "hand": [14, -76, -0.15] },
+        { "sheet": "grab", "row": 0, "col": 3, "hand": [24, -68, -0.3] }
+      ]
+    },
+    "knee": {
+      "frames": [
+        { "sheet": "grab", "row": 0, "col": 1, "hand": [18, -90, -0.15] }
+      ]
+    },
+    "grabThrow": {
+      "frames": [
+        { "sheet": "grab", "row": 0, "col": 2, "hand": [14, -76, -0.15] },
+        { "sheet": "grab", "row": 0, "col": 3, "hand": [24, -68, -0.3] }
+      ]
+    },
+    "jump": {
+      "frames": [
+        { "sheet": "poses_air", "row": 0, "col": 0, "hand": [18, -90, -0.15] }
+      ]
+    },
+    "airKick": {
+      "frames": [
+        { "sheet": "poses_air", "row": 0, "col": 1, "hand": [20, -82, -0.25] }
+      ]
+    },
+    "hurt": {
+      "frames": [
+        { "sheet": "poses_air", "row": 0, "col": 2, "hand": [24, -72, 0.2] }
+      ]
+    },
+    "kdAir": {
+      "frames": [
+        { "sheet": "poses_air", "row": 0, "col": 3 }
+      ]
+    },
+    "down": {
+      "anchorMode": "down",
+      "frames": [
+        { "sheet": "poses_ground", "row": 0, "col": 0 }
+      ]
+    },
+    "rise": {
+      "frames": [
+        { "sheet": "poses_ground", "row": 0, "col": 1, "hand": [22, -52, -0.2] }
+      ]
+    },
+    "shoot": {
+      "phases": { "startup": [0, 0], "active": [0, 0], "recovery": [0, 0] },
+      "frames": [
+        { "sheet": "poses_ground", "row": 0, "col": 2, "hand": [46, -106, -1.57] }
+      ]
+    },
+    "throw": {
+      "phases": { "startup": [0, 0], "active": [1, 1], "recovery": [1, 1] },
+      "frames": [
+        { "sheet": "grab", "row": 0, "col": 2, "hand": [14, -76, -0.15] },
+        { "sheet": "grab", "row": 0, "col": 3, "hand": [24, -68, -0.3] }
+      ]
+    },
+    "stick_idle": {
+      "bakedWeapon": true,
+      "fps": 4,
+      "loop": true,
+      "frames": [
+        { "sheet": "wpn_stick", "row": 0, "col": 1, "hand": [18, -90, -0.15] }
+      ]
+    },
+    "stick_punch": {
+      "bakedWeapon": true,
+      "phases": { "startup": [0, 0], "active": [1, 1], "recovery": [2, 2] },
+      "frames": [
+        { "sheet": "wpn_stick", "row": 0, "col": 1, "hand": [18, -90, -0.2] },
+        { "sheet": "wpn_stick", "row": 0, "col": 2, "hand": [44, -111, -1.55], "tip": [86, -114] },
+        { "sheet": "wpn_stick", "row": 0, "col": 3, "hand": [24, -76, -0.4] }
+      ]
+    },
+    "stick_hook": {
+      "bakedWeapon": true,
+      "phases": { "startup": [0, 0], "active": [1, 2], "recovery": [0, 0] },
+      "frames": [
+        { "sheet": "wpn_stick", "row": 0, "col": 1, "hand": [18, -90, -0.2] },
+        { "sheet": "wpn_stick", "row": 0, "col": 2, "hand": [44, -111, -1.55], "tip": [86, -114] },
+        { "sheet": "wpn_stick", "row": 0, "col": 3, "hand": [34, -84, -1.3], "tip": [72, -32] }
+      ]
+    },
+    "bottle_idle": {
+      "bakedWeapon": true,
+      "fps": 4,
+      "loop": true,
+      "frames": [
+        { "sheet": "wpn_bottle", "row": 0, "col": 0, "hand": [22, -96, -0.15] }
+      ]
+    },
+    "bottle_punch": {
+      "bakedWeapon": true,
+      "phases": { "startup": [0, 0], "active": [1, 1], "recovery": [0, 0] },
+      "frames": [
+        { "sheet": "wpn_bottle", "row": 0, "col": 0, "hand": [22, -96, -0.15] },
+        { "sheet": "wpn_bottle", "row": 0, "col": 2, "hand": [44, -108, -1.55], "tip": [68, -108] }
+      ]
+    },
+    "bottle_hook": {
+      "bakedWeapon": true,
+      "phases": { "startup": [0, 0], "active": [1, 2], "recovery": [0, 0] },
+      "frames": [
+        { "sheet": "wpn_bottle", "row": 0, "col": 0, "hand": [22, -96, -0.15] },
+        { "sheet": "wpn_bottle", "row": 0, "col": 2, "hand": [44, -108, -1.55], "tip": [68, -108] },
+        { "sheet": "wpn_bottle", "row": 0, "col": 3, "hand": [44, -82, -1.2], "tip": [66, -80] }
+      ]
+    },
+    "pistol_idle": {
+      "bakedWeapon": true,
+      "fps": 4,
+      "loop": true,
+      "frames": [
+        { "sheet": "wpn_pistol", "row": 0, "col": 0, "hand": [24, -76, -0.15] }
+      ]
+    },
+    "pistol_walk": {
+      "bakedWeapon": true,
+      "fps": 7,
+      "loop": true,
+      "frames": [
+        { "sheet": "wpn_pistol", "row": 0, "col": 0, "hand": [24, -76, -0.15] },
+        { "sheet": "wpn_pistol", "row": 0, "col": 1, "hand": [24, -76, -0.15] }
+      ]
+    },
+    "pistol_shoot": {
+      "bakedWeapon": true,
+      "phases": { "startup": [0, 0], "active": [0, 0], "recovery": [1, 1] },
+      "frames": [
+        { "sheet": "wpn_pistol", "row": 0, "col": 2, "hand": [48, -106, -1.57], "muzzle": [68, -108] },
+        { "sheet": "wpn_pistol", "row": 0, "col": 3, "hand": [46, -104, -1.57], "muzzle": [64, -106] }
+      ]
+    },
+    "lid_idle": {
+      "bakedWeapon": true,
+      "fps": 4,
+      "loop": true,
+      "frames": [
+        { "sheet": "wpn_lid", "row": 0, "col": 0, "hand": [24, -90, -0.15] }
+      ]
+    },
+    "lid_walk": {
+      "bakedWeapon": true,
+      "fps": 7,
+      "loop": true,
+      "frames": [
+        { "sheet": "wpn_lid", "row": 0, "col": 0, "hand": [24, -90, -0.15] },
+        { "sheet": "wpn_lid", "row": 0, "col": 1, "hand": [24, -90, -0.15] }
+      ]
+    },
+    "lid_block": {
+      "bakedWeapon": true,
+      "frames": [
+        { "sheet": "wpn_lid", "row": 0, "col": 2, "hand": [28, -90, -0.1] }
+      ]
+    },
+    "lid_punch": {
+      "bakedWeapon": true,
+      "phases": { "startup": [0, 0], "active": [1, 1], "recovery": [0, 0] },
+      "frames": [
+        { "sheet": "wpn_lid", "row": 0, "col": 0, "hand": [24, -90, -0.15] },
+        { "sheet": "wpn_lid_bash", "row": 0, "col": 0, "hand": [44, -98, -1.4], "tip": [68, -96] }
+      ]
+    },
+    "lid_hook": {
+      "bakedWeapon": true,
+      "phases": { "startup": [0, 0], "active": [1, 1], "recovery": [0, 0] },
+      "frames": [
+        { "sheet": "wpn_lid", "row": 0, "col": 2, "hand": [28, -90, -0.1] },
+        { "sheet": "wpn_lid_bash", "row": 0, "col": 0, "hand": [44, -98, -1.4], "tip": [68, -96] }
+      ]
+    }
+  }
+}

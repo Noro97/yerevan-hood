@@ -1,6 +1,6 @@
 import { rng } from "../core/Random.js";
-import { GRAVITY, JUMP_VEL, CHAR_SCALE, FLOOR_TOP, FLOOR_BOTTOM, WORLD_W } from "../core/Constants.js";
-import { ATTACKS, AIR_KICK, AI, BOSS_SPECIAL, COMBAT_DEPTH_BAND, HIT, RECOIL, TELEGRAPH } from "../data/combat.js";
+import { GRAVITY, JUMP_VEL, BASE_SPEED, CHAR_SCALE, FLOOR_TOP, FLOOR_BOTTOM, WORLD_W } from "../core/Constants.js";
+import { ATTACKS, AIR_KICK, AI, BOSS_SPECIAL, COMBAT_DEPTH_BAND, GRAB, HIT, RECOIL, RUN, TELEGRAPH } from "../data/combat.js";
 
 const DEFAULT_BOUNDS = { top: FLOOR_TOP, bottom: FLOOR_BOTTOM, left: 40, right: WORLD_W - 40 };
 
@@ -26,7 +26,7 @@ export class FighterModel {
     this.basePower = null;
     this.facing = isPlayer ? 1 : -1;
 
-    this.state = "idle"; // idle | walk | telegraph | attack | recoil | hurt | roll | down | rise | dead
+    this.state = "idle"; // idle | walk | run | grab | grabbed | telegraph | attack | recoil | hurt | roll | down | rise | dead
     this.t = Math.floor(x % 60); // Desync animation loops
     this.attackKind = null;
     this.attackTimer = 0;
@@ -46,6 +46,24 @@ export class FighterModel {
     this.blockFlash = 0;
     this.invul = 0; // Mercy invulnerability frames (player only)
     this.kbX = 0;
+
+    // Sprint (double-tap horizontal)
+    this.running = false;
+    this.runDir = 0;
+    this.lastTapDir = 0;
+    this.lastTapTimer = 0;
+
+    // Auto-clinch grab & bowling-pin throw flight
+    this.grabTarget = null;
+    this.grabbedBy = null;
+    this.grabTimer = 0;
+    this.grabKnees = 0;
+    this.grabKneeTimer = 0;
+    this.grabThrowTimer = 0;
+    this.grabCd = 0;
+    this.thrownVx = 0;
+    this.thrownByPlayer = false;
+    this.thrownHitIds = null;
 
     // Combo chain (player): J,J,J — third hit becomes a hook
     this.chain = 0;
@@ -101,7 +119,65 @@ export class FighterModel {
   }
 
   get canAct() {
-    return this.z <= 0 && (this.state === "idle" || this.state === "walk") && this.cooldown <= 0;
+    return this.z <= 0 && (this.state === "idle" || this.state === "walk" || this.state === "run") && this.cooldown <= 0;
+  }
+
+  resetSprint() {
+    this.running = false;
+    this.runDir = 0;
+    this.lastTapDir = 0;
+    this.lastTapTimer = 0;
+  }
+
+  /** Feeds a single horizontal press edge (+1 / -1) for double-tap sprint detection. */
+  feedTap(dir) {
+    if (!this.isPlayer || !dir) return false;
+    if (this.z > 0 || !["idle", "walk", "run"].includes(this.state)) {
+      this.lastTapDir = 0;
+      this.lastTapTimer = 0;
+      return false;
+    }
+    if (this.lastTapDir === dir && this.lastTapTimer > 0) {
+      this.running = true;
+      this.runDir = dir;
+      this.facing = dir;
+      this.lastTapDir = 0;
+      this.lastTapTimer = 0;
+      return true;
+    }
+    this.lastTapDir = dir;
+    this.lastTapTimer = RUN.doubleTapWindow;
+    return false;
+  }
+
+  /** Symmetrically clears both sides of a clinch grab (safe to call on holder or victim). */
+  releaseGrab(cooldown = GRAB.breakCooldown) {
+    if (this.grabTarget) {
+      const victim = this.grabTarget;
+      this.grabTarget = null;
+      if (victim.grabbedBy === this) victim.grabbedBy = null;
+      if (victim.state === "grabbed") victim.state = "idle";
+      victim.grabTimer = 0;
+      victim.grabCd = Math.max(victim.grabCd, cooldown);
+      if (this.state === "grab") this.state = "idle";
+      this.grabTimer = 0;
+      this.grabKnees = 0;
+      this.grabKneeTimer = 0;
+      this.grabCd = Math.max(this.grabCd, cooldown);
+    }
+    if (this.grabbedBy) {
+      const holder = this.grabbedBy;
+      this.grabbedBy = null;
+      if (holder.grabTarget === this) holder.grabTarget = null;
+      if (holder.state === "grab") holder.state = "idle";
+      holder.grabTimer = 0;
+      holder.grabKnees = 0;
+      holder.grabKneeTimer = 0;
+      holder.grabCd = Math.max(holder.grabCd, cooldown);
+      if (this.state === "grabbed") this.state = "idle";
+      this.grabTimer = 0;
+      this.grabCd = Math.max(this.grabCd, cooldown);
+    }
   }
 
   setMove(dx, dy) {
@@ -119,7 +195,8 @@ export class FighterModel {
 
   jump() {
     if (this.z > 0) return false;
-    if (this.state !== "idle" && this.state !== "walk") return false;
+    if (this.state !== "idle" && this.state !== "walk" && this.state !== "run") return false;
+    this.resetSprint();
     this.vz = JUMP_VEL;
     this.z = 0.01;
     return true;
@@ -134,14 +211,31 @@ export class FighterModel {
   }
 
   tryAttack(kind) {
-    if (!this.canAct) return false;
-    // player punch strings chain into a hook on the 3rd press
+    const cur = this.state === "attack" ? ATTACKS[this.attackKind] : null;
+    const canCancel = Boolean(
+      this.isPlayer && this.state === "attack" && this.hitDone && cur?.cancelFrom
+      && this.attackTimer >= cur.cancelFrom && (kind === "punch" || kind === "kick")
+    );
+    if (!this.canAct && !canCancel) return false;
+    const wasRunning = this.state === "run" || this.running;
+    this.resetSprint();
+
+    if (this.isPlayer && kind === "punch" && wasRunning && (!this.weapon || this.weapon.def?.melee)) {
+      this.chain = 0;
+      this.beginAttack("blitz");
+      return true;
+    }
+
+    // player punch strings chain into a hook on the 3rd press (including cancel windows)
     if (this.isPlayer && kind === "punch") {
-      this.chain = this.chainWindow > 0 ? this.chain + 1 : 0;
+      const cancelingFromPunch = canCancel && this.attackKind === "punch";
+      this.chain = (this.chainWindow > 0 || cancelingFromPunch) ? this.chain + 1 : 0;
       if (this.chain >= 2) {
         kind = "hook";
         this.chain = -1; // next punch restarts the string
       }
+    } else if (this.isPlayer) {
+      this.chain = 0;
     }
     this.beginAttack(kind);
     return true;
@@ -169,7 +263,8 @@ export class FighterModel {
 
   tryRoll() {
     if (this.z > 0 || this.rollCd > 0) return false;
-    if (this.state !== "idle" && this.state !== "walk") return false;
+    if (this.state !== "idle" && this.state !== "walk" && this.state !== "run") return false;
+    this.resetSprint();
     this.state = "roll";
     this.rollTimer = 14;
     this.rollCd = 42;
@@ -182,6 +277,7 @@ export class FighterModel {
 
   /** Shooting / throwing pose: no lunge, no hit, doesn't feed the punch chain. */
   startRecoil(kind) {
+    this.resetSprint();
     this.state = "recoil";
     this.recoilKind = kind;
     this.recoilTimer = RECOIL[kind];
@@ -192,6 +288,11 @@ export class FighterModel {
   /** Immediate death regardless of invulnerability or knockdown (studio, kill-all). */
   kill() {
     this.clearPendingActions();
+    this.releaseGrab(0);
+    this.resetSprint();
+    this.thrownVx = 0;
+    this.thrownByPlayer = false;
+    this.thrownHitIds = null;
     this.hp = 0;
     this.state = "dead";
     this.deadTimer = 0;
@@ -240,9 +341,10 @@ export class FighterModel {
     };
   }
 
-  applyHit(dmg, dir, kb, knockdown = false) {
+  applyHit(dmg, dir, kb, knockdown = false, { keepGrab = false } = {}) {
     if (!this.vulnerable) return false;
     this.clearPendingActions();
+    this.resetSprint();
     // airborne juggle: keep them floating, no state change
     if (this.state === "down" && this.z > 8) {
       this.hp -= dmg;
@@ -257,10 +359,23 @@ export class FighterModel {
       }
       return false;
     }
+
+    // Clinch knee hit that keeps the victim locked in the grab (when surviving)
+    if (keepGrab && this.state === "grabbed" && this.hp - dmg > 0) {
+      this.hp -= dmg;
+      this.flash = 8;
+      return false;
+    }
+
+    // Any normal hit or lethal blow breaks grab symmetrically
+    if (this.grabTarget || this.grabbedBy) {
+      this.releaseGrab(GRAB.breakCooldown);
+    }
+
     this.hp -= dmg;
     this.flash = 8;
     this.kbX = dir * kb;
-    
+
     if (this.hp <= 0) {
       this.state = "dead";
       this.deadTimer = 0;
@@ -441,6 +556,13 @@ export class FighterModel {
     if (this.rollCd > 0) this.rollCd -= dt;
     if (this.justLanded > 0) this.justLanded -= dt;
     if (this.superSpin > 0) this.superSpin -= dt;
+    if (this.lastTapTimer > 0) {
+      this.lastTapTimer -= dt;
+      if (this.lastTapTimer <= 0) this.lastTapDir = 0;
+    }
+    if (this.grabCd > 0) this.grabCd -= dt;
+    if (this.grabKneeTimer > 0) this.grabKneeTimer -= dt;
+    if (this.grabThrowTimer > 0) this.grabThrowTimer -= dt;
 
     this.x += this.kbX * dt;
     this.kbX *= Math.pow(0.86, dt);
@@ -466,19 +588,26 @@ export class FighterModel {
 
     switch (this.state) {
       case "idle":
-      case "walk": {
+      case "walk":
+      case "run": {
         const moving = this.moveX !== 0 || this.moveY !== 0;
         if (this.moveX !== 0) this.facing = Math.sign(this.moveX);
+        if (this.running && (this.moveX !== this.runDir || this.z > 0)) {
+          this.running = false;
+          this.runDir = 0;
+        }
         const diag = this.moveX !== 0 && this.moveY !== 0 ? 0.72 : 1;
-        
+
         if (moving) {
           const airFactor = this.z > 0 ? 0.45 : 1.0;
-          const txv = this.moveX * this.speed * diag * airFactor;
+          const runCap = (this.baseSpeed ?? BASE_SPEED) * RUN.maxSpeedMul;
+          const moveSpeed = this.running ? Math.min(this.speed * RUN.speedMul, runCap) : this.speed;
+          const txv = this.moveX * moveSpeed * diag * airFactor;
           const tyv = this.moveY * this.speed * 0.7 * diag * airFactor;
           const ease = Math.min(1, 0.32 * dt);
           this.vx += (txv - this.vx) * ease;
           this.vy += (tyv - this.vy) * ease;
-          this.state = "walk";
+          this.state = this.running ? "run" : "walk";
         } else {
           // Crisper deceleration when stopping — eliminates ice-skating idle
           const decelEase = Math.min(1, 0.48 * dt);
@@ -491,6 +620,25 @@ export class FighterModel {
 
         this.x += this.vx * dt;
         this.y += this.vy * dt;
+        break;
+      }
+      case "grab": {
+        this.vx = 0;
+        this.vy = 0;
+        if (!this.grabTarget || !this.grabTarget.alive || this.grabTarget.state !== "grabbed") {
+          this.releaseGrab(GRAB.breakCooldown);
+          break;
+        }
+        this.grabTimer -= dt;
+        if (this.grabTimer <= 0) this.releaseGrab(GRAB.breakCooldown);
+        break;
+      }
+      case "grabbed": {
+        this.vx = 0;
+        this.vy = 0;
+        if (!this.grabbedBy || !this.grabbedBy.alive || this.grabbedBy.state !== "grab") {
+          this.releaseGrab(GRAB.breakCooldown);
+        }
         break;
       }
       case "telegraph": {
@@ -555,8 +703,20 @@ export class FighterModel {
         this.vx = 0;
         this.vy = 0;
         const airborne = this.z > 0;
-        if (!airborne) this.downTimer += dt;
-        else this.downTimer = Math.min(this.downTimer + dt, 9);
+        if (airborne && this.thrownVx !== 0) {
+          this.x += this.thrownVx * dt;
+        }
+        if (!airborne) {
+          if (this.thrownVx !== 0 || this.thrownByPlayer) {
+            this.thrownVx = 0;
+            this.thrownByPlayer = false;
+            this.thrownHitIds = null;
+            this.landedBurst = true;
+          }
+          this.downTimer += dt;
+        } else {
+          this.downTimer = Math.min(this.downTimer + dt, 9);
+        }
         if (!airborne && this.downTimer > 42) {
           this.state = "rise";
           this.riseTimer = 0;
@@ -572,6 +732,13 @@ export class FighterModel {
         break;
       }
       case "dead": {
+        if (this.z > 0 && this.thrownVx !== 0) {
+          this.x += this.thrownVx * dt;
+        } else if (this.z <= 0 && (this.thrownVx !== 0 || this.thrownByPlayer)) {
+          this.thrownVx = 0;
+          this.thrownByPlayer = false;
+          this.thrownHitIds = null;
+        }
         this.deadTimer += dt;
         if (this.deadTimer > 85) this.removed = true;
         break;

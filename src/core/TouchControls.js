@@ -89,18 +89,31 @@ export class TouchControls {
 
     let activeId = null;
     const maxR = 38;
-    const dead = 12;
+    const engage = 14;
+    const releaseThresh = 8;
+    const sprintEngage = 34;
+    const sprintRelease = 26;
+    const held = new Set();
 
     const setDirs = (dx, dy) => {
       const want = new Set();
-      if (dx < -dead) want.add("ArrowLeft");
-      if (dx > dead) want.add("ArrowRight");
-      if (dy < -dead) want.add("ArrowUp");
-      if (dy > dead) want.add("ArrowDown");
+      if (dx < -(held.has("ArrowLeft") ? releaseThresh : engage)) want.add("ArrowLeft");
+      if (dx > (held.has("ArrowRight") ? releaseThresh : engage)) want.add("ArrowRight");
+      if (dy < -(held.has("ArrowUp") ? releaseThresh : engage)) want.add("ArrowUp");
+      if (dy > (held.has("ArrowDown") ? releaseThresh : engage)) want.add("ArrowDown");
       for (const code of DIRS) {
-        if (want.has(code)) this.input.pressVirtual(code);
-        else this.input.releaseVirtual(code);
+        if (want.has(code)) {
+          held.add(code);
+          this.input.pressVirtual(code);
+        } else {
+          held.delete(code);
+          this.input.releaseVirtual(code);
+        }
       }
+      const sprintDir = this.input.touchSprintDir || 0;
+      if (Math.abs(dx) >= sprintEngage) this.input.touchSprintDir = Math.sign(dx);
+      else if (sprintDir && (Math.abs(dx) < sprintRelease || Math.sign(dx) !== sprintDir)) this.input.touchSprintDir = 0;
+
       const dist = Math.hypot(dx, dy);
       const scale = dist > maxR ? maxR / dist : 1;
       knob.style.transform = `translate(${dx * scale}px, ${dy * scale}px)`;

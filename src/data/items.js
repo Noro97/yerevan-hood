@@ -18,10 +18,10 @@ export const ITEMS = {
   // Weapons. grip: hand position in weapons/<kind>.png pixels.
   // carry: rotation (rad) relative to the arm while not swinging or aiming; negative tips the
   // far end toward the facing direction (a pistol held at the low ready).
-  stick: { real: 0.85, show: 1, grip: [15.5, 8], carry: 0 },
-  bottle: { real: 0.3, show: 1.5, grip: [15.5, 10], carry: 0 },
-  pistol: { real: 0.18, show: 1.8, grip: [18.8, 14.7], carry: -0.9 },
-  lid: { real: 0.5, show: 1, grip: [18.4, 6], carry: 0 },
+  stick: { real: 0.85, show: 1, grip: [16, 10], carry: 0 },
+  bottle: { real: 0.3, show: 1.5, grip: [16, 10], carry: 0 },
+  pistol: { real: 0.18, show: 1.8, grip: [16, 16], carry: -0.9 },
+  lid: { real: 0.5, show: 1, grip: [28, 35], carry: 0 },
 
   // Food & valuables (floor only).
   shawarma: { real: 0.25, show: 1.6 },

@@ -2,13 +2,20 @@ import level from "../data/level.js";
 
 export const W = 960;
 export const H = 540;
-export const WORLD_W = 2880;
+export const WORLD_W = level.worldWidth ?? 5040;
+export const ZONES = level.zones ?? [
+  { chapter: 1, minX: 0, maxX: 1640, spawnX: 260 },
+  { chapter: 2, minX: 1460, maxX: 3140, spawnX: 1760 },
+  { chapter: 3, minX: 2960, maxX: 5040, spawnX: 3320 },
+];
+export const PARALLAX = { far: 0.18, mid: 0.40, fore: 1.25 };
+export const zoneForChapter = (ch) => ZONES.find((z) => z.chapter === ch) ?? ZONES[0];
 
 export const FLOOR_TOP = level.floor.top;
 export const FLOOR_BOTTOM = level.floor.bottom;
 export const FINAL_WAVE = 9;
 
-export const CHAR_SCALE = 0.70;
+export const CHAR_SCALE = 0.62;
 
 export { ATTACKS, AIR_KICK, WEAPONS, COMBAT_DEPTH_BAND, PROJECTILE_DEPTH_BAND, GRAVITY, JUMP_VEL, BASE_SPEED } from "../data/combat.js";
 
@@ -22,11 +29,12 @@ export const PORTRAITS = ["davo", "tatik", "armo", "gago", "mado", "vacho"];
 // Prop and crate scales (world props aren't part of the item size table in data/items.js)
 export const SCALE_CONFIG = {
   PROP_SCALES: {
-    lada: 1.25,
-    lamp: 1.0,
-    bin: 1.0,
+    lada: 1.82,
+    lamp: 1.24,
+    bin: 0.72,
+    tree: 1.48,
   },
-  CRATE_SCALE: 0.85,
+  CRATE_SCALE: 0.74,
 };
 
 const D = (name, face, text) => ({ name, face, text });

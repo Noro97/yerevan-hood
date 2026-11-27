@@ -1,7 +1,8 @@
-import { Container, Graphics, Text } from "pixi.js";
+import { Container, Graphics, Sprite, Text } from "pixi.js";
 import { W, H, ARM_FONT } from "../core/Constants.js";
+import { textureManager } from "../core/TextureManager.js";
 
-function makeText(text, size, fill, weight = "700") {
+function makeText(text, size, fill, weight = "700", letterSpacing = 1) {
   return new Text({
     text,
     style: {
@@ -10,7 +11,7 @@ function makeText(text, size, fill, weight = "700") {
       fill,
       fontWeight: weight,
       stroke: { color: 0x120d1d, width: Math.max(2, size / 8) },
-      letterSpacing: 1,
+      letterSpacing,
     },
   });
 }
@@ -27,6 +28,12 @@ export class HUDView extends Container {
     this.hudBarBg.roundRect(18, 36, 204, 16, 6).stroke({ width: 2, color: 0xffd98a });
 
     this.hudBarFg = new Graphics();
+
+    this.hudWeaponIcon = new Sprite();
+    this.hudWeaponIcon.anchor.set(0.5);
+    this.hudWeaponIcon.position.set(28, 66);
+    this.hudWeaponIcon.visible = false;
+    this.hudWeaponKind = null;
 
     this.hudWeapon = makeText("", 13, 0xe8cf9e);
     this.hudWeapon.position.set(18, 58);
@@ -79,7 +86,23 @@ export class HUDView extends Container {
     this.hudObjective.position.set(W / 2, 118);
     this.hudObjective.visible = false;
 
-    this.hudHint = makeText("WASD/←→↑↓ · J/Z հարված · K/X ոտք · SPACE թռիչք · E նետիր · L/Shift գլորվիր · U ԿԱՅԾԱԿ · Esc դադար · M ձայն · B երաժ.", 10.5, 0xbbaecc, "400");
+    this.hudGo = makeText("ԱՌԱՋ · GO →", 26, 0xffe14a, "900");
+    this.hudGo.anchor.set(1, 0.5);
+    this.hudGo.position.set(W - 28, 170);
+    this.hudGo.visible = false;
+
+    this.hudGrab = makeText("J՝ ծունկ · K/←J՝ նետիր · SPACE՝ թռիր", 12.5, 0xffe14a, "700", 0.6);
+    this.hudGrab.anchor.set(0.5, 1);
+    this.hudGrab.position.set(W / 2, H - 28);
+    this.hudGrab.visible = false;
+
+    this.hudHint = makeText(
+      "WASD/←→↑↓ (2× վազք) · J/Z հարված · K/X ոտք · SPACE թռիչք · E նետիր · L/Shift գլորվիր · U ԿԱՅԾԱԿ · Esc դադար · M ձայն · B երաժ.",
+      10,
+      0xbbaecc,
+      "400",
+      0.35,
+    );
     this.hudHint.anchor.set(0.5, 1);
     this.hudHint.position.set(W / 2, H - 8);
 
@@ -93,8 +116,10 @@ export class HUDView extends Container {
     this.bossBarBg.visible = false;
     this.bossBarFg = new Graphics();
 
-    // Ghost bar state: trails behind the real HP to visualize recent damage
+    // Ghost bar states: trail behind real HP to visualize burst damage
     this.ghost = 1;
+    this.bossGhost = 1;
+    this.lastBossId = null;
     this.tick = 0;
 
     this.banner = makeText("", 44, 0xffd98a, "900");
@@ -111,6 +136,7 @@ export class HUDView extends Container {
       this.hudName,
       this.hudBarBg,
       this.hudBarFg,
+      this.hudWeaponIcon,
       this.hudWeapon,
       this.superBg,
       this.superFg,
@@ -124,12 +150,14 @@ export class HUDView extends Container {
       this.edgeRight,
       this.hudCombo,
       this.hudObjective,
+      this.hudGo,
+      this.hudGrab,
       this.hudHint,
       this.banner,
       this.bannerSub,
       this.bossName,
       this.bossBarBg,
-      this.bossBarFg
+      this.bossBarFg,
     );
   }
 
@@ -157,22 +185,55 @@ export class HUDView extends Container {
       this.bossBarBg.visible = true;
       this.bossBarFg.clear();
       const br = Math.max(0, bossModel.hp) / bossModel.maxHp;
+      if (bossModel.id !== this.lastBossId) {
+        this.lastBossId = bossModel.id;
+        this.bossGhost = br;
+      } else {
+        const bRate = br > this.bossGhost ? 0.5 : 0.045;
+        this.bossGhost += (br - this.bossGhost) * (1 - Math.pow(1 - bRate, dt));
+      }
+      if (this.bossGhost > br + 0.002) {
+        this.bossBarFg.roundRect(W / 2 - 158, 104, 316 * this.bossGhost, 6, 3).fill({ color: 0xfff0c0, alpha: 0.55 });
+      }
       if (br > 0) {
-        this.bossBarFg.roundRect(W / 2 - 158, 104, 316 * br, 6, 3).fill(0xff6a5e);
+        const fill = bossModel.enraged && Math.sin(this.tick * 0.28) > 0.1 ? 0xff9a6a : 0xff6a5e;
+        this.bossBarFg.roundRect(W / 2 - 158, 104, 316 * br, 6, 3).fill(fill);
       }
     } else {
       this.bossName.visible = false;
       this.bossBarBg.visible = false;
       this.bossBarFg.clear();
+      this.lastBossId = null;
+      this.bossGhost = 1;
     }
 
     this.hudScore.text = String(gameModel.score);
     this.hudWave.text = gameModel.wave > 0 ? `ԱԼԻՔ ${gameModel.wave}` : "";
 
     const w = playerModel?.weapon;
+    const wKind = w?.kind ?? null;
+    if (wKind !== this.hudWeaponKind) {
+      this.hudWeaponKind = wKind;
+      const tex = wKind ? textureManager.textures.pickups?.[wKind] : null;
+      if (tex) {
+        this.hudWeaponIcon.texture = tex;
+        this.hudWeaponIcon.scale.set(Math.min(24 / tex.width, 18 / tex.height));
+        this.hudWeaponIcon.visible = true;
+        this.hudWeapon.x = 44;
+      } else {
+        this.hudWeaponIcon.visible = false;
+        this.hudWeapon.x = 18;
+      }
+    }
     this.hudWeapon.text = !w ? ""
       : w.def.melee ? `${w.def.label} ×${w.uses} · E՝ նետիր`
         : `${w.def.label} ×${w.ammo} · J՝ կրակիր · E՝ նետիր`;
+
+    const showGrab = Boolean(playerModel?.state === "grab" && playerModel.grabTarget?.alive);
+    this.hudGrab.visible = showGrab;
+    if (showGrab) {
+      this.hudGrab.alpha = 0.72 + 0.28 * Math.sin(this.tick * 0.2);
+    }
 
     this.superFg.clear();
     const sup = Math.max(0, Math.min(100, gameModel.super || 0));
@@ -211,6 +272,11 @@ export class HUDView extends Container {
     }
     if (this.hudObjective.visible) {
       this.hudObjective.alpha = 0.72 + Math.sin(this.tick * 0.18) * 0.28;
+    }
+    this.hudGo.visible = Boolean(gameModel.advancingZone);
+    if (this.hudGo.visible) {
+      this.hudGo.alpha = Math.sin(this.tick * 0.22) > -0.25 ? 1 : 0.28;
+      this.hudGo.x = W - 28 + Math.sin(this.tick * 0.16) * 8;
     }
     const edgePulse = 0.65 + Math.sin(this.tick * 0.22) * 0.35;
     if (this.edgeLeft.visible) this.edgeLeft.alpha = edgePulse;
