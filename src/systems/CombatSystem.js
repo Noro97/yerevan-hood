@@ -456,9 +456,13 @@ export class CombatSystem {
     if (t.boss) {
       game.zoomPunch = 18;
       game.koSlowMo = 26;
+      this.fx.sound("koSlowMo", true);
     } else if (game.spawnQueue.length === 0 && this.world.enemies.every((e) => !e.alive || e === t)) {
       game.zoomPunch = Math.max(game.zoomPunch, 12);
       game.koSlowMo = Math.max(game.koSlowMo ?? 0, 18);
+      this.fx.sound("koSlowMo", false);
+    } else {
+      this.fx.sound("ko");
     }
     if (t.boss && game.wave === DROPS.medalWave && !game.endless) {
       this.world.spawnPickup(t.x, t.y, "medal");
@@ -797,10 +801,12 @@ export class CombatSystem {
         atk.isPlayer ? (hit.kind === "punch" ? 0xffe7b0 : 0xffb347) : 0xff6a5e,
       );
       const wKind = hit.weapon?.kind;
+      const isFinisher = atk.isPlayer && (hit.kind === "hook" || hit.kind === "blitz");
       const hitSfx = wKind === "stick" ? "woodHit"
         : wKind === "bottle" ? "bottleHit"
         : wKind === "lid" ? "clang"
-        : (hit.kind === "kick" || hit.kind === "hook" || hit.kind === "blitz" || atk.boss ? "heavyHit" : "hit");
+        : isFinisher ? "comboFinisher"
+        : (hit.kind === "kick" || atk.boss ? "heavyHit" : "hit");
       this.fx.sound(hitSfx);
       this.world.hitstop = hit.kind === "punch" ? HIT.hitstopPunch : HIT.hitstopHeavy;
     }

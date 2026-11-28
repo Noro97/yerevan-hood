@@ -1,9 +1,10 @@
 const MUTE_KEY = "yerevan-hood.muted";
 const MUSIC_MUTE_KEY = "yerevan-hood.musicMuted";
 
-// Compact 16-step procedural chapter grooves (frequencies in Hz, 0 = rest) + Armenian dhol percussion:
-// Ch.1 Dusk (Phrygian/Hijaz Kond yard), Ch.2 Night (Market synth bass), Ch.3 Dawn (Gorge boss push).
-const CHAPTER_TRACKS = {
+// Compact procedural chapter & boss grooves (frequencies in Hz, 0 = rest) + Armenian dhol & duduk:
+// Ch.1 Dusk (Kond yard), Ch.2 Night (Market), Ch.3 Dawn (Gorge), Boss (Hijaz duduk + battle dhol),
+// Boss Enraged (faster frantic phase-2 duduk + relentless double-dhol).
+export const BGM_TRACKS = {
   1: {
     stepMs: 150,
     bass: [110, 0, 110, 0, 116.5, 0, 110, 0, 98, 0, 110, 0, 146.8, 0, 138.6, 116.5],
@@ -28,6 +29,76 @@ const CHAPTER_TRACKS = {
     snare: [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0],
     hat: [1, 1, 1, 0, 1, 1, 1, 0, 1, 1, 1, 0, 1, 1, 1, 1],
   },
+  boss: {
+    stepMs: 112,
+    bass: [
+      110, 0, 110, 110, 116.5, 0, 110, 0, 138.6, 0, 116.5, 0, 110, 0, 98, 110,
+      110, 0, 110, 110, 146.8, 0, 138.6, 0, 116.5, 0, 110, 98, 110, 0, 116.5, 0,
+    ],
+    // Expressive Armenian Hijaz duduk phrase: [freqHz, holdSteps]
+    duduk: [
+      [440, 3], 0, 0, [466.2, 2], 0, [554.4, 3], 0, 0,
+      [587.3, 2], 0, [554.4, 2], 0, [466.2, 2], 0, [440, 2], 0,
+      [392, 2], 0, [440, 2], 0, [466.2, 2], 0, [554.4, 2], 0,
+      [659.3, 3], 0, 0, [587.3, 1], [554.4, 2], 0, [466.2, 2], 0,
+    ],
+    // Traditional low Armenian dam drone beneath the solo duduk
+    drone: [
+      [110, 16], 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+      [116.5, 8], 0, 0, 0, 0, 0, 0, 0, [110, 8], 0, 0, 0, 0, 0, 0, 0,
+    ],
+    kick: [
+      1, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 1, 0, 0, 1, 0,
+      1, 0, 1, 0, 0, 1, 1, 0, 1, 0, 1, 0, 0, 0, 1, 0,
+    ],
+    snare: [
+      0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1,
+      0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 1,
+    ],
+    tom: [
+      0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1,
+      0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1,
+    ],
+    hat: [
+      1, 0, 1, 1, 1, 0, 1, 1, 1, 0, 1, 1, 1, 0, 1, 1,
+      1, 0, 1, 1, 1, 0, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1,
+    ],
+    dudukBright: 1.0,
+  },
+  bossEnraged: {
+    stepMs: 96,
+    bass: [
+      110, 110, 0, 116.5, 138.6, 0, 116.5, 110, 146.8, 0, 138.6, 116.5, 110, 110, 98, 116.5,
+      110, 110, 0, 146.8, 164.8, 0, 146.8, 138.6, 116.5, 116.5, 0, 110, 138.6, 116.5, 110, 98,
+    ],
+    duduk: [
+      [554.4, 2], 0, [587.3, 2], 0, [659.3, 2], 0, [698.5, 2], 0,
+      [659.3, 2], 0, [587.3, 1], [554.4, 1], [466.2, 2], 0, [440, 2], 0,
+      [554.4, 2], 0, [659.3, 2], 0, [698.5, 2], 0, [880, 2], 0,
+      [698.5, 2], 0, [659.3, 2], 0, [587.3, 2], 0, [554.4, 2], 0,
+    ],
+    drone: [
+      [110, 8], 0, 0, 0, 0, 0, 0, 0, [116.5, 8], 0, 0, 0, 0, 0, 0, 0,
+      [138.6, 8], 0, 0, 0, 0, 0, 0, 0, [110, 8], 0, 0, 0, 0, 0, 0, 0,
+    ],
+    kick: [
+      1, 0, 1, 1, 0, 1, 1, 0, 1, 0, 1, 1, 0, 1, 1, 0,
+      1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1,
+    ],
+    snare: [
+      0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 1, 0, 1, 1,
+      0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 1, 1, 1, 1,
+    ],
+    tom: [
+      0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1,
+      0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1,
+    ],
+    hat: [
+      1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+      1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    ],
+    dudukBright: 1.35,
+  },
 };
 
 export class SoundManager {
@@ -45,11 +116,13 @@ export class SoundManager {
     this.bgmStep = 0;
     this.nextNoteTime = 0;
     this.lastAlarmAt = -10;
-    try {
-      this.muted = localStorage.getItem(MUTE_KEY) === "1";
-      this.musicMuted = localStorage.getItem(MUSIC_MUTE_KEY) === "1";
-    } catch {
-      // storage unavailable (private mode, sandboxed iframe): start unmuted
+    if (typeof globalThis.window !== "undefined") {
+      try {
+        this.muted = globalThis.window.localStorage?.getItem(MUTE_KEY) === "1";
+        this.musicMuted = globalThis.window.localStorage?.getItem(MUSIC_MUTE_KEY) === "1";
+      } catch {
+        // storage unavailable (private mode, sandboxed iframe): start unmuted
+      }
     }
   }
 
@@ -119,16 +192,16 @@ export class SoundManager {
     this.ac();
   }
 
-  /** Starts or switches the procedural chapter groove without allocating AudioContext before unlock(). */
-  startMusic(chapter = 1) {
-    const ch = CHAPTER_TRACKS[chapter] ? chapter : 1;
-    if (this.desiredChapter === ch && this.bgmTimer !== null) return;
+  /** Starts or switches procedural chapter or boss groove (`1|2|3|"boss"|"bossEnraged"`). */
+  startMusic(trackId = 1) {
+    const key = BGM_TRACKS[trackId] ? trackId : 1;
+    if (this.desiredChapter === key && this.bgmTimer !== null) return;
     this.stopMusic();
-    this.desiredChapter = ch;
+    this.desiredChapter = key;
     this.bgmStep = 0;
     this.nextNoteTime = 0;
-    const track = CHAPTER_TRACKS[ch];
-    // Lookahead scheduler keeps dhol percussion tight without setInterval jitter or tab-resume bursts
+    const track = BGM_TRACKS[key];
+    // Lookahead scheduler keeps dhol percussion & duduk tight without setInterval jitter
     this.bgmTimer = setInterval(() => this.scheduleMusic(track), 40);
   }
 
@@ -157,20 +230,104 @@ export class SoundManager {
     }
   }
 
+  /** Warm apricot-wood Armenian duduk double-reed synth (sawtooth + sub triangle + formant + vibrato). */
+  playDuduk(freq, dur, vol = 0.075, dest = null, at = null, { bright = 1, drone = false } = {}) {
+    const a = this.liveCtx();
+    if (!a) return;
+    const t = at ?? a.currentTime;
+    const safeDur = Math.max(0.08, dur);
+
+    // Double-reed harmonic core (sawtooth reed + warm body triangle)
+    const reed = a.createOscillator();
+    reed.type = "sawtooth";
+    const body = a.createOscillator();
+    body.type = "triangle";
+
+    if (drone) {
+      reed.frequency.setValueAtTime(freq, t);
+      body.frequency.setValueAtTime(freq * 0.5, t);
+    } else {
+      // Subtle upward grace-note scoop characteristic of Armenian duduk phrasing
+      reed.frequency.setValueAtTime(freq * 0.968, t);
+      reed.frequency.exponentialRampToValueAtTime(freq, t + Math.min(0.045, safeDur * 0.25));
+      body.frequency.setValueAtTime(freq * 0.968, t);
+      body.frequency.exponentialRampToValueAtTime(freq, t + Math.min(0.045, safeDur * 0.25));
+
+      // Gentle expressive vibrato LFO ramping in after attack
+      const lfo = a.createOscillator();
+      const lfoGain = a.createGain();
+      lfo.type = "sine";
+      lfo.frequency.setValueAtTime(bright > 1.1 ? 6.2 : 5.3, t);
+      lfoGain.gain.setValueAtTime(0.01, t);
+      lfoGain.gain.linearRampToValueAtTime(freq * (bright > 1.1 ? 0.017 : 0.013), t + Math.min(0.11, safeDur * 0.45));
+      lfo.connect(lfoGain);
+      lfoGain.connect(reed.frequency);
+      lfoGain.connect(body.frequency);
+      lfo.start(t);
+      lfo.stop(t + safeDur + 0.05);
+    }
+
+    // Warm apricot-wood resonant lowpass + gentle vocal formant peaking filter
+    const lp = a.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.setValueAtTime((drone ? 420 : 1280) * bright, t);
+    lp.Q.value = drone ? 1.2 : 2.1;
+
+    const formant = a.createBiquadFilter();
+    formant.type = "peaking";
+    formant.frequency.setValueAtTime(drone ? 280 : 860, t);
+    formant.Q.value = 2.4;
+    formant.gain.value = drone ? 3.5 : 5.5;
+
+    const reedMix = a.createGain();
+    reedMix.gain.value = drone ? 0.35 : 0.65;
+    const bodyMix = a.createGain();
+    bodyMix.gain.value = drone ? 0.75 : 0.55;
+
+    const env = a.createGain();
+    const attack = Math.min(drone ? 0.09 : 0.038, safeDur * 0.3);
+    const release = Math.min(drone ? 0.16 : 0.085, safeDur * 0.35);
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.linearRampToValueAtTime(Math.max(vol, 0.0002), t + attack);
+    env.gain.setValueAtTime(Math.max(vol * 0.88, 0.0002), t + Math.max(attack, safeDur - release));
+    env.gain.exponentialRampToValueAtTime(0.0001, t + safeDur);
+
+    reed.connect(reedMix).connect(lp);
+    body.connect(bodyMix).connect(lp);
+    lp.connect(formant).connect(env).connect(dest ?? this.master);
+
+    reed.start(t);
+    body.start(t);
+    reed.stop(t + safeDur + 0.04);
+    body.stop(t + safeDur + 0.04);
+  }
+
   tickMusic(track, at = null) {
     if (!this.ctx || this.ctx.state !== "running" || this.muted || this.musicMuted || this.musicPaused) return;
     const t = at ?? this.ctx.currentTime;
+    const stepSec = track.stepMs / 1000;
     const i = this.bgmStep++ % track.bass.length;
     const bass = track.bass[i];
-    const lead = track.lead[i];
-    const dur = (track.stepMs / 1000) * 0.85;
-    if (bass > 0) this.blip(bass, bass * 0.98, dur, "triangle", 0.08, this.bgmGain, t);
+    const lead = track.lead?.[i];
+    const duduk = track.duduk?.[i];
+    const drone = track.drone?.[i];
+    const dur = stepSec * 0.85;
+    if (bass > 0) this.blip(bass, bass * 0.98, dur, "triangle", 0.085, this.bgmGain, t);
     if (lead > 0) this.blip(lead, lead, dur * 0.8, "sine", 0.042, this.bgmGain, t);
+    if (Array.isArray(duduk)) {
+      this.playDuduk(duduk[0], duduk[1] * stepSec * 0.96, 0.078, this.bgmGain, t, { bright: track.dudukBright ?? 1 });
+    }
+    if (Array.isArray(drone)) {
+      this.playDuduk(drone[0], drone[1] * stepSec * 0.98, 0.048, this.bgmGain, t, { drone: true });
+    }
     // Armenian dhol percussion routed strictly into bgmGain so B mute silences drums too
-    if (track.kick?.[i]) this.blip(118, 40, 0.11, "triangle", 0.12, this.bgmGain, t);
+    if (track.kick?.[i]) this.blip(126, 38, 0.115, "triangle", 0.135, this.bgmGain, t);
     if (track.snare?.[i]) {
-      this.blip(210, 105, 0.055, "triangle", 0.05, this.bgmGain, t);
-      this.noise(0.065, 0.055, 1900, this.bgmGain, "bandpass", t);
+      this.blip(220, 108, 0.055, "triangle", 0.055, this.bgmGain, t);
+      this.noise(0.065, 0.058, 1950, this.bgmGain, "bandpass", t);
+    }
+    if (track.tom?.[i]) {
+      this.blip(185, 88, 0.085, "triangle", 0.085, this.bgmGain, t);
     }
     if (track.hat?.[i]) this.noise(0.032, 0.028, 6800, this.bgmGain, "highpass", t);
   }
@@ -373,6 +530,48 @@ export class SoundManager {
 
   wave() {
     this.blip(330, 660, 0.25, "triangle", 0.13);
+  }
+
+  /** Punchy 3rd-hit J·J·J hook & Sprint Blitz finisher accent. */
+  comboFinisher() {
+    const a = this.liveCtx();
+    if (!a) return;
+    const now = a.currentTime;
+    this.blip(260, 52, 0.21, "sawtooth", 0.27, this.master, now);
+    this.blip(640, 290, 0.11, "triangle", 0.16, this.master, now);
+    this.noise(0.11, 0.22, 1250, this.master, "bandpass", now);
+  }
+
+  /** Cinematic sub-bass time-drop on final-wave & boss KO slow-motion. */
+  koSlowMo(isBoss = false) {
+    const a = this.liveCtx();
+    if (!a) return;
+    const now = a.currentTime;
+    const dur = isBoss ? 0.72 : 0.5;
+    this.blip(isBoss ? 128 : 108, 26, dur, "sine", isBoss ? 0.36 : 0.3, this.master, now);
+    this.blip(isBoss ? 220 : 185, 42, dur * 0.75, "triangle", 0.2, this.master, now);
+    this.noise(dur * 0.65, 0.18, 420, this.master, "lowpass", now);
+    if (isBoss) {
+      this.playDuduk(220, 0.55, 0.11, this.master, now + 0.05, { bright: 1.2 });
+    }
+  }
+
+  /** Boss enrage phase-2 sting: low growl swell + tense Hijaz duduk flare + dhol flam. */
+  enrageRoar() {
+    const a = this.liveCtx();
+    if (!a) return;
+    const now = a.currentTime;
+    this.blip(78, 155, 0.24, "sawtooth", 0.22, this.master, now);
+    this.blip(155, 58, 0.3, "sawtooth", 0.2, this.master, now + 0.22);
+    this.playDuduk(466.2, 0.42, 0.12, this.master, now + 0.04, { bright: 1.4 });
+    this.blip(135, 42, 0.14, "triangle", 0.26, this.master, now);
+    this.blip(135, 42, 0.16, "triangle", 0.28, this.master, now + 0.11);
+  }
+
+  /** Crisp clinch escape / shove break sound. */
+  grabBreak() {
+    this.noise(0.08, 0.14, 1300);
+    this.blip(190, 82, 0.09, "triangle", 0.14);
   }
 
   /** Classic twin-tone parked Lada car alarm (throttled so rapid gunfire never stacks sirens). */

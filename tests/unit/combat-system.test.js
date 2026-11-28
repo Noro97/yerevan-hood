@@ -335,16 +335,18 @@ test("non-breaking crate hit sets wobble/flash state, plays woodHit, and decays 
 });
 
 test("KO slow-mo triggers on final wave enemy KO and scales higher on boss KO", () => {
-  // Mid-wave kill does not trigger KO slow-mo
+  // Mid-wave kill does not trigger KO slow-mo and plays standard ko sound
   const mid = makeWorld({ enemies: [{ x: 330 }, { x: 420 }] });
   mid.world.enemies[0].kill();
   mid.combat.onKill(mid.world.enemies[0]);
   assert.equal(mid.world.game.koSlowMo, 0);
+  assert.ok(mid.events.some(([k, v]) => k === "sound" && v === "ko"));
 
-  // Final wave enemy triggers wave-finisher KO slow-mo
+  // Final wave enemy triggers wave-finisher KO slow-mo + sub-drop sound
   mid.world.enemies[1].kill();
   mid.combat.onKill(mid.world.enemies[1]);
   assert.ok(mid.world.game.koSlowMo >= 15 && mid.world.game.zoomPunch >= 10);
+  assert.ok(mid.events.some(([k, v]) => k === "sound" && v === "koSlowMo"));
 
   // Boss KO triggers stronger dramatic slow-mo + zoom punch even if minions remain
   const bossWorld = makeWorld({ enemies: [{ x: 330 }, { x: 420 }] });
@@ -353,6 +355,13 @@ test("KO slow-mo triggers on final wave enemy KO and scales higher on boss KO", 
   bossWorld.combat.onKill(bossWorld.world.enemies[0]);
   assert.ok(bossWorld.world.game.koSlowMo > mid.world.game.koSlowMo);
   assert.ok(bossWorld.world.game.zoomPunch > mid.world.game.zoomPunch);
+  assert.ok(bossWorld.events.some(([k, v]) => k === "sound" && v === "koSlowMo"));
+
+  // Unarmed hook finisher plays the comboFinisher accent
+  const hookWorld = makeWorld({ enemies: [{ x: 330, facing: -1 }] });
+  strike(hookWorld.world.playerModel, "hook");
+  hookWorld.combat.resolveHits();
+  assert.ok(hookWorld.events.some(([k, v]) => k === "sound" && v === "comboFinisher"));
 });
 
 test("difficulty scales score multiplier and enemy projectile damage while tracking run stats", () => {

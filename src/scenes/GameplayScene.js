@@ -77,11 +77,11 @@ export class GameplayScene extends Scene {
     this.combat = new CombatSystem(this, {
       spark: (x, y, big, color) => this.particles.spark(x, y, big, color),
       popup: (x, y, text, color, size) => this.spawnPopup(x, y, text, color, size),
-      sound: (name) => {
-        sfx[name]();
-        if (name === "heavyHit" || name === "grabThrow" || name === "bowling" || name === "gunshot" || name === "hurt") {
+      sound: (name, arg) => {
+        sfx[name](arg);
+        if (name === "heavyHit" || name === "comboFinisher" || name === "grabThrow" || name === "bowling" || name === "gunshot" || name === "hurt") {
           this.app?.remotePad?.rumble(1);
-        } else if (name === "ko" || name === "super") {
+        } else if (name === "ko" || name === "koSlowMo" || name === "super" || name === "enrageRoar") {
           this.app?.remotePad?.rumble(2);
         }
       },
@@ -853,6 +853,7 @@ export class GameplayScene extends Scene {
           if (this.playerModel.state === "grab") {
             if (this.app.input.isPressed("Space")) {
               this.playerModel.releaseGrab();
+              sfx.grabBreak();
               this.playerModel.jump();
             } else if (this.app.input.isPressed("KeyU")) {
               this.combat.trySuper();
@@ -1025,7 +1026,8 @@ export class GameplayScene extends Scene {
             e.power *= 1.3;
             this.game.shake = 10;
             this.spawnPopup(e.x, e.y - 120 * e.scaleF, t("enraged"), 0xff6a5e, 18);
-            sfx.hurt();
+            sfx.enrageRoar();
+            this.app?.remotePad?.rumble(2);
           }
         }
 
@@ -1109,6 +1111,10 @@ export class GameplayScene extends Scene {
     }
     this.hud.setEdgeIndicators(leftOff, rightOff);
     const boss = this.enemies.find((e) => e.boss && e.alive);
+    if (!this.studio && this.game.mode === "playing") {
+      const desiredTrack = boss ? (boss.enraged ? "bossEnraged" : "boss") : activeChapter;
+      sfx.startMusic(desiredTrack);
+    }
     this.hud.updateView(this.game, this.playerModel, boss, dt);
     this.overlay.updateView(this.frame, this.game.mode);
   }

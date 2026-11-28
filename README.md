@@ -56,7 +56,7 @@ Items are picked up by walking over them. Landing hits charges the gold super me
 - **Shielders** (blue, trash-can lid) block frontal hits, bullets, and throws down to scraps — flank them, floor them, or juggle them.
 - **Gunners** (red) keep range, flash a brief aim cue, and shoot; jump the bullets.
 - **Crowd flanking AI:** at most two melee thugs attack simultaneously from opposite flanks while the rest of the crew circles and waits for an opening — preventing cheap mob pile-ups.
-- **Bosses** each bring a signature attack (**Gago** shoulder charge, **Mado** wide sweep & bottle toss, **Sev Vacho** Makarov burst & rush) and enrage at half health for faster specials and harder hits. Final-wave and boss KOs trigger dramatic **KO slow-mo** and a camera zoom punch.
+- **Bosses** each bring a signature attack (**Gago** shoulder charge, **Mado** wide sweep & bottle toss, **Sev Vacho** Makarov burst & rush), their own **Armenian duduk & battle dhol boss theme** (which accelerates when enraged at half health), and dramatic **KO slow-mo** with sub-bass impact and camera zoom punch.
 
 ### Health & damage
 

@@ -241,15 +241,20 @@ A lightweight 2.5D model on `FighterModel`:
 
 ### 3.9 Audio
 `SoundManager` (singleton `sfx`) synthesizes every sound effect with oscillators and a
-cached filtered-noise buffer (`swing`, `hit`, `heavyHit`, `woodHit`, `bottleHit`, `grab`,
-`grabThrow`, `bowling`, `clang`, `carAlarm`, `gunshot`, `crateBreak`, `glassBreak`, `coin`,
-`pickup`, `super`, `hurt`, `ko`, `wave`) plus three 16-step procedural chapter BGM grooves (dusk /
-night / dawn) with an **Armenian dhol percussion layer** (kick / snare / hat) driven by a
-WebAudio `currentTime` lookahead scheduler routed through `bgmGain → master`. Playback is
-guarded against muted / suspended contexts (preventing Safari resume bursts). Mute all
-audio with `M` or toggle music (including percussion) independently with `B` (both
-remembered in `localStorage`; volumes, tracks, and all SFX preview live in Studio's
-Screens tab).
+cached filtered-noise buffer (`swing`, `hit`, `heavyHit`, `comboFinisher`, `woodHit`,
+`bottleHit`, `grab`, `grabThrow`, `grabBreak`, `bowling`, `clang`, `carAlarm`, `gunshot`,
+`crateBreak`, `glassBreak`, `coin`, `pickup`, `super`, `hurt`, `ko`, `koSlowMo`,
+`enrageRoar`, `wave`) plus five procedural WebAudio BGM grooves (`BGM_TRACKS`): three
+16-step chapter street tracks (dusk / night / dawn with an **Armenian dhol** percussion
+layer) and two 32-step **Boss themes** (`boss` and faster `bossEnraged`) featuring a
+synthesized **Armenian duduk** double-reed lead (with formant filter, pitch scoop,
+vibrato, and low *dam* drone) over heavy battle dhol percussion. `GameplayScene` switches
+automatically into the boss theme when a boss is active, ramps to `bossEnraged` with an
+`enrageRoar` sting at 50% HP, and returns to the chapter groove once the boss falls.
+Playback is guarded against muted / suspended contexts (preventing Safari resume bursts).
+Mute all audio with `M` or toggle music independently with `B` (both remembered in
+`localStorage`; volumes, all 5 BGM tracks, and all SFX preview live in Studio's Screens
+tab).
 
 ---
 

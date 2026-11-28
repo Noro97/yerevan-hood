@@ -5,7 +5,12 @@ import { BOSSES } from "../../data/enemies.js";
 import { sfx } from "../../core/SoundManager.js";
 import { t } from "../../core/i18n.js";
 
-const SOUNDS = ["swing", "hit", "heavyHit", "woodHit", "bottleHit", "grab", "grabThrow", "bowling", "clang", "carAlarm", "gunshot", "crateBreak", "glassBreak", "coin", "pickup", "super", "hurt", "ko", "wave"];
+const SOUNDS = [
+  "swing", "hit", "heavyHit", "comboFinisher", "woodHit", "bottleHit",
+  "grab", "grabThrow", "grabBreak", "bowling", "clang", "carAlarm",
+  "gunshot", "crateBreak", "glassBreak", "coin", "pickup",
+  "super", "hurt", "ko", "koSlowMo", "enrageRoar", "wave",
+];
 
 /** Preview every HUD / overlay / dialogue state without playing up to it. */
 export class ScreensPanel {
@@ -69,7 +74,15 @@ export class ScreensPanel {
       h("h3", {}, "Sound board"),
       h("div", { class: "row wrap" }, SOUNDS.map((name) => h("button", { onClick: () => sfx[name]() }, name))),
       h("div", { class: "row wrap" },
-        [1, 2, 3].map((ch) => h("button", { onClick: () => { sfx.unlock(); sfx.setMusicPaused(false); sfx.startMusic(ch); } }, `BGM Ch.${ch}`)),
+        [
+          [1, "BGM Ch.1"],
+          [2, "BGM Ch.2"],
+          [3, "BGM Ch.3"],
+          ["boss", "BGM Boss (Duduk)"],
+          ["bossEnraged", "BGM Enraged"],
+        ].map(([track, label]) => h("button", {
+          onClick: () => { sfx.unlock(); sfx.setMusicPaused(false); sfx.startMusic(track); },
+        }, label)),
         h("button", { onClick: () => sfx.stopMusic() }, "Stop BGM")),
       h("div", { class: "row" }, "volume",
         h("input", { type: "range", min: 0, max: 1, step: 0.05, value: sfx.volume, onInput: (e) => sfx.setVolume(Number(e.target.value)) })),
