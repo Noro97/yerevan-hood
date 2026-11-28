@@ -33,6 +33,7 @@ export class GameApp {
       height: H,
       background: "#241a38",
       antialias: true,
+      resolution: Math.min(globalThis.devicePixelRatio || 1, 2),
     });
 
     await textureManager.init();

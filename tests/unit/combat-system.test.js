@@ -319,3 +319,38 @@ test("boss sweep extraLane reaches targets outside the standard melee depth band
   combat.resolveHits();
   assert.ok(world.playerModel.hp < 100, "sweep extraLane reached the player");
 });
+
+test("non-breaking crate hit sets wobble/flash state, plays woodHit, and decays via update(dt)", () => {
+  const { world, combat, events } = makeWorld();
+  const crate = new CrateModel({ x: 330, y: 470 });
+  world.crates.push(crate);
+  combat.hitCrate(crate, 1, 1);
+  assert.equal(crate.hp, 1);
+  assert.ok(crate.flash > 0 && crate.shake > 0, "crate flashes and wobbles on impact");
+  assert.equal(crate.hitDir, 1);
+  assert.ok(events.some(([k, v]) => k === "sound" && v === "woodHit"), "plays hollow wood hit sound");
+  for (let i = 0; i < 30; i++) crate.update(1);
+  assert.equal(crate.flash, 0);
+  assert.equal(crate.shake, 0);
+});
+
+test("KO slow-mo triggers on final wave enemy KO and scales higher on boss KO", () => {
+  // Mid-wave kill does not trigger KO slow-mo
+  const mid = makeWorld({ enemies: [{ x: 330 }, { x: 420 }] });
+  mid.world.enemies[0].kill();
+  mid.combat.onKill(mid.world.enemies[0]);
+  assert.equal(mid.world.game.koSlowMo, 0);
+
+  // Final wave enemy triggers wave-finisher KO slow-mo
+  mid.world.enemies[1].kill();
+  mid.combat.onKill(mid.world.enemies[1]);
+  assert.ok(mid.world.game.koSlowMo >= 15 && mid.world.game.zoomPunch >= 10);
+
+  // Boss KO triggers stronger dramatic slow-mo + zoom punch even if minions remain
+  const bossWorld = makeWorld({ enemies: [{ x: 330 }, { x: 420 }] });
+  bossWorld.world.enemies[0].boss = true;
+  bossWorld.world.enemies[0].kill();
+  bossWorld.combat.onKill(bossWorld.world.enemies[0]);
+  assert.ok(bossWorld.world.game.koSlowMo > mid.world.game.koSlowMo);
+  assert.ok(bossWorld.world.game.zoomPunch > mid.world.game.zoomPunch);
+});

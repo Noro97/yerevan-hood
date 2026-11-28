@@ -1,8 +1,10 @@
 import { Container, Graphics, Sprite, Text } from "pixi.js";
 import { W, H, ARM_FONT } from "../core/Constants.js";
+import { t, weaponLabel, bossLabel } from "../core/i18n.js";
 import { textureManager } from "../core/TextureManager.js";
+import { UIButton } from "./UIButton.js";
 
-function makeText(text, size, fill, weight = "700", letterSpacing = 1) {
+function makeText(text, size, fill, weight = "700", letterSpacing = 0.8) {
   return new Text({
     text,
     style: {
@@ -10,60 +12,98 @@ function makeText(text, size, fill, weight = "700", letterSpacing = 1) {
       fontSize: size,
       fill,
       fontWeight: weight,
-      stroke: { color: 0x120d1d, width: Math.max(2, size / 8) },
+      stroke: { color: 0x120a1f, width: Math.max(2, size / 7.5) },
       letterSpacing,
     },
   });
 }
 
 export class HUDView extends Container {
-  constructor() {
+  constructor({ onPause = null, showPauseButton = false } = {}) {
     super();
 
-    this.hudName = makeText("ԴԱՎՈ · DAVO", 15, 0xffd98a);
-    this.hudName.position.set(18, 12);
+    // Top-left sleek Kond glass player card
+    this.playerCard = new Graphics();
+    this.playerCard.roundRect(12, 10, 286, 92, 12).fill({ color: 0x130c21, alpha: 0.76 });
+    this.playerCard.roundRect(12, 10, 286, 92, 12).stroke({ width: 1.5, color: 0x6b5292, alpha: 0.9 });
+    this.playerCard.roundRect(22, 11, 266, 2, 1).fill({ color: 0xffd98a, alpha: 0.7 });
+
+    // Davo framed portrait inside player card
+    this.portraitFrame = new Graphics();
+    this.portraitFrame.roundRect(20, 19, 46, 46, 9).fill({ color: 0x201534 });
+    this.portraitFrame.roundRect(20, 19, 46, 46, 9).stroke({ width: 2, color: 0xffd98a });
+    this.portraitSprite = new Sprite(textureManager.textures.portraits?.davo);
+    this.portraitSprite.anchor.set(0, 0);
+    this.portraitSprite.position.set(23, 22);
+    this.portraitSprite.width = 40;
+    this.portraitSprite.height = 40;
+
+    this.hudName = makeText(t("playerName"), 15, 0xffd98a, "900", 1.2);
+    this.hudName.position.set(74, 15);
 
     this.hudBarBg = new Graphics();
-    this.hudBarBg.roundRect(18, 36, 204, 16, 6).fill({ color: 0x000000, alpha: 0.6 });
-    this.hudBarBg.roundRect(18, 36, 204, 16, 6).stroke({ width: 2, color: 0xffd98a });
-
+    this.hudBarBg.roundRect(74, 38, 212, 15, 6).fill({ color: 0x07040d, alpha: 0.8 });
+    this.hudBarBg.roundRect(74, 38, 212, 15, 6).stroke({ width: 1.5, color: 0xffd98a, alpha: 0.85 });
     this.hudBarFg = new Graphics();
+
+    this.superBg = new Graphics();
+    this.superBg.roundRect(74, 60, 118, 9, 4).fill({ color: 0x07040d, alpha: 0.8 });
+    this.superBg.roundRect(74, 60, 118, 9, 4).stroke({ width: 1.5, color: 0xffe14a, alpha: 0.85 });
+    this.superFg = new Graphics();
+    this.superLabel = makeText(t("superLabel"), 10, 0xffe14a, "800", 0.6);
+    this.superLabel.position.set(198, 57);
 
     this.hudWeaponIcon = new Sprite();
     this.hudWeaponIcon.anchor.set(0.5);
-    this.hudWeaponIcon.position.set(28, 66);
+    this.hudWeaponIcon.position.set(32, 83);
     this.hudWeaponIcon.visible = false;
     this.hudWeaponKind = null;
 
-    this.hudWeapon = makeText("", 13, 0xe8cf9e);
-    this.hudWeapon.position.set(18, 58);
+    this.hudWeapon = makeText("", 12, 0xf0dbb0, "700", 0.4);
+    this.hudWeapon.position.set(22, 75);
 
-    this.superBg = new Graphics();
-    this.superBg.roundRect(18, 80, 124, 9, 4).fill({ color: 0x000000, alpha: 0.6 });
-    this.superBg.roundRect(18, 80, 124, 9, 4).stroke({ width: 1.5, color: 0xffe14a });
-    this.superFg = new Graphics();
-    this.superLabel = makeText("ԿԱՅԾԱԿ · U", 10, 0xffe14a);
-    this.superLabel.position.set(148, 78);
+    this.hudBuffs = makeText("", 12.5, 0x9fd8ff, "800", 0.5);
+    this.hudBuffs.position.set(16, 108);
 
-    this.hudBuffs = makeText("", 13, 0x9fd8ff);
-    this.hudBuffs.position.set(18, 94);
+    // Top-right sleek score & wave card + optional clickable pause button
+    const scoreCardX = showPauseButton ? W - 222 : W - 180;
+    this.scoreCard = new Graphics();
+    this.scoreCard.roundRect(scoreCardX, 10, 168, 54, 12).fill({ color: 0x130c21, alpha: 0.76 });
+    this.scoreCard.roundRect(scoreCardX, 10, 168, 54, 12).stroke({ width: 1.5, color: 0x6b5292, alpha: 0.9 });
+    this.scoreCard.roundRect(scoreCardX + 10, 11, 148, 2, 1).fill({ color: 0xc9a0ff, alpha: 0.7 });
 
-    this.hudScore = makeText("0", 22, 0xffffff);
+    const scoreRight = scoreCardX + 156;
+    this.hudScore = makeText("0", 22, 0xffffff, "900", 1);
     this.hudScore.anchor.set(1, 0);
-    this.hudScore.position.set(W - 18, 12);
+    this.hudScore.position.set(scoreRight, 13);
 
-    this.hudWave = makeText("", 14, 0xc9a0ff);
+    this.hudWave = makeText("", 12.5, 0xd4b6ff, "800", 1);
     this.hudWave.anchor.set(1, 0);
-    this.hudWave.position.set(W - 18, 40);
+    this.hudWave.position.set(scoreRight, 41);
 
-    this.hudMuted = makeText("ՁԱՅՆԸ ԱՆՋԱՏՎԱԾ · M", 11, 0xbbaecc, "400");
+    this.pauseBtn = null;
+    if (showPauseButton && onPause) {
+      this.pauseBtn = new UIButton({
+        label: "❚❚",
+        x: W - 46,
+        y: 12,
+        width: 34,
+        height: 34,
+        radius: 9,
+        variant: "icon",
+        fontSize: 13,
+        onClick: onPause,
+      });
+    }
+
+    this.hudMuted = makeText(t("mutedBadge"), 10.5, 0xbbaecc, "600", 0.4);
     this.hudMuted.anchor.set(1, 0);
-    this.hudMuted.position.set(W - 18, 60);
+    this.hudMuted.position.set(W - 14, 68);
     this.hudMuted.visible = false;
 
-    this.hudMusicMuted = makeText("ԵՐԱԺՇՏ. ԱՆՋԱՏՎԱԾ · B", 10, 0x9b8eb0, "400");
+    this.hudMusicMuted = makeText(t("musicMutedBadge"), 10, 0x9b8eb0, "600", 0.4);
     this.hudMusicMuted.anchor.set(1, 0);
-    this.hudMusicMuted.position.set(W - 18, 76);
+    this.hudMusicMuted.position.set(W - 14, 83);
     this.hudMusicMuted.visible = false;
 
     this.edgeLeft = makeText("", 16, 0xffd98a, "900");
@@ -83,36 +123,30 @@ export class HUDView extends Container {
 
     this.hudObjective = makeText("", 16, 0xffe14a, "900");
     this.hudObjective.anchor.set(0.5);
-    this.hudObjective.position.set(W / 2, 118);
+    this.hudObjective.position.set(W / 2, 124);
     this.hudObjective.visible = false;
 
-    this.hudGo = makeText("ԱՌԱՋ · GO →", 26, 0xffe14a, "900");
+    this.hudGo = makeText(t("goPrompt"), 28, 0xffe14a, "900", 1.5);
     this.hudGo.anchor.set(1, 0.5);
     this.hudGo.position.set(W - 28, 170);
     this.hudGo.visible = false;
 
-    this.hudGrab = makeText("J՝ ծունկ · K/←J՝ նետիր · SPACE՝ թռիր", 12.5, 0xffe14a, "700", 0.6);
+    this.hudGrab = makeText(t("grabPrompt"), 12.5, 0xffe14a, "800", 0.5);
     this.hudGrab.anchor.set(0.5, 1);
     this.hudGrab.position.set(W / 2, H - 28);
     this.hudGrab.visible = false;
 
-    this.hudHint = makeText(
-      "WASD/←→↑↓ (2× վազք) · J/Z հարված · K/X ոտք · SPACE թռիչք · E նետիր · L/Shift գլորվիր · U ԿԱՅԾԱԿ · Esc դադար · M ձայն · B երաժ.",
-      10,
-      0xbbaecc,
-      "400",
-      0.35,
-    );
+    this.hudHint = makeText(t("controlsHint"), 9.8, 0xbbaecc, "500", 0.25);
     this.hudHint.anchor.set(0.5, 1);
-    this.hudHint.position.set(W / 2, H - 8);
+    this.hudHint.position.set(W / 2, H - 7);
 
-    this.bossName = makeText("", 13, 0xff6a5e, "900");
+    this.bossName = makeText("", 13.5, 0xff7a6a, "900", 1.2);
     this.bossName.anchor.set(0.5);
     this.bossName.position.set(W / 2, 90);
     this.bossName.visible = false;
     this.bossBarBg = new Graphics();
-    this.bossBarBg.roundRect(W / 2 - 160, 102, 320, 10, 4).fill({ color: 0x000000, alpha: 0.6 });
-    this.bossBarBg.roundRect(W / 2 - 160, 102, 320, 10, 4).stroke({ width: 1.5, color: 0xff6a5e });
+    this.bossBarBg.roundRect(W / 2 - 160, 102, 320, 11, 5).fill({ color: 0x0a0612, alpha: 0.78 });
+    this.bossBarBg.roundRect(W / 2 - 160, 102, 320, 11, 5).stroke({ width: 1.5, color: 0xff6a5e });
     this.bossBarBg.visible = false;
     this.bossBarFg = new Graphics();
 
@@ -122,26 +156,30 @@ export class HUDView extends Container {
     this.lastBossId = null;
     this.tick = 0;
 
-    this.banner = makeText("", 44, 0xffd98a, "900");
+    this.banner = makeText("", 44, 0xffd98a, "900", 1.5);
     this.banner.anchor.set(0.5);
     this.banner.position.set(W / 2, H / 2 - 70);
     this.banner.visible = false;
 
-    this.bannerSub = makeText("", 20, 0xc9a0ff);
+    this.bannerSub = makeText("", 20, 0xd4b6ff, "800", 1.2);
     this.bannerSub.anchor.set(0.5);
-    this.bannerSub.position.set(W / 2, H / 2 - 28);
+    this.bannerSub.position.set(W / 2, H / 2 - 26);
     this.bannerSub.visible = false;
 
     this.addChild(
+      this.playerCard,
+      this.portraitFrame,
+      this.portraitSprite,
       this.hudName,
       this.hudBarBg,
       this.hudBarFg,
-      this.hudWeaponIcon,
-      this.hudWeapon,
       this.superBg,
       this.superFg,
       this.superLabel,
+      this.hudWeaponIcon,
+      this.hudWeapon,
       this.hudBuffs,
+      this.scoreCard,
       this.hudScore,
       this.hudWave,
       this.hudMuted,
@@ -159,28 +197,40 @@ export class HUDView extends Container {
       this.bossBarBg,
       this.bossBarFg,
     );
+    if (this.pauseBtn) this.addChild(this.pauseBtn);
+  }
+
+  /** Re-applies all static labels when the active UI language changes live. */
+  refreshLanguage() {
+    this.hudName.text = t("playerName");
+    this.superLabel.text = t("superLabel");
+    this.hudMuted.text = t("mutedBadge");
+    this.hudMusicMuted.text = t("musicMutedBadge");
+    this.hudGo.text = t("goPrompt");
+    this.hudGrab.text = t("grabPrompt");
+    this.hudHint.text = t("controlsHint");
   }
 
   updateView(gameModel, playerModel, bossModel = null, dt = 1) {
     this.tick += dt;
 
     const hpRatio = playerModel ? Math.max(0, playerModel.hp) / playerModel.maxHp : 0;
-    // heals snap up fast, damage drains away slowly; exponential easing stays bounded for any dt
     const rate = hpRatio > this.ghost ? 0.5 : 0.045;
     this.ghost += (hpRatio - this.ghost) * (1 - Math.pow(1 - rate, dt));
     this.hudBarFg.clear();
     if (this.ghost > hpRatio + 0.002) {
-      this.hudBarFg.roundRect(21, 39, 198 * this.ghost, 10, 4).fill({ color: 0xfff0c0, alpha: 0.5 });
+      this.hudBarFg.roundRect(77, 41, 206 * this.ghost, 9, 4).fill({ color: 0xfff0c0, alpha: 0.55 });
     }
     if (hpRatio > 0) {
-      // low-HP heartbeat pulse
       let fill = hpRatio > 0.35 ? 0x7ec850 : 0xe65040;
       if (hpRatio <= 0.3 && Math.sin(this.tick * 0.25) > 0.2) fill = 0xff8a6a;
-      this.hudBarFg.roundRect(21, 39, 198 * hpRatio, 10, 4).fill(fill);
+      const bw = 206 * hpRatio;
+      this.hudBarFg.roundRect(77, 41, bw, 9, 4).fill(fill);
+      this.hudBarFg.roundRect(78, 41, Math.max(0, bw - 2), 3, 2).fill({ color: 0xffffff, alpha: 0.22 });
     }
 
     if (bossModel) {
-      this.bossName.text = bossModel.bossName || "BOSS";
+      this.bossName.text = bossLabel(bossModel.bossId, bossModel.bossName);
       this.bossName.visible = true;
       this.bossBarBg.visible = true;
       this.bossBarFg.clear();
@@ -193,11 +243,11 @@ export class HUDView extends Container {
         this.bossGhost += (br - this.bossGhost) * (1 - Math.pow(1 - bRate, dt));
       }
       if (this.bossGhost > br + 0.002) {
-        this.bossBarFg.roundRect(W / 2 - 158, 104, 316 * this.bossGhost, 6, 3).fill({ color: 0xfff0c0, alpha: 0.55 });
+        this.bossBarFg.roundRect(W / 2 - 158, 104, 316 * this.bossGhost, 7, 3).fill({ color: 0xfff0c0, alpha: 0.55 });
       }
       if (br > 0) {
         const fill = bossModel.enraged && Math.sin(this.tick * 0.28) > 0.1 ? 0xff9a6a : 0xff6a5e;
-        this.bossBarFg.roundRect(W / 2 - 158, 104, 316 * br, 6, 3).fill(fill);
+        this.bossBarFg.roundRect(W / 2 - 158, 104, 316 * br, 7, 3).fill(fill);
       }
     } else {
       this.bossName.visible = false;
@@ -208,7 +258,7 @@ export class HUDView extends Container {
     }
 
     this.hudScore.text = String(gameModel.score);
-    this.hudWave.text = gameModel.wave > 0 ? `ԱԼԻՔ ${gameModel.wave}` : "";
+    this.hudWave.text = gameModel.wave > 0 ? t("waveShort", { n: gameModel.wave }) : "";
 
     const w = playerModel?.weapon;
     const wKind = w?.kind ?? null;
@@ -219,15 +269,20 @@ export class HUDView extends Container {
         this.hudWeaponIcon.texture = tex;
         this.hudWeaponIcon.scale.set(Math.min(24 / tex.width, 18 / tex.height));
         this.hudWeaponIcon.visible = true;
-        this.hudWeapon.x = 44;
+        this.hudWeapon.x = 50;
       } else {
         this.hudWeaponIcon.visible = false;
-        this.hudWeapon.x = 18;
+        this.hudWeapon.x = 22;
       }
     }
-    this.hudWeapon.text = !w ? ""
-      : w.def.melee ? `${w.def.label} ×${w.uses} · E՝ նետիր`
-        : `${w.def.label} ×${w.ammo} · J՝ կրակիր · E՝ նետիր`;
+    if (!w) {
+      this.hudWeapon.text = "";
+    } else {
+      const label = weaponLabel(w.kind, w.def.label);
+      this.hudWeapon.text = w.def.melee
+        ? t("weaponMelee", { label, uses: w.uses })
+        : t("weaponGun", { label, ammo: w.ammo });
+    }
 
     const showGrab = Boolean(playerModel?.state === "grab" && playerModel.grabTarget?.alive);
     this.hudGrab.visible = showGrab;
@@ -240,21 +295,21 @@ export class HUDView extends Container {
     if (sup > 0) {
       const full = sup >= 100;
       const flash = full && Math.sin(this.tick * 0.3) > 0;
-      this.superFg.roundRect(20, 82, 120 * (sup / 100), 5, 2).fill(flash ? 0xfff7c0 : 0xffe14a);
+      this.superFg.roundRect(76, 62, 114 * (sup / 100), 5, 2).fill(flash ? 0xfff7c0 : 0xffe14a);
     }
-    this.superLabel.alpha = sup >= 100 ? 0.7 + Math.sin(this.tick * 0.3) * 0.3 : 0.45;
+    this.superLabel.alpha = sup >= 100 ? 0.72 + Math.sin(this.tick * 0.3) * 0.28 : 0.5;
 
     const parts = [];
     if (gameModel.buffs.speed > 0) {
-      parts.push(`ԹԱՆ · SPEED ${Math.ceil(gameModel.buffs.speed / 60)}s`);
+      parts.push(t("buffSpeed", { s: Math.ceil(gameModel.buffs.speed / 60) }));
     }
     if (gameModel.buffs.rage > 0) {
-      parts.push(`ԿՈՆՅԱԿ · RAGE ${Math.ceil(gameModel.buffs.rage / 60)}s`);
+      parts.push(t("buffRage", { s: Math.ceil(gameModel.buffs.rage / 60) }));
     }
     this.hudBuffs.text = parts.join("  ·  ");
 
     if (gameModel.comboTimer > 0 && gameModel.combo >= 2) {
-      this.hudCombo.text = `x${gameModel.combo} COMBO!`;
+      this.hudCombo.text = t("combo", { n: gameModel.combo });
       this.hudCombo.alpha = Math.min(1, gameModel.comboTimer / 30);
       this.hudCombo.visible = true;
     } else {

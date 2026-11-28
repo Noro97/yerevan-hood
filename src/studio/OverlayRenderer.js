@@ -68,6 +68,11 @@ export class OverlayRenderer {
       for (const y of [scene.floorTop, scene.floorBottom]) {
         g.moveTo(0, y).lineTo(WORLD_W, y).stroke({ width: 1.5, color: COLORS.bounds, alpha: 0.8 });
       }
+      for (const obs of scene.getObstacles?.() ?? []) {
+        g.rect(obs.left, obs.top, obs.right - obs.left, obs.bottom - obs.top)
+          .fill({ color: COLORS.bounds, alpha: 0.14 })
+          .stroke({ width: 1.5, color: COLORS.bounds, alpha: 0.9 });
+      }
     }
 
     if (L.ruler && player) this.drawRuler(g, player.x - 34, player.y);

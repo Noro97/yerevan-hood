@@ -417,7 +417,7 @@ export const SCENARIOS = [
       s.memo.gunner = s.scene.spawnEnemy({ paletteKey: "gunner", hp: 50, speed: 1.5, power: 1, scale: 1, gunner: true });
     },
     check(t, s) {
-      t.ok(s.view(s.memo.gunner)?.weaponSprite.visible, "weapon sprite visible");
+      t.ok(s.view(s.memo.gunner)?.hasVisibleWeapon(), "weapon visible (overlay or baked)");
     },
   },
   {
@@ -1109,6 +1109,95 @@ export const SCENARIOS = [
       t.ok(bowl, "bowling hit connected on bystander");
       t.equal(bowl?.target, s.memo.bystander, "hit bystander");
       t.equal(bowl?.dmg, GRAB.bowlingDmg, "bowling damage");
+    },
+  },
+  {
+    id: "bounds.car-collision",
+    group: "Bounds",
+    title: "Player cannot walk through a parked Lada from the bumper or the street side",
+    frames: 70,
+    setup(s) {
+      s.memo.lada = s.scene.getObstacles().find((o) => o.id === "lada_1");
+      s.scene.game.camX = s.memo.lada.left - 240;
+      s.setPlayer({ x: s.memo.lada.left - 35, y: 398 });
+    },
+    input(f) {
+      return f < 35 ? { hold: ["KeyD"] } : { hold: ["KeyW"] };
+    },
+    onFrame(s, f) {
+      const p = s.player;
+      const l = s.memo.lada;
+      if (f === 34) {
+        s.memo.bumperX = p.x;
+        // Now test walking straight up from the street into the Lada's doors
+        p.x = (l.left + l.right) / 2;
+        p.y = l.bottom + 30;
+      }
+    },
+    check(t, s) {
+      const l = s.memo.lada;
+      const hb = s.player.hurtbox;
+      t.atMost(s.memo.bumperX, l.left - hb.rx + 1, "stopped at front bumper");
+      t.atLeast(s.player.y, l.bottom + hb.ry - 1, "stopped cleanly in front of tires");
+    },
+  },
+  {
+    id: "bounds.car-ai-detour",
+    group: "Bounds",
+    title: "Enemy AI walks around a parked Lada instead of getting stuck on the bumper",
+    frames: 180,
+    setup(s) {
+      const l = s.scene.getObstacles().find((o) => o.id === "lada_1");
+      s.memo.lada = l;
+      s.scene.game.camX = l.left - 240;
+      s.setPlayer({ x: l.left - 55, y: 398 });
+      s.memo.enemy = s.spawn({ paletteKey: "thug1", x: l.right + 45, y: 398, speed: 2.0 });
+    },
+    check(t, s) {
+      const l = s.memo.lada;
+      t.atMost(s.memo.enemy.x, l.left + 10, "enemy navigated around Lada to player side");
+    },
+  },
+  {
+    id: "ai.crowd-flank",
+    group: "AI",
+    title: "Four melee enemies cap active attackers to 2 and split left/right flanks",
+    frames: 5,
+    setup(s) {
+      s.setPlayer({ x: 480, y: 460 });
+      s.memo.crowd = [
+        s.spawn({ paletteKey: "thug1", x: 530, y: 460 }),
+        s.spawn({ paletteKey: "thug2", x: 560, y: 460 }),
+        s.spawn({ paletteKey: "thug3", x: 590, y: 460 }),
+        s.spawn({ paletteKey: "thug1", x: 620, y: 460 }),
+      ];
+    },
+    check(t, s) {
+      const active = s.memo.crowd.filter((e) => e.aiSlot === 1);
+      const holding = s.memo.crowd.filter((e) => e.aiSlot === 0);
+      t.equal(active.length, 2, "two active melee slots");
+      t.equal(holding.length, 2, "two waiting orbiters");
+      t.ok(active[0].aiSide !== active[1].aiSide, "active slots flank both sides");
+    },
+  },
+  {
+    id: "fx.crate-and-ko-slowmo",
+    group: "UI",
+    title: "Crates react with shake/flash on hit and final-enemy KO triggers KO slow-mo",
+    frames: 30,
+    setup(s) {
+      s.memo.crate = s.crate(345, 460);
+      s.memo.enemy = s.spawn({ paletteKey: "thug1", hp: 5, x: 345, y: 460 }, { dummy: true });
+    },
+    input: [{ at: 0, press: ["KeyJ"] }],
+    onFrame(s) {
+      if (s.memo.crate.shake > 0) s.memo.crateShook = true;
+      if (s.scene.game.koSlowMo > 0) s.memo.sawSlowMo = true;
+    },
+    check(t, s) {
+      t.ok(s.memo.crateShook, "crate visibly shook on first hit");
+      t.equal(s.memo.crate.hp, 1, "crate damaged to cracked state");
+      t.ok(s.memo.sawSlowMo, "final enemy KO triggered KO slow-mo");
     },
   },
 ];

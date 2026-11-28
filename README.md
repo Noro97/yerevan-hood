@@ -55,15 +55,17 @@ Items are picked up by walking over them. Landing hits charges the gold super me
 - **Grapplers** (big, green) are slow but their grab always slams you down — and knocks your weapon loose.
 - **Shielders** (blue, trash-can lid) block frontal hits, bullets, and throws down to scraps — flank them, floor them, or juggle them.
 - **Gunners** (red) keep range, flash a brief aim cue, and shoot; jump the bullets.
-- **Bosses** each bring a signature attack (**Gago** shoulder charge, **Mado** wide sweep & bottle toss, **Sev Vacho** Makarov burst & rush) and enrage at half health for faster specials and harder hits.
+- **Crowd flanking AI:** at most two melee thugs attack simultaneously from opposite flanks while the rest of the crew circles and waits for an opening — preventing cheap mob pile-ups.
+- **Bosses** each bring a signature attack (**Gago** shoulder charge, **Mado** wide sweep & bottle toss, **Sev Vacho** Makarov burst & rush) and enrage at half health for faster specials and harder hits. Final-wave and boss KOs trigger dramatic **KO slow-mo** and a camera zoom punch.
 
 ### Health & damage
 
 - Floating damage numbers on every hit; green popups for heals and buffs.
-- Both Davo's and the **boss's** HP bars show a pale **ghost trail** of recent damage; Davo's bar pulses below 30% and displays a live weapon icon + durability/ammo readout.
+- Both Davo's (with framed portrait) and the **boss's** HP bars show a pale **ghost trail** of recent damage; Davo's bar pulses below 30% and displays a live weapon icon + durability/ammo readout.
+- **Interactive menus & single-language UI (`ՀԱՅ` / `РУС` / `ENG`):** Clickable buttons on the Title, Moves, Pause, Game Over, and Victory screens (plus a clickable HUD pause button) with live language switching (Armenian default, Russian, or English — one clean language on screen at a time, no bilingual clutter).
 - **Mercy invulnerability**: after taking a hit you blink and can't be re-hit for a moment — no more gang stunlocks. Same after getting up from a knockdown.
 - Bosses get a big named health bar at the top of the screen and enrage at half health.
-- Clearing a chapter unlocks the next Kond Street zone with a classic arcade **`ԱՌԱՋ · GO →`** prompt across the 5040 px 3-zone street.
+- Clearing a chapter unlocks the next Kond Street zone with a classic arcade `GO →` prompt across the 5040 px 3-zone street.
 - Beating a chapter boss grants **+10 max HP** (River City Ransom-style growth).
 
 ### Throwing & dropping weapons
@@ -96,7 +98,7 @@ Inspired by the genre classics — Streets of Rage's disposable weapons and food
 | Trash-can lid (կափարիչ) | Melee weapon that **blocks** frontal hits and bullets |
 | Grandpa's medal | +500 score — the story's prize (wave 9) |
 
-- **Wooden crates** litter the street — smash them (fists, weapons, or bullets) for random loot.
+- **Wooden crates & parked Ladas:** crates crack and wobble on the first hit before shattering into random loot; parked Ladas act as solid cover that rock on their suspension, flash headlights/taillights, and trip a car alarm when struck by bullets, throws, or slammed enemies.
 - **Gunners** (red jackets) appear from wave 4: they keep their distance and shoot. Dodge vertically, close the gap — they drop their pistol when beaten.
 - Chain hits for combos (blocked hits don't count); +35 HP between waves, +50 HP and +10 max HP after a boss; bosses always drop loot.
 

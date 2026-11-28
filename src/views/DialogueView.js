@@ -1,5 +1,6 @@
 import { Container, Graphics, Sprite, Text } from "pixi.js";
 import { ARM_FONT } from "../core/Constants.js";
+import { t } from "../core/i18n.js";
 import { textureManager } from "../core/TextureManager.js";
 
 export class DialogueView extends Container {
@@ -7,24 +8,39 @@ export class DialogueView extends Container {
     super();
     this.visible = false;
 
-    const panelW = W - 120, panelH = 118;
+    const panelW = W - 120, panelH = 122;
+    const panelX = 60, panelY = H - panelH - 18;
 
     this.panel = new Graphics();
-    this.panel.roundRect(60, H - panelH - 18, panelW, panelH, 10).fill({ color: 0x140e20, alpha: 0.92 });
-    this.panel.roundRect(60, H - panelH - 18, panelW, panelH, 10).stroke({ width: 2, color: 0xd4af37 });
+    this.panel.roundRect(panelX - 3, panelY + 4, panelW + 6, panelH + 4, 14).fill({ color: 0x05020a, alpha: 0.55 });
+    this.panel.roundRect(panelX, panelY, panelW, panelH, 12).fill({ color: 0x140d22, alpha: 0.94 });
+    this.panel.roundRect(panelX + 16, panelY + 1, panelW - 32, 3, 2).fill({ color: 0xe89a38, alpha: 0.9 });
+    this.panel.roundRect(panelX, panelY, panelW, panelH, 12).stroke({ width: 2, color: 0x6b5292 });
+    this.panel.eventMode = "static";
+    this.panel.cursor = "pointer";
+    this.panel.on("pointertap", (e) => {
+      e.stopPropagation();
+      this.advance();
+    });
     this.addChild(this.panel);
 
+    this.portraitFrame = new Graphics();
+    this.portraitFrame.roundRect(panelX + 16, panelY + 18, 76, 76, 10).fill({ color: 0x201534 });
+    this.portraitFrame.roundRect(panelX + 16, panelY + 18, 76, 76, 10).stroke({ width: 2, color: 0xffd98a });
+    this.addChild(this.portraitFrame);
+
     this.portraitSlot = new Container();
-    this.portraitSlot.position.set(76, H - panelH - 18 + 22);
+    this.portraitSlot.position.set(panelX + 20, panelY + 22);
     this.portraitSprite = new Sprite();
+    this.portraitSprite.anchor.set(0, 0);
     this.portraitSlot.addChild(this.portraitSprite);
     this.addChild(this.portraitSlot);
 
     this.nameText = new Text({
       text: "",
-      style: { fontFamily: ARM_FONT, fontSize: 15, fill: 0xffd98a, fontWeight: "900", letterSpacing: 1 },
+      style: { fontFamily: ARM_FONT, fontSize: 15, fill: 0xffd98a, fontWeight: "900", letterSpacing: 1.2 },
     });
-    this.nameText.position.set(166, H - panelH - 18 + 14);
+    this.nameText.position.set(panelX + 108, panelY + 14);
     this.addChild(this.nameText);
 
     this.bodyText = new Text({
@@ -32,27 +48,27 @@ export class DialogueView extends Container {
       style: {
         fontFamily: ARM_FONT,
         fontSize: 15,
-        fill: 0xf0e8f8,
-        fontWeight: "400",
+        fill: 0xf2ebf9,
+        fontWeight: "500",
         wordWrap: true,
-        wordWrapWidth: panelW - 130,
+        wordWrapWidth: panelW - 134,
         lineHeight: 21,
       },
     });
-    this.bodyText.position.set(166, H - panelH - 18 + 40);
+    this.bodyText.position.set(panelX + 108, panelY + 40);
     this.addChild(this.bodyText);
 
     this.hint = new Text({
-      text: "J / ENTER ▸   սեղմած պահիր՝ բաց թողնել",
-      style: { fontFamily: ARM_FONT, fontSize: 13, fill: 0xc9a0ff, fontWeight: "700" },
+      text: t("dialogueHint"),
+      style: { fontFamily: ARM_FONT, fontSize: 12.5, fill: 0xd4b6ff, fontWeight: "700" },
     });
     this.hint.anchor.set(1, 1);
-    this.hint.position.set(60 + panelW - 12, H - 28);
+    this.hint.position.set(panelX + panelW - 14, panelY + panelH - 12);
     this.addChild(this.hint);
 
     // fills while an advance key is held; the dialogue skips when it's full
     this.skipBar = new Graphics();
-    this.skipBar.position.set(60 + panelW - 12, H - 24);
+    this.skipBar.position.set(panelX + panelW - 14, panelY + panelH - 8);
     this.addChild(this.skipBar);
     this.skipWidth = 150;
 
@@ -63,12 +79,17 @@ export class DialogueView extends Container {
     this.t = 0;
   }
 
+  refreshLanguage() {
+    this.hint.text = t("dialogueHint");
+  }
+
   show(lines, onDone) {
     this.lines = lines;
     this.idx = 0;
     this.chars = 0;
     this.onDone = onDone;
     this.visible = true;
+    this.refreshLanguage();
     this.refreshSpeaker();
   }
 
@@ -79,6 +100,8 @@ export class DialogueView extends Container {
     const tex = textureManager.textures.portraits[line.face] || textureManager.textures.portraits.davo;
     if (tex) {
       this.portraitSprite.texture = tex;
+      this.portraitSprite.width = 68;
+      this.portraitSprite.height = 68;
     }
   }
 
@@ -116,7 +139,7 @@ export class DialogueView extends Container {
   setSkipProgress(p) {
     this.skipBar.clear();
     if (p <= 0) return;
-    this.skipBar.rect(-this.skipWidth, 0, this.skipWidth * Math.min(1, p), 3).fill(0xc9a0ff);
+    this.skipBar.rect(-this.skipWidth, 0, this.skipWidth * Math.min(1, p), 3).fill(0xd4b6ff);
   }
 
   update(dt) {
@@ -128,7 +151,7 @@ export class DialogueView extends Container {
       this.chars += dt * 1.3;
     }
     this.bodyText.text = line.text.slice(0, Math.floor(this.chars));
-    this.hint.alpha = this.chars >= line.text.length ? 0.6 + Math.sin(this.t * 0.12) * 0.4 : 0.15;
+    this.hint.alpha = this.chars >= line.text.length ? 0.65 + Math.sin(this.t * 0.12) * 0.35 : 0.2;
   }
 
   get active() {

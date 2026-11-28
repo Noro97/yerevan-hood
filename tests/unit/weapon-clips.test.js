@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { resolveSheetClip, isClipWeaponBaked } from "../../src/views/sheetClip.js";
+import { ATTACK_FALLBACKS, resolveSheetClip, recoilFrameIndex, isClipWeaponBaked } from "../../src/views/sheetClip.js";
 
 const F = [{ x: 0, y: 0, w: 60, h: 140 }];
 
@@ -53,5 +53,29 @@ describe("Weapon-baked sprite clip routing", () => {
     assert.equal(isClipWeaponBaked(clips, "lid_block"), true);
     assert.equal(isClipWeaponBaked(clips, "punch"), false);
     assert.equal(isClipWeaponBaked(clips, "walk"), false);
+  });
+
+  it("maps enemy telegraph fallbacks (lunge/toss) and 3-frame shoot recoil without premature flash", () => {
+    assert.deepEqual(ATTACK_FALLBACKS.lunge, ["punch"]);
+    assert.equal(ATTACK_FALLBACKS.toss[0], "throw");
+
+    const enemyShoot = {
+      frames: [F[0], F[0], F[0]],
+      phases: { startup: [0, 0], active: [1, 1], recovery: [2, 2] },
+    };
+    // Telegraph uses startup[0] = 0 (aim); recoil steps from active[0] = 1 (muzzle flash) to 2 (smoke)
+    assert.equal(enemyShoot.phases.startup[0], 0);
+    assert.equal(recoilFrameIndex(enemyShoot, 16, 16), 1);
+    assert.equal(recoilFrameIndex(enemyShoot, 10, 16), 1);
+    assert.equal(recoilFrameIndex(enemyShoot, 4, 16), 2);
+    assert.equal(recoilFrameIndex(enemyShoot, 0, 16), 2);
+
+    // Davo 2-frame pistol_shoot (active: [0, 0], recovery: [1, 1]) keeps identical flash -> smoke pacing
+    const davoShoot = {
+      frames: [F[0], F[0]],
+      phases: { startup: [0, 0], active: [0, 0], recovery: [1, 1] },
+    };
+    assert.equal(recoilFrameIndex(davoShoot, 16, 16), 0);
+    assert.equal(recoilFrameIndex(davoShoot, 4, 16), 1);
   });
 });

@@ -5,7 +5,7 @@ import { ITEMS, handLength } from "../data/items.js";
 import socketOverrides from "../data/tuning/sockets.js";
 import { textureManager } from "../core/TextureManager.js";
 import { buildLegacyRig, layoutLegacyRig, poseLegacyRig } from "./legacyRig.js";
-import { ATTACK_FALLBACKS, resolveSheetClip, phaseFrameIndex, isClipWeaponBaked } from "./sheetClip.js";
+import { ATTACK_FALLBACKS, resolveSheetClip, phaseFrameIndex, recoilFrameIndex, isClipWeaponBaked } from "./sheetClip.js";
 
 function createSprite(tex) {
   return textureManager.createSprite(tex);
@@ -153,6 +153,13 @@ export class FighterView extends Container {
   /** Re-reads the size table (studio item lab edits it live). */
   refreshWeapon() {
     if (this.heldWeapon) this.setWeaponGraphic(this.heldWeapon);
+  }
+
+  /** True when a held weapon is visibly rendered (either overlay sprite or baked into the active clip). */
+  hasVisibleWeapon() {
+    if (!this.heldWeapon) return false;
+    if (this.weaponSprite.visible) return true;
+    return this.mode === "sheet" && isClipWeaponBaked(this.atlas?.clips, this.activeClip);
   }
 
   /** Mode-agnostic pivot points in actors-layer space for Studio's Rig pivots overlay. */
@@ -324,7 +331,7 @@ export class FighterView extends Container {
         }
         case "hurt":
         case "grabbed": {
-          clipName = firstClip(atlas, ["hurt", "idle"], model.state === "hurt" ? wKind : null);
+          clipName = firstClip(atlas, ["hurt", "idle"], wKind);
           frameIdx = 0;
           break;
         }
@@ -350,7 +357,7 @@ export class FighterView extends Container {
           if (model.telegraphKind === "shoot" || model.telegraphKind === "burst") {
             clipName = firstClip(atlas, ["shoot", "punch", "idle"], wKind);
             const c = atlas.clips[clipName];
-            frameIdx = c.phases?.active?.[0] ?? 0;
+            frameIdx = c.phases?.startup?.[0] ?? 0;
           } else {
             const cands = ATTACK_FALLBACKS[model.telegraphKind] ?? ["punch", "idle"];
             clipName = firstClip(atlas, cands, wKind);
@@ -367,18 +374,10 @@ export class FighterView extends Container {
         case "recoil": {
           if (model.recoilKind === "shoot") {
             clipName = firstClip(atlas, ["shoot", "punch", "idle"], wKind);
-            const c = atlas.clips[clipName];
-            if (c.frames.length > 1) {
-              const dur = Math.max(1, RECOIL.shoot ?? 12);
-              const frac = Math.max(0, Math.min(0.9999, 1 - model.recoilTimer / dur));
-              frameIdx = Math.floor(frac * c.frames.length);
-            } else {
-              frameIdx = c.phases?.active?.[0] ?? 0;
-            }
+            frameIdx = recoilFrameIndex(atlas.clips[clipName], model.recoilTimer, RECOIL.shoot);
           } else {
             clipName = firstClip(atlas, ["throw", "hook", "punch", "idle"]);
-            const c = atlas.clips[clipName];
-            frameIdx = c.phases?.active?.[0] ?? 0;
+            frameIdx = recoilFrameIndex(atlas.clips[clipName], model.recoilTimer, RECOIL.throw);
           }
           break;
         }
@@ -393,7 +392,7 @@ export class FighterView extends Container {
           } else if (model.grabThrowTimer > 0) {
             clipName = firstClip(atlas, ["grabThrow", "grab", "hook", "idle"]);
             frameIdx = atlas.clips[clipName].frames.length - 1;
-          } else if (model.blockFlash > 0 && model.weapon?.def?.shield) {
+          } else if (model.blockFlash > 0 && (model.weapon?.def?.shield || model.archetype === "shielder")) {
             clipName = firstClip(atlas, ["block", "idle"], wKind);
             frameIdx = 0;
           } else if (model.state === "run") {

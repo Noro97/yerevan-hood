@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ATTACKS, WEAPONS, TELEGRAPH, BOSS_SPECIAL } from "../../src/data/combat.js";
+import { ATTACKS, WEAPONS, TELEGRAPH, BOSS_SPECIAL, AI } from "../../src/data/combat.js";
+import { assignAttackSlots } from "../../src/models/FighterModel.js";
 import { fighter } from "./helpers.js";
 
 test("third punch inside the chain window becomes a hook", () => {
@@ -181,4 +182,34 @@ test("boss signature patterns: Gago charge, Mado sweep/toss, Vacho multi-shot bu
     }
   }
   assert.equal(shots, BOSS_SPECIAL.enragedBurstShots);
+});
+
+test("assignAttackSlots caps simultaneous melee attackers and flanks left/right", () => {
+  const player = fighter({ x: 480, y: 460, isPlayer: true });
+  const enemies = [
+    fighter({ x: 520, y: 460 }),
+    fighter({ x: 540, y: 460 }),
+    fighter({ x: 560, y: 460 }),
+    fighter({ x: 580, y: 460 }),
+  ];
+  assignAttackSlots(enemies, player);
+
+  const active = enemies.filter((e) => e.aiSlot === 1);
+  const holding = enemies.filter((e) => e.aiSlot === 0);
+  assert.equal(active.length, AI.maxAttackers, "caps active melee attackers to AI.maxAttackers");
+  assert.equal(holding.length, 4 - AI.maxAttackers, "extra enemies hold/orbit outside");
+  assert.notEqual(active[0].aiSide, active[1].aiSide, "active attackers split onto opposite left/right flanks");
+
+  // Holding enemies never initiate melee attacks even when standing in reach
+  holding[0].x = player.x + 30;
+  holding[0].y = player.y;
+  holding[0].cooldown = 0;
+  holding[0].updateAI(1, player, enemies);
+  assert.notEqual(holding[0].state, "attack", "holding enemy respects attack slot cap");
+
+  // Knocking down an active attacker immediately hands its slot to the next waiting fighter
+  active[0].state = "down";
+  assignAttackSlots(enemies, player);
+  assert.equal(active[0].aiSlot, 0, "downed fighter yields slot");
+  assert.equal(enemies.filter((e) => e.aiSlot === 1).length, AI.maxAttackers, "replacement enemy promoted");
 });

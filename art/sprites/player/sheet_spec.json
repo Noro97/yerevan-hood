@@ -18,7 +18,15 @@
     "wpn_bottle": { "path": "art/sprites/player/wpn_bottle.jpg", "rows": 1, "cols": 4 },
     "wpn_pistol": { "path": "art/sprites/player/wpn_pistol.jpg", "rows": 1, "cols": 4 },
     "wpn_lid": { "path": "art/sprites/player/wpn_lid.jpg", "rows": 1, "cols": 3 },
-    "wpn_lid_bash": { "path": "art/sprites/player/wpn_lid_bash.jpg", "rows": 1, "cols": 1 }
+    "wpn_lid_bash": { "path": "art/sprites/player/wpn_lid_bash.jpg", "rows": 1, "cols": 1 },
+    "wpn_stick_move": { "path": "art/sprites/player/wpn_stick_move.jpg", "rows": 1, "cols": 4 },
+    "wpn_stick_actions": { "path": "art/sprites/player/wpn_stick_actions.jpg", "rows": 1, "cols": 4, "scaleMul": 1.3 },
+    "wpn_bottle_move": { "path": "art/sprites/player/wpn_bottle_move.jpg", "rows": 1, "cols": 4 },
+    "wpn_bottle_actions": { "path": "art/sprites/player/wpn_bottle_actions.jpg", "rows": 1, "cols": 4, "scaleMul": 1.18 },
+    "wpn_pistol_move": { "path": "art/sprites/player/wpn_pistol_move.jpg", "rows": 1, "cols": 4 },
+    "wpn_pistol_actions": { "path": "art/sprites/player/wpn_pistol_actions.jpg", "rows": 1, "cols": 4, "scaleMul": 1.04 },
+    "wpn_lid_move": { "path": "art/sprites/player/wpn_lid_move.jpg", "rows": 1, "cols": 4 },
+    "wpn_lid_actions": { "path": "art/sprites/player/wpn_lid_actions.jpg", "rows": 1, "cols": 4, "scaleMul": 1.2 }
   },
   "clips": {
     "idle": {
@@ -235,11 +243,12 @@
     },
     "lid_walk": {
       "bakedWeapon": true,
-      "fps": 7,
+      "fps": 8,
       "loop": true,
       "frames": [
         { "sheet": "wpn_lid", "row": 0, "col": 0, "hand": [24, -90, -0.15] },
-        { "sheet": "wpn_lid", "row": 0, "col": 1, "hand": [24, -90, -0.15] }
+        { "sheet": "wpn_lid", "row": 0, "col": 1, "hand": [24, -90, -0.15] },
+        { "sheet": "wpn_lid_move", "row": 0, "col": 0, "hand": [24, -90, -0.15] }
       ]
     },
     "lid_block": {
@@ -262,6 +271,204 @@
       "frames": [
         { "sheet": "wpn_lid", "row": 0, "col": 2, "hand": [28, -90, -0.1] },
         { "sheet": "wpn_lid_bash", "row": 0, "col": 0, "hand": [44, -98, -1.4], "tip": [68, -96] }
+      ]
+    },
+    "stick_walk": {
+      "bakedWeapon": true,
+      "fps": 7,
+      "loop": true,
+      "frames": [
+        { "sheet": "wpn_stick_move", "row": 0, "col": 0 },
+        { "sheet": "wpn_stick_move", "row": 0, "col": 1 }
+      ]
+    },
+    "stick_run": {
+      "bakedWeapon": true,
+      "fps": 10,
+      "loop": true,
+      "frames": [
+        { "sheet": "wpn_stick_move", "row": 0, "col": 2 },
+        { "sheet": "wpn_stick_move", "row": 0, "col": 3 }
+      ]
+    },
+    "stick_blitz": {
+      "bakedWeapon": true,
+      "phases": { "startup": [0, 0], "active": [1, 1], "recovery": [2, 2] },
+      "frames": [
+        { "sheet": "wpn_stick_move", "row": 0, "col": 2 },
+        { "sheet": "wpn_stick", "row": 0, "col": 2, "hand": [44, -111, -1.55], "tip": [86, -114] },
+        { "sheet": "wpn_stick_move", "row": 0, "col": 3 }
+      ]
+    },
+    "stick_jump": {
+      "bakedWeapon": true,
+      "frames": [
+        { "sheet": "wpn_stick_actions", "row": 0, "col": 0 }
+      ]
+    },
+    "stick_airKick": {
+      "bakedWeapon": true,
+      "frames": [
+        { "sheet": "wpn_stick_actions", "row": 0, "col": 1 }
+      ]
+    },
+    "stick_kick": {
+      "bakedWeapon": true,
+      "phases": { "startup": [0, 0], "active": [1, 1], "recovery": [2, 2] },
+      "frames": [
+        { "sheet": "wpn_stick_move", "row": 0, "col": 1 },
+        { "sheet": "wpn_stick_actions", "row": 0, "col": 2 },
+        { "sheet": "wpn_stick_move", "row": 0, "col": 1 }
+      ]
+    },
+    "stick_hurt": {
+      "bakedWeapon": true,
+      "frames": [
+        { "sheet": "wpn_stick_actions", "row": 0, "col": 3 }
+      ]
+    },
+    "bottle_walk": {
+      "bakedWeapon": true,
+      "fps": 7,
+      "loop": true,
+      "frames": [
+        { "sheet": "wpn_bottle_move", "row": 0, "col": 0 },
+        { "sheet": "wpn_bottle_move", "row": 0, "col": 1 }
+      ]
+    },
+    "bottle_run": {
+      "bakedWeapon": true,
+      "fps": 10,
+      "loop": true,
+      "frames": [
+        { "sheet": "wpn_bottle_move", "row": 0, "col": 2 },
+        { "sheet": "wpn_bottle_move", "row": 0, "col": 1 }
+      ]
+    },
+    "bottle_blitz": {
+      "bakedWeapon": true,
+      "phases": { "startup": [0, 0], "active": [1, 1], "recovery": [2, 2] },
+      "frames": [
+        { "sheet": "wpn_bottle_move", "row": 0, "col": 2 },
+        { "sheet": "wpn_bottle", "row": 0, "col": 2, "hand": [44, -108, -1.55], "tip": [68, -108] },
+        { "sheet": "wpn_bottle_move", "row": 0, "col": 0 }
+      ]
+    },
+    "bottle_jump": {
+      "bakedWeapon": true,
+      "frames": [
+        { "sheet": "wpn_bottle_actions", "row": 0, "col": 0 }
+      ]
+    },
+    "bottle_airKick": {
+      "bakedWeapon": true,
+      "frames": [
+        { "sheet": "wpn_bottle_actions", "row": 0, "col": 1 }
+      ]
+    },
+    "bottle_kick": {
+      "bakedWeapon": true,
+      "phases": { "startup": [0, 0], "active": [1, 1], "recovery": [2, 2] },
+      "frames": [
+        { "sheet": "wpn_bottle_move", "row": 0, "col": 0 },
+        { "sheet": "wpn_bottle_actions", "row": 0, "col": 2 },
+        { "sheet": "wpn_bottle_move", "row": 0, "col": 0 }
+      ]
+    },
+    "bottle_hurt": {
+      "bakedWeapon": true,
+      "frames": [
+        { "sheet": "wpn_bottle_actions", "row": 0, "col": 3 }
+      ]
+    },
+    "pistol_run": {
+      "bakedWeapon": true,
+      "fps": 10,
+      "loop": true,
+      "frames": [
+        { "sheet": "wpn_pistol_move", "row": 0, "col": 2 },
+        { "sheet": "wpn_pistol_move", "row": 0, "col": 3 }
+      ]
+    },
+    "pistol_blitz": {
+      "bakedWeapon": true,
+      "phases": { "startup": [0, 0], "active": [1, 1], "recovery": [2, 2] },
+      "frames": [
+        { "sheet": "wpn_pistol_move", "row": 0, "col": 2 },
+        { "sheet": "wpn_pistol_move", "row": 0, "col": 3 },
+        { "sheet": "wpn_pistol", "row": 0, "col": 0 }
+      ]
+    },
+    "pistol_jump": {
+      "bakedWeapon": true,
+      "frames": [
+        { "sheet": "wpn_pistol_actions", "row": 0, "col": 0 }
+      ]
+    },
+    "pistol_airKick": {
+      "bakedWeapon": true,
+      "frames": [
+        { "sheet": "wpn_pistol_actions", "row": 0, "col": 1 }
+      ]
+    },
+    "pistol_kick": {
+      "bakedWeapon": true,
+      "phases": { "startup": [0, 0], "active": [1, 1], "recovery": [2, 2] },
+      "frames": [
+        { "sheet": "wpn_pistol", "row": 0, "col": 0 },
+        { "sheet": "wpn_pistol_actions", "row": 0, "col": 2 },
+        { "sheet": "wpn_pistol", "row": 0, "col": 0 }
+      ]
+    },
+    "pistol_hurt": {
+      "bakedWeapon": true,
+      "frames": [
+        { "sheet": "wpn_pistol_actions", "row": 0, "col": 3 }
+      ]
+    },
+    "lid_run": {
+      "bakedWeapon": true,
+      "fps": 10,
+      "loop": true,
+      "frames": [
+        { "sheet": "wpn_lid_move", "row": 0, "col": 2 },
+        { "sheet": "wpn_lid_move", "row": 0, "col": 3 }
+      ]
+    },
+    "lid_blitz": {
+      "bakedWeapon": true,
+      "phases": { "startup": [0, 0], "active": [1, 1], "recovery": [2, 2] },
+      "frames": [
+        { "sheet": "wpn_lid_move", "row": 0, "col": 2 },
+        { "sheet": "wpn_lid_bash", "row": 0, "col": 0, "hand": [44, -98, -1.4], "tip": [68, -96] },
+        { "sheet": "wpn_lid_move", "row": 0, "col": 3 }
+      ]
+    },
+    "lid_jump": {
+      "bakedWeapon": true,
+      "frames": [
+        { "sheet": "wpn_lid_actions", "row": 0, "col": 0 }
+      ]
+    },
+    "lid_airKick": {
+      "bakedWeapon": true,
+      "frames": [
+        { "sheet": "wpn_lid_actions", "row": 0, "col": 1 }
+      ]
+    },
+    "lid_kick": {
+      "bakedWeapon": true,
+      "phases": { "startup": [0, 0], "active": [1, 1], "recovery": [2, 2] },
+      "frames": [
+        { "sheet": "wpn_lid", "row": 0, "col": 0 },
+        { "sheet": "wpn_lid_actions", "row": 0, "col": 2 },
+        { "sheet": "wpn_lid", "row": 0, "col": 0 }
+      ]
+    },
+    "lid_hurt": {
+      "bakedWeapon": true,
+      "frames": [
+        { "sheet": "wpn_lid_actions", "row": 0, "col": 3 }
       ]
     }
   }

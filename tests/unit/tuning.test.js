@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { CHAR_SCALE } from "../../src/core/Constants.js";
 import { ATTACKS, COMBAT_DEPTH_BAND, setTuning, getTuning, tuningChanges, resetTuning, TUNING_DEFAULTS } from "../../src/data/combat.js";
 import { makeWorld, strike } from "./helpers.js";
 
@@ -11,11 +12,12 @@ test("live edits reach the combat rules, including plain-number tunables", () =>
     near.combat.resolveHits();
     assert.equal(near.world.enemies[0].hp, 70);
 
-    const offLane = { enemies: [{ x: 330, y: 470 + 25 }] };
+    const missOffset = Math.ceil(COMBAT_DEPTH_BAND * CHAR_SCALE) + 4;
+    const offLane = { enemies: [{ x: 330, y: 470 + missOffset }] };
     const before = makeWorld(offLane);
     strike(before.world.playerModel);
     before.combat.resolveHits();
-    assert.equal(before.world.enemies[0].hp, 100, "25 px off-lane misses with the default band");
+    assert.equal(before.world.enemies[0].hp, 100, `${missOffset} px off-lane misses with the default band`);
 
     setTuning("COMBAT_DEPTH_BAND", 60);
     assert.equal(COMBAT_DEPTH_BAND, 60, "live binding updated");

@@ -40,7 +40,7 @@ export async function openGame(browser, baseUrl, { seed = 1234 } = {}) {
   });
   await page.goto(`${baseUrl}/?test`, { waitUntil: "load" });
   await page.waitForFunction(() => !document.getElementById("loading"), { timeout: 30000 });
-  await page.keyboard.press("KeyQ");
+  await page.keyboard.press("Enter");
   await page.waitForFunction(() => window.__hood?.app.scenes.currentScene?.combat, { timeout: 10000 });
   await page.evaluate(async (s) => {
     const [{ rng }, { GameplayScene }] = await Promise.all([

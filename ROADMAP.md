@@ -4,8 +4,8 @@
 A crisp, atmospheric browser-based 2D side-scrolling beat-'em-up set in Yerevan's **Kond** neighborhood — blending classic arcade feel (*Streets of Rage*, *River City Ransom*, *Metal Slug*) with a deterministic, zero-build engineering foundation and an in-browser Testing Studio.
 
 ## Current Baseline (v0.2.0 — Refactor In Progress)
-- **Playable campaign:** 3 chapters / 9 waves across a calibrated **5040 px** 3-zone Kond Street (`GO →` camera ratchet, Gago → Mado → Sev Vacho) + Endless mode, dialogue cutscenes, 74 PNG textures (including `res: 2` Davo sprite atlas with 50 frames & 14 baked weapon clips, plus all 14 `res: 2` pickups/weapons), and WebAudio SFX + dhol-percussion BGM.
-- **Engineering foundation:** Pure simulation (`models/` + `CombatSystem`), seeded RNG, ESLint, **65 Node unit tests**, **61 Studio scenarios**, 3 deterministic golden traces, live Studio editors (Balance, Level, Items, Rig/Sockets, Recorder, Screens).
+- **Playable campaign:** 3 chapters / 9 waves across a calibrated **5040 px** 3-zone Kond Street (`GO →` camera ratchet, Gago → Mado → Sev Vacho) + Endless mode, dialogue cutscenes, 75 PNG textures (including `res: 2` Davo 78-frame/58-clip weapon-baked atlas, `res: 2` `thug1`/Gago 18-frame atlas, all 14 `res: 2` pickups/weapons, and `res: 2` street props), single-language `ՀԱՅ / РУС / ENG` UI, and WebAudio SFX + dhol-percussion BGM.
+- **Engineering foundation:** Pure simulation (`models/` + `CombatSystem`), seeded RNG, ESLint, **76 Node unit tests**, **65 Studio scenarios**, 3 deterministic golden traces, live Studio editors (Balance, Level, Items, Rig/Sockets, Recorder, Screens).
 
 ---
 
@@ -63,11 +63,12 @@ Goal: make Yerevan Hood playable everywhere and effortless to ship.
 ## Phase E — Mechanics 2.0, Kond Scale Overhaul & Sprite-Atlas Rollout (In Progress)
 - [x] Unified `~52 px/m` Kond Street layout (`5040 px`, 3 chapter zones with monotonic `GO →` camera, `solidBottom` grounded foundations + contact shadows, restored `building_3` & `building_8`, seamless painterly street/fences/cables/fore/tree, animated street-lamp light cones).
 - [x] Combat 2.0: punch cancel windows (`J·J·J`), double-tap sprint + knockdown Blitz tackle, unarmed auto-clinch grab with 3× knees and bowling-pin shoulder throws through crowds.
-- [x] Dual-mode `FighterView` + `sheetClip.js` weapon-baked clip routing, `sprites/player.png` (`res: 2`, 50 unique frames: 18 unarmed + 14 baked weapon-in-hand clips), and all 14 `res: 2` pickups & weapons.
-- [x] Pooled combat VFX overhaul (unit-tinted particles, shockwave rings, bouncing brass pistol casings, sheet-mode afterimages, shared-`GraphicsContext` pickup halos, zero-leak cleanup), HUD upgrades (weapon icon, boss ghost bar, grab prompt), and WebAudio dhol percussion + weapon/grab/bowling SFX.
-- [ ] Davo weapon-in-hand locomotion & action sheets (`walk`, `run`, `jump`, `airKick`, `kick`, `hurt` for `stick`, `bottle`, `pistol`, `lid`).
-- [ ] High-res `res: 2` street props (`lada`, `bin`, `crate`) and `res: 2` enemy sprite atlases (`thug1` vertical-slice sign-off → `thug2`, `thug3`, `gunner`, `shielder`, `boss`), followed by legacy rig removal.
-- [ ] Post-art crowd AI flanking / attack-slot pacing pass.
+- [x] Dual-mode `FighterView` + `sheetClip.js` weapon-baked clip routing, `sprites/player.png` (`res: 2`, `2030×1910 px`, **78 unique frames / 58 clips** covering 100% of Davo's unarmed & 4-weapon locomotion/combat/jump/hurt animations), all 14 `res: 2` pickups/weapons, and `res: 2` street props (`lada`, `bin`, `crate`).
+- [x] Pooled combat VFX overhaul (unit-tinted particles, shockwave rings, bouncing brass pistol casings, sheet-mode afterimages, shared-`GraphicsContext` pickup halos, zero-leak cleanup), WebAudio dhol percussion + weapon/grab/bowling SFX, and solid 2.5D parked-car obstacles (`src/systems/obstacles.js` with AI detour & projectile cover).
+- [x] Arcade UI & Retina polish: `2×` HiDPI rendering (`GameApp`), larger `CHAR_SCALE = 0.78` fighters (+26%), single-language `i18n` (`ՀԱՅ` / `РУС` / `ENG`, zero bilingual dupes), interactive button-driven Title / Moves / Pause / Game Over / Victory cards (`UIButton`), and framed portrait HUD + clickable pause button.
+- [ ] High-resolution `res: 2` building facade upgrades matching the crisp `res: 2` character/prop pipeline.
+- [ ] `res: 2` enemy sprite atlases (**`thug1` / Boss Gago complete — Gate 4 ready**; remaining: `thug2`, `thug3`, `gunner`, `shielder`, `boss`), followed by legacy rig removal.
+- [x] Crowd flanking & attack-slot pacing (`assignAttackSlots` caps simultaneous melee attackers to `AI.maxAttackers` on opposite left/right flanks while extra thugs orbit), dramatic final-wave/boss KO slow-mo, tactile wooden crate wobble/cracks, interactive parked-Lada suspension rock + blinking headlights + car alarm SFX, and living Kond atmosphere (Chapter 2 warm glowing building windows + pooled ambient air motes).
 
 ---
 

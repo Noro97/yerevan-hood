@@ -3,8 +3,9 @@ import { STORY } from "../../core/Constants.js";
 import { WEAPONS } from "../../data/combat.js";
 import { BOSSES } from "../../data/enemies.js";
 import { sfx } from "../../core/SoundManager.js";
+import { t } from "../../core/i18n.js";
 
-const SOUNDS = ["swing", "hit", "heavyHit", "woodHit", "bottleHit", "grab", "grabThrow", "bowling", "clang", "gunshot", "crateBreak", "glassBreak", "coin", "pickup", "super", "hurt", "ko", "wave"];
+const SOUNDS = ["swing", "hit", "heavyHit", "woodHit", "bottleHit", "grab", "grabThrow", "bowling", "clang", "carAlarm", "gunshot", "crateBreak", "glassBreak", "coin", "pickup", "super", "hurt", "ko", "wave"];
 
 /** Preview every HUD / overlay / dialogue state without playing up to it. */
 export class ScreensPanel {
@@ -60,7 +61,7 @@ export class ScreensPanel {
             const s = scene();
             s.spawnPopup(p.x + 40, y, "-9", 0xffe7b0);
             s.spawnPopup(p.x + 40, y, "-14", 0xffb347);
-            s.spawnPopup(p.x + 40, y, "-4 ԿԼԱՆԿ!", 0xb9c2cc, 13);
+            s.spawnPopup(p.x + 40, y, `-4 ${t("clang")}`, 0xb9c2cc, 13);
             s.spawnPopup(p.x, y - 20, "+30", 0x7ec850);
             s.spawnPopup(p.x - 40, y, "-9", 0xff6a5e);
           }),

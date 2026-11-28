@@ -223,6 +223,9 @@ export const AI = {
   shootCooldownRange: 60,
   cooldownBase: 55,
   cooldownRange: 45,
+  maxAttackers: 2,      // max simultaneous non-boss melee attackers (left + right pincer)
+  flankOrbitX: 112,     // × scaleF: holding distance for circling enemies waiting for a slot
+  flankOrbitY: 42,      // × scaleF: vertical lane spread for waiting crowd enemies
 };
 
 const TABLES = {

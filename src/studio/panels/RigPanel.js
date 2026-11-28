@@ -16,6 +16,7 @@ const POSES = {
   grab: [() => 20, (m) => { Object.assign(m, { state: "grab", grabKneeTimer: 0 }); }],
   knee: [() => ATTACKS.knee.dur, (m, f) => { Object.assign(m, { state: "grab", grabKneeTimer: ATTACKS.knee.dur - f }); }],
   grabbed: [() => 20, (m) => { Object.assign(m, { state: "grabbed" }); }],
+  block: [() => 12, (m) => { Object.assign(m, { blockFlash: 8 }); }],
   charge: [() => ATTACKS.charge.dur, (m, f) => { Object.assign(m, { state: "attack", attackKind: "charge", attackTimer: f }); }],
   sweep: [() => ATTACKS.sweep.dur, (m, f) => { Object.assign(m, { state: "attack", attackKind: "sweep", attackTimer: f }); }],
   jump: [() => Math.max(1, Math.ceil((2 * JUMP_VEL) / GRAVITY)), (m, f) => { m.z = Math.max(0, JUMP_VEL * f - (GRAVITY * f * f) / 2); }],

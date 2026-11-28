@@ -44,6 +44,7 @@ export class SoundManager {
     this.bgmTimer = null;
     this.bgmStep = 0;
     this.nextNoteTime = 0;
+    this.lastAlarmAt = -10;
     try {
       this.muted = localStorage.getItem(MUTE_KEY) === "1";
       this.musicMuted = localStorage.getItem(MUSIC_MUTE_KEY) === "1";
@@ -372,6 +373,20 @@ export class SoundManager {
 
   wave() {
     this.blip(330, 660, 0.25, "triangle", 0.13);
+  }
+
+  /** Classic twin-tone parked Lada car alarm (throttled so rapid gunfire never stacks sirens). */
+  carAlarm() {
+    const a = this.liveCtx();
+    if (!a) return;
+    const now = a.currentTime;
+    if (now - this.lastAlarmAt < 1.35) return;
+    this.lastAlarmAt = now;
+    for (let i = 0; i < 3; i++) {
+      const t = now + i * 0.42;
+      this.blip(880, 920, 0.14, "square", 0.08, this.master, t);
+      this.blip(660, 640, 0.14, "square", 0.07, this.master, t + 0.16);
+    }
   }
 }
 

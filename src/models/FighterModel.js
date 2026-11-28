@@ -1,6 +1,7 @@
 import { rng } from "../core/Random.js";
 import { GRAVITY, JUMP_VEL, BASE_SPEED, CHAR_SCALE, FLOOR_TOP, FLOOR_BOTTOM, WORLD_W } from "../core/Constants.js";
 import { ATTACKS, AIR_KICK, AI, BOSS_SPECIAL, COMBAT_DEPTH_BAND, GRAB, HIT, RECOIL, RUN, TELEGRAPH } from "../data/combat.js";
+import { steerAroundObstacles } from "../systems/obstacles.js";
 
 const DEFAULT_BOUNDS = { top: FLOOR_TOP, bottom: FLOOR_BOTTOM, left: 40, right: WORLD_W - 40 };
 
@@ -99,6 +100,8 @@ export class FighterModel {
     this.aiTimer = 0;
     this.aiSide = rng.next() < 0.5 ? -1 : 1;
     this.aiOffY = 0;
+    this.aiSlot = 1;      // 1 = active attacker slot, 0 = holding/circling crowd slot
+    this.aiOrbitY = 0;
 
     this.weapon = null;
   }
@@ -404,7 +407,7 @@ export class FighterModel {
     return ATTACKS.punch.range * this.scaleF + target.hurtbox.rx * HIT.reachAhead;
   }
 
-  updateAI(dt, playerModel, otherEnemies, bounds = DEFAULT_BOUNDS) {
+  updateAI(dt, playerModel, otherEnemies, bounds = DEFAULT_BOUNDS, obstacles = []) {
     if (!this.alive || !playerModel || !playerModel.alive) return;
     if (this.dummy || this.archetype === "dummy") {
       this.setMove(0, 0);
@@ -414,10 +417,13 @@ export class FighterModel {
 
     this.aiTimer -= dt;
     if (this.specialCd > 0) this.specialCd -= dt;
+    const isHolding = !this.boss && !this.gunner && this.aiSlot === 0;
     if (this.aiTimer <= 0) {
       this.aiTimer = AI.retargetMin + rng.next() * AI.retargetRange;
-      this.aiSide = this.x >= playerModel.x ? 1 : -1;
-      if (!this.gunner && rng.next() < AI.flipSideChance) this.aiSide *= -1;
+      if (this.boss || this.gunner) {
+        this.aiSide = this.x >= playerModel.x ? 1 : -1;
+        if (!this.gunner && rng.next() < AI.flipSideChance) this.aiSide *= -1;
+      }
       this.aiOffY = (rng.next() - 0.5) * AI.laneJitter * this.scaleF;
     }
 
@@ -426,11 +432,14 @@ export class FighterModel {
     const reach = this.archetype === "rusher" ? AI.rusherReach * this.scaleF : this.punchReach(playerModel);
     const attackLane = COMBAT_DEPTH_BAND * Math.min(this.scaleF, playerModel.scaleF) * AI.attackLaneFactor;
     // Close enough to swing: stop drifting off the player's lane so the swing can land.
-    const engaged = !this.gunner && Math.abs(pdx) < reach;
+    const engaged = !this.gunner && !isHolding && Math.abs(pdx) < reach;
 
-    const standoff = this.gunner ? AI.gunnerStandoff : (this.boss ? AI.bossStandoff : AI.standoff) * this.scaleF;
+    const standoff = this.gunner
+      ? AI.gunnerStandoff
+      : (isHolding ? AI.flankOrbitX : (this.boss ? AI.bossStandoff : AI.standoff)) * this.scaleF;
+    const laneOffset = isHolding ? this.aiOrbitY : (this.gunner || engaged ? 0 : this.aiOffY);
     const tx = Math.max(bounds.left, Math.min(bounds.right, playerModel.x + this.aiSide * standoff));
-    const ty = Math.max(bounds.top, Math.min(bounds.bottom, playerModel.y + (this.gunner || engaged ? 0 : this.aiOffY)));
+    const ty = Math.max(bounds.top, Math.min(bounds.bottom, playerModel.y + laneOffset));
     const dx = tx - this.x, dy = ty - this.y;
 
     let mx = 0, my = 0;
@@ -445,7 +454,13 @@ export class FighterModel {
         my += Math.sign(sy || 1) * AI.separationPush;
       }
     }
-    this.setMove(Math.max(-1, Math.min(1, mx)), Math.max(-1, Math.min(1, my)));
+    const hb = this.hurtbox;
+    const steered = steerAroundObstacles(this.x, this.y, tx, mx, my, hb.rx, hb.ry, obstacles, bounds);
+    this.setMove(Math.max(-1, Math.min(1, steered.mx)), Math.max(-1, Math.min(1, steered.my)));
+    // Waiting crowd enemies always square up facing Davo while circling
+    if (isHolding && Math.abs(steered.mx) < 0.05 && pdx !== 0) {
+      this.facing = Math.sign(pdx);
+    }
 
     if (this.boss && this.bossId && this.specialCd <= 0 && this.cooldown <= 0 && Math.abs(pdx) <= BOSS_SPECIAL.maxRange) {
       if (this.tryBossSpecial(pdx, laneDiff)) return;
@@ -462,7 +477,7 @@ export class FighterModel {
         this.facing = Math.sign(pdx) || this.facing;
         this.tryAttack("punch");
       }
-    } else if (Math.abs(pdx) < reach && laneDiff < attackLane && this.cooldown <= 0) {
+    } else if (!isHolding && Math.abs(pdx) < reach && laneDiff < attackLane && this.cooldown <= 0) {
       this.facing = Math.sign(pdx) || this.facing;
       if (this.archetype === "rusher") {
         this.startTelegraph("lunge", TELEGRAPH.rusher);
@@ -747,5 +762,67 @@ export class FighterModel {
 
     this.moveX = 0;
     this.moveY = 0;
+  }
+}
+
+/**
+ * Assigns deterministic Streets-of-Rage flanking attack slots to melee enemies each frame:
+ * at most `AI.maxAttackers` non-boss melee fighters engage directly (splitting left & right
+ * flanks around the player), while extra enemies orbit at `AI.flankOrbitX` and step in the
+ * moment an active attacker is floored, grabbed, or defeated. Zero RNG calls.
+ */
+export function assignAttackSlots(enemies, playerModel, bounds = DEFAULT_BOUNDS) {
+  if (!playerModel || !playerModel.alive || !enemies?.length) return;
+  const maxActive = Math.max(1, Math.round(AI.maxAttackers ?? 2));
+  const leftPinned = playerModel.x - bounds.left < 90;
+  const rightPinned = bounds.right - playerModel.x < 90;
+
+  const eligible = [];
+  for (const e of enemies) {
+    if (!e || !e.alive || e.dummy || e.archetype === "dummy") continue;
+    if (e.boss || e.gunner) {
+      e.aiSlot = 1;
+      e.aiOrbitY = 0;
+      continue;
+    }
+    // Downed, grabbed, or rising enemies temporarily yield their attack slot to a fresh fighter
+    if (e.state === "down" || e.state === "grabbed" || e.state === "rise") {
+      e.aiSlot = 0;
+      continue;
+    }
+    eligible.push(e);
+  }
+
+  eligible.sort((a, b) => {
+    const da = Math.hypot(a.x - playerModel.x, (a.y - playerModel.y) * 1.6);
+    const db = Math.hypot(b.x - playerModel.x, (b.y - playerModel.y) * 1.6);
+    return da - db || a.id - b.id;
+  });
+
+  let activeLeft = 0;
+  let activeRight = 0;
+  const perSideCap = Math.max(1, Math.ceil(maxActive / 2));
+
+  for (let i = 0; i < eligible.length; i++) {
+    const e = eligible[i];
+    const naturalSide = e.x >= playerModel.x ? 1 : -1;
+    if (i < maxActive) {
+      e.aiSlot = 1;
+      e.aiOrbitY = 0;
+      let side = naturalSide;
+      if (leftPinned) side = 1;
+      else if (rightPinned) side = -1;
+      else if (side === -1 && activeLeft >= perSideCap) side = 1;
+      else if (side === 1 && activeRight >= perSideCap) side = -1;
+      e.aiSide = side;
+      if (side === -1) activeLeft++;
+      else activeRight++;
+    } else {
+      e.aiSlot = 0;
+      const rank = i - maxActive;
+      const side = leftPinned ? 1 : rightPinned ? -1 : (rank % 2 === 0 ? -naturalSide : naturalSide);
+      e.aiSide = side;
+      e.aiOrbitY = (rank % 2 === 0 ? -1 : 1) * AI.flankOrbitY * e.scaleF;
+    }
   }
 }

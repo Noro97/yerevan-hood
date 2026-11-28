@@ -85,8 +85,9 @@ weapon loses one use per swing however many enemies it hits.
   and a grey `-N ԿԼԱՆԿ!` popup. A block feeds no combo, score or super meter.
 - **Feedback:** pooled impact sparks, expanding shockwave rings on heavy hits/finishers/supers,
   bouncing brass pistol casings, sheet-mode afterimages on `blitz`/`roll`/`super`, impact
-  puffs, hit-stop, screen shake, and pooled floating damage numbers that stack instead of
-  overlapping.
+  puffs, hit-stop, **KO slow-mo** (`GameModel.koSlowMo`, `0.3×` time dilation + zoom punch on
+  final wave enemy and boss KOs), screen shake, and pooled floating damage numbers that stack
+  instead of overlapping.
 
 ### 3.2 Health & damage
 - Davo's HP bar and the top **boss health bar** both show a `dt`-independent trailing
@@ -133,7 +134,8 @@ one table in `src/data/items.js`.
 
 Loot comes from a weighted table (`LOOT_TABLE`) via crate breaks and enemy kills
 (drop chance grows with the wave, capped); bosses always drop. **Crates** break after
-two punches, or one bullet or thrown weapon.
+two punches, or one bullet or thrown weapon; a non-breaking hit triggers a hollow
+`woodHit` thud, hit flash, directional recoil wobble, and visible crack lines.
 
 ### 3.5 Waves & difficulty
 `GameplayScene.fillSpawnQueue(n)` builds each wave; enemies trickle in with at most
@@ -148,12 +150,15 @@ two punches, or one bullet or thrown weapon.
 - **Bosses** on waves 3 / 6 / 9; endless mode spawns a scaling boss every 3rd wave
   cycling signature patterns. Each boss brings telegraphed special moves (**Gago**:
   shoulder charge; **Mado**: wide extra-lane sweep and bottle toss; **Sev Vacho**:
-  2-shot Makarov burst, 3-shot when enraged, plus close charge). Boss KOs trigger a
-  camera **zoom punch**.
-- **Enemy AI & telegraphs:** melee enemies walk to a standoff point beside the player
-  and attack once their punch would land; rushers, gunners, and boss specials flash an
-  interruptible `!` wind-up (`state = "telegraph"`) before executing. Off-screen living
-  enemies show directional `◀ N` / `N ▶` edge indicators on the HUD.
+  2-shot Makarov burst, 3-shot when enraged, plus close charge). Final wave enemy and boss
+  KOs trigger dramatic **KO slow-mo** plus a camera **zoom punch**.
+- **Enemy AI, flanking & telegraphs:** `assignAttackSlots()` deterministically caps
+  simultaneous non-boss melee attackers to `AI.maxAttackers` (default `2`) split across
+  opposite left/right flanks while remaining crowd enemies hold/orbit at `AI.flankOrbitX`
+  with vertical `AI.flankOrbitY` spacing (yielding slots immediately when floored or
+  grabbed). Rushers, gunners, and boss specials flash an interruptible `!` wind-up
+  (`state = "telegraph"`) before executing. Off-screen living enemies show directional
+  `◀ N` / `N ▶` edge indicators on the HUD.
 
 ### 3.6 Scoring, combos & super
 Points for punches, kicks and ranged hits; kills give a base plus a per-wave bonus
@@ -168,36 +173,58 @@ A lightweight 2.5D model on `FighterModel`:
 - **Z-axis** (`z, vz`) for jumps and launches under gravity; shadows shrink with
   height; bullets pass under jumping fighters.
 - **Knockback** (`kbX`) with exponential friction; body collisions push overlapping
-  fighters apart, then everyone is clamped back onto the street.
+  fighters apart, then everyone is resolved against solid 2.5D prop obstacles
+  (`src/systems/obstacles.js` — e.g. parked `lada` cars, which also block bullets/throws,
+  guide enemy AI cleanly around bumpers, and react to bullets, throws, or high-speed
+  enemy slams with suspension rock, blinking headlights/taillights, and a twin-tone
+  `carAlarm` SFX) and clamped back onto the street.
 - The walkable strip is `level.floor` in `src/data/level.js`; the street is **5040 px**
-  wide on a 960×540 stage, divided into **3 chapter zones** (`Yard`, `Market`, `Gorge`)
-  calibrated to a unified real-world scale (`~52 px/m`, `CHAR_SCALE = 0.62`). Clearing a
-  chapter unlocks the next zone with a classic `ԱՌԱՋ · GO →` prompt and a monotonic
+  wide on a 960×540 logical stage (rendered at up to **2× Retina** backing resolution in
+  `GameApp`), divided into **3 chapter zones** (`Yard`, `Market`, `Gorge`) calibrated for
+  bold arcade fighter proportions (`CHAR_SCALE = 0.78`, Davo ~`118 px` tall). Clearing a
+  chapter unlocks the next zone with a classic `GO →` prompt and a monotonic
   `zoneMinX` camera ratchet.
+- **Single-language UI & interactive menus (`src/core/i18n.js`, `src/views/UIButton.js`):**
+  - All menus, HUD labels, combat popups, wave banners, boss titles, and story dialogues
+    render in **one active language at a time** (**Armenian** default, **Russian**, or
+    **English** — zero duplicated bilingual strings), persisted in `localStorage` and
+    switchable live from both the Title and Pause screens.
+  - Title, Moves, Pause, Game Over, and Victory screens use interactive Kond glass-tuff
+    cards with clickable PixiJS v8 buttons (`UIButton`) alongside full keyboard, gamepad,
+    and touch support. The HUD pairs a framed Davo portrait card (top-left) with a score
+    card and clickable pause button (`❚❚`, top-right).
 
 ### 3.8 Rendering pipeline & VFX
 - **Dual-mode characters (`FighterView` + `sheetClip.js`):**
   - **Sprite-sheet atlas mode (`sprites/<char>.png`, `res: 2`):** Pre-sliced once at load
-    time in logical units (`TextureManager`). Davo (`sprites/player.png`) ships with 50
-    unique frames covering 18 unarmed clips plus 14 weapon-baked clips (`stick_*`,
-    `bottle_*`, `pistol_*`, `lid_*` including shield `lid_block` and two-frame muzzle/smoke
-    `pistol_shoot`), generated from single-row strips via `scripts/slice_spritesheet.py`
-    (analytical `#FF00FF` chroma-key + despill + geodesic connected-component split).
-    Baked clips hide the overlay `weaponSprite` automatically; Studio's Rig panel supports
-    per-frame hand socket overrides saved to `src/data/tuning/sockets.js`.
+    time in logical units (`TextureManager`). Davo (`sprites/player.png`, `2030×1910 px`)
+    ships with **78 unique frames / 58 clips** covering 18 unarmed clips plus **40
+    weapon-baked clips** (`idle`, `walk`, `run`, `punch`, `hook`, `kick`, `blitz`, `jump`,
+    `airKick`, `hurt`, plus `pistol_shoot` muzzle/smoke and `lid_block` for all 4 weapons),
+    and `thug1` / Grappler / Boss ԳԱԳՈ (`sprites/thug1.png`, `1932×588 px`) ships with
+    **18 unique frames / 9 clips** (`idle`, `walk`, `punch`, `kick`, `charge`, `hurt`,
+    `kdAir`, `down`, `rise`), generated from single-row strips via
+    `scripts/slice_spritesheet.py` (analytical `#FF00FF` chroma-key + despill + geodesic
+    connected-component split). Baked clips hide the overlay `weaponSprite` automatically;
+    Studio's Rig panel supports per-frame hand socket overrides saved to
+    `src/data/tuning/sockets.js`.
   - **Legacy fallback (`src/views/legacyRig.js`):** Unconverted enemies still render via
     the 4-part modular rig until Phase 5 sprite sheets complete.
-- **High-res `res: 2` items & pickups:** All 10 pickups and 4 weapon sprites render at `res: 2`
-  with PCA logical-unit metrics (`scripts/measure_items.py`), subtle shared-`GraphicsContext`
-  additive floor halos (hidden while thrown), and matching floor/in-hand sizing (`src/data/items.js`).
+- **High-res `res: 2` items, pickups & street props:** All 10 pickups, 4 weapon sprites,
+  `props/lada` (VAZ-2106 with translucent windows), `props/bin`, and `objects/crate` render
+  at `res: 2` with logical-unit metrics (`scripts/measure_items.py`), subtle
+  shared-`GraphicsContext` additive floor halos (hidden while thrown), and matching
+  floor/in-hand sizing (`src/data/items.js`).
 - **Street**: sky / far / mid layers scroll with parallax (`0.18 / 0.40`), street / fences /
   cables / fore tile seamlessly via PixiJS v8 `TilingSprite`; buildings anchor to their
   measured `solidBottom` foundation line over a soft ambient-occlusion contact shadow
-  (`groundShadow`); warm additive **street-lamp light cones** live in `lampGlowLayer`
+  (`groundShadow`); warm additive **night window glows** (`nightWindowLayer`) fade in
+  during Chapter 2 (Night), and **street-lamp light cones** live in `lampGlowLayer`
   (chapter-mood modulated and synced live when dragging props in Studio).
 - **Pooled VFX (`ParticleSystem`):** Unit-tinted particles (zero per-spawn re-tessellation),
   dust, wood debris, glass shards, KO bursts, impact puffs, expanding shockwave rings,
-  bouncing brass pistol casings, and sheet-mode afterimages (`blitz`, `roll`, `super`),
+  bouncing brass pistol casings, sheet-mode afterimages (`blitz`, `roll`, `super`), and
+  14 pooled chapter-themed **ambient air motes** (dusk dust, night fireflies, dawn embers),
   cleaned up via `ParticleSystem.destroy()` on scene reset/exit.
 - **Per-chapter color grade** (`ColorMatrixFilter`) plus mood tint; warm lamp glow on
   nearby fighters; landing squash-and-stretch; roll and super spin poses.
@@ -205,8 +232,8 @@ A lightweight 2.5D model on `FighterModel`:
 ### 3.9 Audio
 `SoundManager` (singleton `sfx`) synthesizes every sound effect with oscillators and a
 cached filtered-noise buffer (`swing`, `hit`, `heavyHit`, `woodHit`, `bottleHit`, `grab`,
-`grabThrow`, `bowling`, `clang`, `gunshot`, `crateBreak`, `glassBreak`, `coin`, `pickup`,
-`super`, `hurt`, `ko`, `wave`) plus three 16-step procedural chapter BGM grooves (dusk /
+`grabThrow`, `bowling`, `clang`, `carAlarm`, `gunshot`, `crateBreak`, `glassBreak`, `coin`,
+`pickup`, `super`, `hurt`, `ko`, `wave`) plus three 16-step procedural chapter BGM grooves (dusk /
 night / dawn) with an **Armenian dhol percussion layer** (kick / snare / hat) driven by a
 WebAudio `currentTime` lookahead scheduler routed through `bgmGain → master`. Playback is
 guarded against muted / suspended contexts (preventing Safari resume bursts). Mute all
@@ -221,17 +248,19 @@ Screens tab).
 ```
 index.html / studio.html   # import map (pixi.js → CDN) + mount points
 src/main.js                # game entry: GameApp.init() → TitleScene
-src/core/                  # GameApp (ticker, fixed step, step(n)), SceneManager, Scene,
-                           # InputManager, SoundManager, TextureManager, Random (seeded), Constants
+src/core/                  # GameApp (ticker, fixed step, step(n), Retina resolution),
+                           # SceneManager, Scene, InputManager, SoundManager, TextureManager,
+                           # i18n (single-language HY/RU/EN), Random (seeded), Constants
 src/data/                  # combat.js (tuning defaults + live API), enemies.js (archetypes,
                            # bosses, wave queue), items.js (size table), level.js (street
                            # layout), tuning/*.js (studio-saved overrides)
 src/models/                # pure state + logic, no Pixi: GameModel, FighterModel (physics,
                            # state machine, AI), BulletModel, CrateModel, PickupModel
 src/systems/CombatSystem.js  # hits, blocks, knockdowns, bullets, throws, super, kills, loot
+src/systems/obstacles.js     # solid 2.5D prop collision (parked cars), AI detour, projectile cover
 src/views/                 # Pixi rendering driven by models: BackgroundView, FighterView,
                            # PickupView, CrateView, BulletView, HUDView, DialogueView,
-                           # OverlayView, PopupLayer, ParticleSystem
+                           # OverlayView, UIButton, PopupLayer, ParticleSystem
 src/scenes/                # TitleScene, GameplayScene (the controller: waves, spawns, input,
                            # camera, pause/mute, wiring models ↔ views ↔ CombatSystem)
 src/studio/                # testing studio (see README)

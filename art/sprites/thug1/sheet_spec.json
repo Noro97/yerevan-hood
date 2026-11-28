@@ -1,0 +1,82 @@
+{
+  "character": "thug1",
+  "res": 2,
+  "bodyUnits": 140,
+  "maxWidth": 2048,
+  "outPng": "assets/textures/sprites/thug1.png",
+  "sheets": {
+    "idle": { "path": "art/sprites/thug1/idle.jpg", "rows": 1, "cols": 4 },
+    "walk": { "path": "art/sprites/thug1/walk.jpg", "rows": 1, "cols": 6, "scaleMul": 1.55 },
+    "attacks": { "path": "art/sprites/thug1/attacks.jpg", "rows": 1, "cols": 4, "scaleMul": 1.09 },
+    "poses": { "path": "art/sprites/thug1/poses.jpg", "rows": 1, "cols": 4, "scaleMul": 1.12 }
+  },
+  "clips": {
+    "idle": {
+      "fps": 6,
+      "loop": true,
+      "frames": [
+        { "sheet": "idle", "row": 0, "col": 0 },
+        { "sheet": "idle", "row": 0, "col": 1 },
+        { "sheet": "idle", "row": 0, "col": 2 },
+        { "sheet": "idle", "row": 0, "col": 3 }
+      ]
+    },
+    "walk": {
+      "fps": 9,
+      "loop": true,
+      "frames": [
+        { "sheet": "walk", "row": 0, "col": 0 },
+        { "sheet": "walk", "row": 0, "col": 1 },
+        { "sheet": "walk", "row": 0, "col": 2 },
+        { "sheet": "walk", "row": 0, "col": 3 },
+        { "sheet": "walk", "row": 0, "col": 4 },
+        { "sheet": "walk", "row": 0, "col": 5 }
+      ]
+    },
+    "punch": {
+      "phases": { "startup": [0, 0], "active": [1, 1], "recovery": [2, 2] },
+      "frames": [
+        { "sheet": "attacks", "row": 0, "col": 0 },
+        { "sheet": "attacks", "row": 0, "col": 1 },
+        { "sheet": "attacks", "row": 0, "col": 0 }
+      ]
+    },
+    "kick": {
+      "phases": { "startup": [0, 0], "active": [1, 1], "recovery": [2, 2] },
+      "frames": [
+        { "sheet": "attacks", "row": 0, "col": 0 },
+        { "sheet": "attacks", "row": 0, "col": 2 },
+        { "sheet": "attacks", "row": 0, "col": 0 }
+      ]
+    },
+    "charge": {
+      "phases": { "startup": [0, 0], "active": [1, 1], "recovery": [2, 2] },
+      "frames": [
+        { "sheet": "attacks", "row": 0, "col": 0 },
+        { "sheet": "attacks", "row": 0, "col": 3 },
+        { "sheet": "attacks", "row": 0, "col": 0 }
+      ]
+    },
+    "hurt": {
+      "frames": [
+        { "sheet": "poses", "row": 0, "col": 0 }
+      ]
+    },
+    "kdAir": {
+      "frames": [
+        { "sheet": "poses", "row": 0, "col": 1 }
+      ]
+    },
+    "down": {
+      "anchorMode": "down",
+      "frames": [
+        { "sheet": "poses", "row": 0, "col": 2 }
+      ]
+    },
+    "rise": {
+      "frames": [
+        { "sheet": "poses", "row": 0, "col": 3 }
+      ]
+    }
+  }
+}

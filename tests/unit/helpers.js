@@ -42,6 +42,7 @@ export function makeWorld({ player = {}, enemies = [] } = {}) {
     popup: (x, y, text) => events.push(["popup", text]),
     sound: (name) => events.push(["sound", name]),
     particles: (kind) => events.push(["particles", kind]),
+    propHit: (id, dir) => events.push(["propHit", id, dir]),
   };
   return { world, combat: new CombatSystem(world, fx), events };
 }

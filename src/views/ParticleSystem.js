@@ -4,6 +4,8 @@ const MAX_LIVE = 240;
 const MAX_RINGS = 24;
 const MAX_CASINGS = 24;
 const MAX_GHOSTS = 12;
+const AMBIENT_COUNT = 14;
+const AMBIENT_COLORS = { 1: 0xffd98a, 2: 0xffe8a8, 3: 0xffb878 };
 
 /**
  * Pooled particle & combat-VFX emitter. Particles, shockwave rings, shell casings, and
@@ -25,6 +27,42 @@ export class ParticleSystem {
     this.liveCasings = [];
     this.ghostPool = [];
     this.liveGhosts = [];
+    this.ambientMotes = [];
+  }
+
+  /** Purely cosmetic ambient dust / firefly motes drifting across the visible street strip. */
+  updateAmbient(dt, camX, chapter = 1) {
+    if (!this.ambientMotes.length) {
+      for (let i = 0; i < AMBIENT_COUNT; i++) {
+        const g = new Graphics();
+        g.circle(0, 0, 1.8).fill(0xffffff);
+        g.blendMode = "add";
+        this.root.addChild(g);
+        this.ambientMotes.push({
+          g,
+          x: camX + Math.random() * 980,
+          y: 120 + Math.random() * 380,
+          vx: 0.14 + Math.random() * 0.24,
+          phase: Math.random() * Math.PI * 2,
+          scale: 0.65 + Math.random() * 0.9,
+        });
+      }
+    }
+    const color = AMBIENT_COLORS[chapter] ?? 0xffd98a;
+    const baseAlpha = chapter === 2 ? 0.34 : 0.2;
+    for (const m of this.ambientMotes) {
+      m.phase += dt * 0.045;
+      m.x += m.vx * dt;
+      m.y += Math.sin(m.phase) * 0.22 * dt;
+      if (m.x < camX - 40) m.x = camX + 1000 + Math.random() * 40;
+      else if (m.x > camX + 1020) m.x = camX - 30 - Math.random() * 30;
+      if (m.y < 90) m.y = 480;
+      else if (m.y > 510) m.y = 110;
+      m.g.tint = color;
+      m.g.position.set(m.x, m.y);
+      m.g.scale.set(m.scale);
+      m.g.alpha = baseAlpha * (0.45 + 0.55 * (0.5 + 0.5 * Math.sin(m.phase * 1.4)));
+    }
   }
 
   obtain(color, size, shape) {
@@ -225,6 +263,9 @@ export class ParticleSystem {
     for (const gh of [...this.liveGhosts, ...this.ghostPool]) {
       if (!gh.s.destroyed) gh.s.destroy({ texture: false });
     }
+    for (const m of this.ambientMotes) {
+      if (!m.g.destroyed) m.g.destroy();
+    }
     this.live.length = 0;
     this.pool.length = 0;
     this.liveRings.length = 0;
@@ -233,6 +274,7 @@ export class ParticleSystem {
     this.casingPool.length = 0;
     this.liveGhosts.length = 0;
     this.ghostPool.length = 0;
+    this.ambientMotes.length = 0;
   }
 
   /** ground dust: running, landing, knockdowns */
