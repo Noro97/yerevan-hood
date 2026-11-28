@@ -1,4 +1,4 @@
-import { ATTACKS, WEAPONS, GRAB, HIT, SUPER, COMBAT_DEPTH_BAND, RECOIL, TELEGRAPH, PICKUP_EFFECTS, BOSS_SPECIAL } from "../data/combat.js";
+import { ATTACKS, WEAPONS, GRAB, HIT, SCORE, STYLE, PARRY, BIN, SUPER, COMBAT_DEPTH_BAND, RECOIL, TELEGRAPH, PICKUP_EFFECTS, BOSS_SPECIAL } from "../data/combat.js";
 import { BOSSES } from "../data/enemies.js";
 import { ITEMS } from "../data/items.js";
 import { STORY, ZONES, CHAR_SCALE } from "../core/Constants.js";
@@ -1241,6 +1241,98 @@ export const SCENARIOS = [
       t.equal(s.memo.movedFocus, 1, "ArrowRight moved pause focus to Restart");
       t.equal(s.memo.backFocus, 0, "ArrowLeft returned pause focus to Continue");
       t.equal(s.scene.paused, false, "Space/Gamepad A activated Continue and resumed");
+    },
+  },
+  {
+    id: "combat.style-and-finishers",
+    group: "Melee",
+    title: "Combo finishers score SCORE.finisher and ×5 combo fires Tier 1 style title & bonus",
+    frames: 65,
+    setup(s) {
+      s.pin(s.dummy(332));
+      s.pin(s.dummy(344));
+      s.memo.presses = 0;
+    },
+    input(f, s) {
+      const p = s.player;
+      if (s.memo.presses === 0 && p.canAct) {
+        s.memo.presses++;
+        return { press: ["KeyJ"] };
+      }
+      if (s.memo.presses < 3 && p.state === "attack" && p.hitDone && p.attackTimer >= ATTACKS.punch.cancelFrom) {
+        s.memo.presses++;
+        return { press: ["KeyJ"] };
+      }
+      return null;
+    },
+    check(t, s) {
+      t.atLeast(s.scene.game.combo, STYLE.tier1, "reached Tier 1 combo count");
+      t.equal(s.scene.game.styleTier, 1, "styleTier escalated to 1");
+      t.equal(s.events("style").length, 1, "style event emitted once");
+      t.atLeast(s.scene.game.stats.finishers, 2, "hook finisher tracked on both targets");
+      t.equal(s.scene.game.score, SCORE.punch * 4 + SCORE.finisher * 2 + STYLE.bonus1, "finisher + style bonus awarded");
+      t.ok(s.scene.hud.hudCombo.visible && s.scene.hud.hudCombo.text.includes("×6"), "HUD renders style title");
+    },
+  },
+  {
+    id: "block.lid-parry-ricochet",
+    group: "Blocking",
+    title: "Timed lid swing parries an incoming bullet back into the shooter with 0 damage & 0 wear",
+    frames: 35,
+    setup(s) {
+      s.give("lid", { uses: 3 });
+      s.setPlayer({ facing: -1 });
+      s.memo.shooter = s.dummy(190, { facing: 1 });
+      s.bullet({ x: 255, dir: 1 });
+    },
+    input: [{ at: 2, press: ["KeyJ"] }],
+    check(t, s) {
+      t.equal(s.events("parry").length, 1, "bullet parried");
+      t.equal(s.player.hp, s.player.maxHp, "0 damage taken");
+      t.equal(s.player.weapon?.uses, 3, "0 lid durability lost");
+      t.equal(s.memo.shooter.hp, 500 - Math.round(9 * PARRY.ricochetDmgMul), "ricocheted bullet hit the shooter");
+    },
+  },
+  {
+    id: "block.lid-parry-melee",
+    group: "Blocking",
+    title: "Active lid parry staggers a melee attacker wide open with 0 damage & 0 lid wear",
+    frames: 25,
+    setup(s) {
+      s.give("lid", { uses: 3 });
+      s.setPlayer({ facing: 1 });
+      s.memo.attacker = s.spawn({ paletteKey: "thug1", x: 334, hp: 100 }, { dummy: true, facing: -1 });
+      Object.assign(s.memo.attacker, { state: "attack", attackKind: "punch", attackTimer: 1, hitDone: false });
+    },
+    input: [{ at: 2, press: ["KeyJ"] }],
+    onFrame(s) {
+      if (s.memo.attacker.hurtTimer >= PARRY.staggerFrames - 2) s.memo.staggered = true;
+    },
+    check(t, s) {
+      t.equal(s.events("parry").length, 1, "melee attack parried");
+      t.equal(s.player.hp, s.player.maxHp, "0 damage taken");
+      t.equal(s.player.weapon?.uses, 3, "0 lid wear");
+      t.ok(s.memo.staggered, "attacker entered extended stagger");
+    },
+  },
+  {
+    id: "env.kickable-bin-bowling",
+    group: "Items",
+    title: "Kicking a Kond street trash bin bowls over enemies down the lane and breaks on 2nd kick",
+    frames: 110,
+    setup(s) {
+      s.memo.bin = s.bin(336, 460);
+      s.memo.e1 = s.dummy(395, { y: 460 });
+      s.memo.e2 = s.dummy(435, { y: 460 });
+    },
+    input: [{ at: 0, press: ["KeyK"] }],
+    check(t, s) {
+      t.equal(s.events("bin").filter((e) => e.action === "kick").length, 1, "bin kicked");
+      const binHits = s.hits({ source: "bin" });
+      t.equal(binHits.length, 2, "rolling bin bowled both enemies");
+      t.equal(s.memo.e1.hp, 500 - BIN.dmg, "first enemy took bin damage");
+      t.equal(s.memo.e2.hp, 500 - BIN.dmg, "second enemy took bin damage");
+      t.equal(s.memo.bin.hp, BIN.hp - 1, "bin survived first kick with dented HP");
     },
   },
 ];

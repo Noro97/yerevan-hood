@@ -9,6 +9,7 @@ export class BulletModel {
     this.vx = vx;
     this.dmg = dmg;
     this.fromPlayer = fromPlayer;
+    this.ricocheted = false;
     this.life = 110;
     this.removed = false;
   }

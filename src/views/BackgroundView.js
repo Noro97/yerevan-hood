@@ -108,6 +108,7 @@ export class BackgroundView {
     this.lampXs = [];
     this.lampGlows = [];
     this.actorsRef = null;
+    this.skipInteractiveBins = true;
     this.camX = 0;
     this.animTime = 0;
 
@@ -189,7 +190,9 @@ export class BackgroundView {
     for (const g of this.lampGlowLayer.removeChildren()) if (!g.destroyed) g.destroy();
     this.lampGlows = [];
 
-    this.propsList = this.level.props.map((cfg) => {
+    this.propsList = this.level.props
+      .filter((cfg) => !(this.skipInteractiveBins && cfg.type === "bin"))
+      .map((cfg) => {
       const tex = textureManager.textures.props;
       const sprite = textureManager.createSprite(tex[cfg.type] || tex.lamp);
       actors.addChild(sprite);

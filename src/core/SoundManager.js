@@ -574,6 +574,43 @@ export class SoundManager {
     this.blip(190, 82, 0.09, "triangle", 0.14);
   }
 
+  /** Bright high-harmonic steel ring for perfect lid parries & bullet ricochets. */
+  parry() {
+    const a = this.liveCtx();
+    if (!a) return;
+    const now = a.currentTime;
+    const tones = [
+      { f0: 1180, f1: 1240, d: 0.28, v: 0.2 },
+      { f0: 1780, f1: 1860, d: 0.24, v: 0.16 },
+      { f0: 2640, f1: 2480, d: 0.18, v: 0.12 },
+    ];
+    for (const tone of tones) {
+      const osc = a.createOscillator();
+      const gain = a.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(tone.f0, now);
+      osc.frequency.exponentialRampToValueAtTime(tone.f1, now + tone.d);
+      gain.gain.setValueAtTime(tone.v, now);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + tone.d);
+      osc.connect(gain).connect(this.master);
+      osc.start(now);
+      osc.stop(now + tone.d + 0.02);
+    }
+    this.blip(340, 140, 0.09, "triangle", 0.22, this.master, now);
+    this.noise(0.07, 0.18, 4200, this.master, "highpass", now);
+  }
+
+  /** Hollow galvanized steel thwack & rattle when kicking a street trash bin. */
+  binKick() {
+    const a = this.liveCtx();
+    if (!a) return;
+    const now = a.currentTime;
+    this.blip(185, 68, 0.16, "triangle", 0.26, this.master, now);
+    this.blip(540, 410, 0.14, "square", 0.11, this.master, now);
+    this.blip(910, 740, 0.11, "sine", 0.12, this.master, now + 0.03);
+    this.noise(0.11, 0.19, 1850, this.master, "bandpass", now);
+  }
+
   /** Classic twin-tone parked Lada car alarm (throttled so rapid gunfire never stacks sirens). */
   carAlarm() {
     const a = this.liveCtx();

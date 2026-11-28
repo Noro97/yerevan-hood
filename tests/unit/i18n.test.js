@@ -50,7 +50,7 @@ describe("Single-language localization (i18n)", () => {
       for (const diff of ["easy", "normal", "hard"]) {
         assert.ok(difficultyName(diff, lang).length > 0, `${lang} difficultyName(${diff}) non-empty`);
       }
-      for (const touchKey of ["touchThrow", "touchRoll", "touchJump", "touchKick", "touchPunch"]) {
+      for (const touchKey of ["touchThrow", "touchRoll", "touchJump", "touchKick", "touchPunch", "styleTier1", "styleTier2", "styleTier3", "parryShout", "parryRicochet"]) {
         const lbl = t(touchKey, null, lang);
         assert.ok(lbl && lbl !== touchKey, `${lang} ${touchKey} localized`);
       }

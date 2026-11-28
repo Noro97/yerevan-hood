@@ -10,12 +10,14 @@ import { t, bossLabel, setLang, onLangChange } from "../core/i18n.js";
 import { GameModel, computeRunRank } from "../models/GameModel.js";
 import { FighterModel, assignAttackSlots } from "../models/FighterModel.js";
 import { CrateModel } from "../models/CrateModel.js";
+import { BinModel } from "../models/BinModel.js";
 import { PickupModel } from "../models/PickupModel.js";
 import { BackgroundView } from "../views/BackgroundView.js";
 import level from "../data/level.js";
 import { bossNameFor, buildWaveQueue } from "../data/enemies.js";
 import { FighterView } from "../views/FighterView.js";
 import { CrateView } from "../views/CrateView.js";
+import { BinView } from "../views/BinView.js";
 import { PickupView } from "../views/PickupView.js";
 import { BulletView } from "../views/BulletView.js";
 import { HUDView } from "../views/HUDView.js";
@@ -32,6 +34,7 @@ const SKIP_HOLD_FRAMES = 45;
 const ENTITY_KINDS = {
   enemy: ["enemies", "enemyViews"],
   crate: ["crates", "crateViews"],
+  bin: ["bins", "binViews"],
   pickup: ["pickups", "pickupViews"],
   bullet: ["bullets", "bulletViews"],
   throw: ["throws", "throwViews"],
@@ -53,11 +56,13 @@ export class GameplayScene extends Scene {
     this.playerModel = null;
     this.enemies = [];
     this.crates = [];
+    this.bins = [];
     this.pickups = [];
     this.bullets = [];
 
     this.enemyViews = new Map();
     this.crateViews = new Map();
+    this.binViews = new Map();
     this.pickupViews = new Map();
     this.bulletViews = new Map();
     this.throwViews = new Map();
@@ -79,9 +84,9 @@ export class GameplayScene extends Scene {
       popup: (x, y, text, color, size) => this.spawnPopup(x, y, text, color, size),
       sound: (name, arg) => {
         sfx[name](arg);
-        if (name === "heavyHit" || name === "comboFinisher" || name === "grabThrow" || name === "bowling" || name === "gunshot" || name === "hurt") {
+        if (name === "heavyHit" || name === "comboFinisher" || name === "grabThrow" || name === "bowling" || name === "binKick" || name === "gunshot" || name === "hurt") {
           this.app?.remotePad?.rumble(1);
-        } else if (name === "ko" || name === "koSlowMo" || name === "super" || name === "enrageRoar") {
+        } else if (name === "ko" || name === "koSlowMo" || name === "super" || name === "enrageRoar" || name === "parry") {
           this.app?.remotePad?.rumble(2);
         }
       },
@@ -220,6 +225,8 @@ export class GameplayScene extends Scene {
     this.enemyViews.clear();
     this.crates = [];
     this.crateViews.clear();
+    this.bins = [];
+    this.binViews.clear();
     this.pickups = [];
     this.pickupViews.clear();
     this.bullets = [];
@@ -228,9 +235,41 @@ export class GameplayScene extends Scene {
     this.throwViews.clear();
 
     this.bg.buildProps(this.actors);
+    this.syncBinsFromLevel();
     // Fresh particle pool (old one died with the actors layer)
     this.particles = new ParticleSystem(this.actors);
     this.popupLayer = new PopupLayer(this.actors);
+  }
+
+  /** Rebuilds interactive Kond street trash bins from `level.props` (shared with Studio LevelPanel). */
+  syncBinsFromLevel() {
+    this.despawnAll("bin");
+    for (const cfg of level.props) {
+      if (cfg.type !== "bin") continue;
+      const model = new BinModel({ id: cfg.id, x: cfg.x, y: cfg.y, scale: cfg.scale ?? 0.88, cfg });
+      const view = new BinView(model.scale);
+      view.updateView(0, model);
+      this.spawnEntity("bin", model, view);
+    }
+  }
+
+  getFloorBounds() {
+    return { top: this.floorTop, bottom: this.floorBottom };
+  }
+
+  spawnCustomBin(x = null, y = null) {
+    if (x === null || x === undefined) {
+      x = this.playerModel ? this.playerModel.x + 65 : this.game.camX + 320;
+    }
+    if (y === null || y === undefined) {
+      y = this.playerModel ? this.playerModel.y : this.floorTop + 20;
+    }
+    x = Math.max(40, Math.min(WORLD_W - 40, x));
+    y = Math.max(this.floorTop - 10, Math.min(this.floorBottom - 5, y));
+    const model = new BinModel({ id: `custom_bin_${this.bins.length + 1}`, x, y });
+    const view = new BinView(model.scale);
+    view.updateView(0, model);
+    return this.spawnEntity("bin", model, view);
   }
 
   spawnPlayer() {
@@ -1036,12 +1075,16 @@ export class GameplayScene extends Scene {
         }
 
         for (const c of this.crates) c.update(simDt);
+        this.combat.updateBins(simDt);
         this.combat.updateBullets(simDt);
         this.combat.updateThrows(simDt);
         this.particles.update(simDt);
 
         if (this.game.comboTimer > 0) this.game.comboTimer -= simDt;
-        else this.game.combo = 0;
+        else {
+          this.game.combo = 0;
+          this.game.styleTier = 0;
+        }
 
         this.combat.updatePickups(simDt);
         this.popupLayer.update(simDt);
@@ -1132,6 +1175,11 @@ export class GameplayScene extends Scene {
     for (const c of this.crates) {
       const view = this.crateViews.get(c);
       if (view) view.updateView(dt, c);
+    }
+
+    for (const bn of this.bins) {
+      const view = this.binViews.get(bn);
+      if (view) view.updateView(dt, bn);
     }
 
     for (const p of this.pickups) {

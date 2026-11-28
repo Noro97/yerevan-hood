@@ -2,8 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { rng } from "../../src/core/Random.js";
 import { CHAR_SCALE } from "../../src/core/Constants.js";
-import { ATTACKS, WEAPONS, SCORE, SUPER, COMBO_WINDOW, LOOT_TABLE, PICKUP_EFFECTS, RECOIL, BOSS_SPECIAL, COMBAT_DEPTH_BAND } from "../../src/data/combat.js";
+import { ATTACKS, WEAPONS, SCORE, STYLE, PARRY, BIN, SUPER, COMBO_WINDOW, LOOT_TABLE, PICKUP_EFFECTS, RECOIL, BOSS_SPECIAL, COMBAT_DEPTH_BAND } from "../../src/data/combat.js";
 import { CrateModel } from "../../src/models/CrateModel.js";
+import { BinModel } from "../../src/models/BinModel.js";
 import { BulletModel } from "../../src/models/BulletModel.js";
 import { PickupModel } from "../../src/models/PickupModel.js";
 import { makeWorld, strike } from "./helpers.js";
@@ -387,4 +388,116 @@ test("difficulty scales score multiplier and enemy projectile damage while track
   hardShot.world.bullets[0].x = 305;
   hardShot.combat.updateBullets(1);
   assert.equal(hardShot.world.game.stats.damageTaken, hardShot.world.playerModel.maxHp - hardShot.world.playerModel.hp);
+});
+
+test("combo finishers award SCORE.finisher and style milestones award one-shot bonuses at ×5 / ×10 / ×15", () => {
+  rng.seed(31);
+  const { world, combat } = makeWorld({ enemies: [{ x: 330, hp: 500, facing: -1 }] });
+  const styleEvents = [];
+  combat.listener = (ev) => { if (ev.type === "style") styleEvents.push(ev); };
+
+  // Hook finisher scores SCORE.finisher instead of SCORE.punch and tracks stats.finishers
+  strike(world.playerModel, "hook");
+  combat.resolveHits();
+  assert.equal(world.game.score, SCORE.finisher);
+  assert.equal(world.game.stats.finishers, 1);
+
+  // Reach ×5, ×10, ×15 style milestones cleanly once per streak
+  for (let i = 1; i < STYLE.tier3; i++) {
+    combat.bumpCombo();
+  }
+  assert.equal(world.game.combo, STYLE.tier3);
+  assert.equal(world.game.styleTier, 3);
+  assert.deepEqual(styleEvents.map((e) => e.tier), [1, 2, 3]);
+  assert.equal(world.game.score, SCORE.finisher + STYLE.bonus1 + STYLE.bonus2 + STYLE.bonus3);
+
+  // Extra combo hits above tier 3 do not re-fire tier 3 bonus
+  combat.bumpCombo();
+  assert.equal(styleEvents.length, 3);
+});
+
+test("perfect lid parry reflects bullets, deflects bottles, and staggers melee attackers with 0 wear", () => {
+  rng.seed(32);
+  // 1. Bullet ricochet via active lid swing
+  const bul = makeWorld({
+    player: { facing: -1, weapon: { kind: "lid", def: WEAPONS.lid, uses: 3 } },
+    enemies: [{ x: 200, hp: 100, facing: 1 }],
+  });
+  Object.assign(bul.world.playerModel, { state: "attack", attackKind: "punch", attackTimer: 3, hitDone: false });
+  bul.world.bullets.push(new BulletModel({ x: 292, gy: 470, ry: 420, vx: 9.5, dmg: 9, fromPlayer: false }));
+  bul.combat.updateBullets(1);
+  assert.equal(bul.world.playerModel.hp, 100, "0 damage taken on bullet ricochet");
+  assert.equal(bul.world.playerModel.weapon.uses, 3, "0 lid wear on perfect parry");
+  assert.equal(bul.world.bullets.length, 1, "bullet remains alive after ricochet");
+  assert.equal(bul.world.bullets[0].fromPlayer, true);
+  assert.equal(bul.world.bullets[0].ricocheted, true);
+  assert.ok(bul.world.bullets[0].vx < -9.5, "ricocheted bullet reverses and accelerates");
+  assert.equal(bul.world.game.score, SCORE.parry);
+  assert.equal(bul.world.game.stats.parries, 1);
+  assert.ok(bul.events.some(([k, v]) => k === "sound" && v === "parry"));
+
+  // Step ricocheted bullet until it strikes the shooter at x=200
+  for (let i = 0; i < 15 && bul.world.bullets.length > 0; i++) bul.combat.updateBullets(1);
+  assert.equal(bul.world.enemies[0].hp, 100 - Math.round(9 * PARRY.ricochetDmgMul), "ricocheted bullet damages shooter");
+
+  // 2. Melee stagger via snap-turn parryWindow
+  const mel = makeWorld({
+    player: { facing: 1, weapon: { kind: "lid", def: WEAPONS.lid, uses: 3 } },
+    enemies: [{ x: 332, facing: -1 }],
+  });
+  mel.world.playerModel.parryWindow = PARRY.turnWindow;
+  strike(mel.world.enemies[0], "punch");
+  mel.combat.resolveHits();
+  assert.equal(mel.world.playerModel.hp, 100, "0 damage on melee parry");
+  assert.equal(mel.world.playerModel.weapon.uses, 3, "0 lid wear on melee parry");
+  assert.equal(mel.world.enemies[0].state, "hurt");
+  assert.ok(mel.world.enemies[0].hurtTimer >= PARRY.staggerFrames, "attacker staggered wide open");
+
+  // 3. Thrown bottle deflect
+  const thr = makeWorld({
+    player: { facing: 1, weapon: { kind: "lid", def: WEAPONS.lid, uses: 3 } },
+    enemies: [{ x: 336, facing: -1 }],
+  });
+  thr.world.playerModel.parryWindow = PARRY.turnWindow;
+  thr.combat.enemyThrow(thr.world.enemies[0], "bottle");
+  thr.combat.updateThrows(1);
+  assert.equal(thr.world.playerModel.hp, 100);
+  assert.equal(thr.world.throws.length, 1);
+  assert.equal(thr.world.throws[0].fromPlayer, true, "deflected bottle now belongs to player");
+  assert.ok(thr.world.throws[0].vx > 0, "deflected bottle flies back toward boss");
+});
+
+test("kickable street trash bins bowl through enemies, slam parked cars, and drop a lid or loot on break", () => {
+  rng.seed(33);
+  const { world, combat, events } = makeWorld({
+    enemies: [{ x: 390, y: 460, hp: 100, facing: -1 }, { x: 430, y: 460, hp: 100, facing: -1 }],
+  });
+  world.playerModel.y = 460;
+  const bin = new BinModel({ id: "bin_test", x: 332, y: 452 });
+  world.bins.push(bin);
+
+  // Kick 1 launches bin tumbling across the lane into both enemies
+  strike(world.playerModel, "kick");
+  combat.resolveHits();
+  assert.equal(bin.hp, BIN.hp - 1);
+  assert.ok(bin.rolling, "bin launched into rolling state");
+  assert.ok(events.some(([k, v]) => k === "sound" && v === "binKick"));
+
+  for (let i = 0; i < 45; i++) combat.updateBins(1);
+  assert.equal(world.enemies[0].hp, 100 - BIN.dmg, "first enemy bowled over");
+  assert.equal(world.enemies[1].hp, 100 - BIN.dmg, "second enemy bowled over");
+  assert.equal(world.enemies[0].state, "down");
+  assert.equal(world.bins.length, 1, "bin survives first launch");
+
+  // Kick 2 finishes the bin's durability -> breaks when roll stops and drops lid or loot
+  world.playerModel.x = bin.x - 24;
+  world.playerModel.y = bin.y;
+  strike(world.playerModel, "punch");
+  combat.resolveHits();
+  assert.equal(bin.hp, 0);
+  for (let i = 0; i < 90 && world.bins.length > 0; i++) combat.updateBins(1);
+  assert.equal(world.bins.length, 0, "bin broke after final launch");
+  assert.equal(world.pickups.length, 1, "broken bin dropped lid or loot");
+  const dropped = world.pickups[0].type;
+  assert.ok(dropped === "lid" || LOOT_TABLE.some(([, type]) => type === dropped));
 });

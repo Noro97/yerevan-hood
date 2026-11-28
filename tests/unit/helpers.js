@@ -3,7 +3,7 @@ import { GameModel } from "../../src/models/GameModel.js";
 import { PickupModel } from "../../src/models/PickupModel.js";
 import { CombatSystem } from "../../src/systems/CombatSystem.js";
 
-const LISTS = { enemy: "enemies", crate: "crates", pickup: "pickups", bullet: "bullets", throw: "throws" };
+const LISTS = { enemy: "enemies", crate: "crates", bin: "bins", pickup: "pickups", bullet: "bullets", throw: "throws" };
 
 /** A minimal world for CombatSystem: plain arrays, no views; fx calls are recorded in `events`. */
 export function makeWorld({ player = {}, enemies = [] } = {}) {
@@ -14,6 +14,7 @@ export function makeWorld({ player = {}, enemies = [] } = {}) {
     playerModel: fighter({ x: 300, y: 470, isPlayer: true, ...player }),
     enemies: enemies.map((cfg) => fighter({ x: 340, y: 470, ...cfg })),
     crates: [],
+    bins: [],
     pickups: [],
     bullets: [],
     throws: [],

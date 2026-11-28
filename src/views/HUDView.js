@@ -1,5 +1,6 @@
 import { Container, Graphics, Sprite, Text } from "pixi.js";
 import { W, H, ARM_FONT } from "../core/Constants.js";
+import { STYLE } from "../data/combat.js";
 import { t, weaponLabel, bossLabel, difficultyName } from "../core/i18n.js";
 import { textureManager } from "../core/TextureManager.js";
 import { UIButton } from "./UIButton.js";
@@ -313,7 +314,23 @@ export class HUDView extends Container {
     this.hudBuffs.text = parts.join("  ·  ");
 
     if (gameModel.comboTimer > 0 && gameModel.combo >= 2) {
-      this.hudCombo.text = t("combo", { n: gameModel.combo });
+      const c = gameModel.combo;
+      let styleKey = null;
+      let fill = 0xffb347;
+      if (c >= STYLE.tier3) {
+        styleKey = "styleTier3";
+        fill = 0xffe14a;
+      } else if (c >= STYLE.tier2) {
+        styleKey = "styleTier2";
+        fill = 0xff7b42;
+      } else if (c >= STYLE.tier1) {
+        styleKey = "styleTier1";
+        fill = 0xffcf5c;
+      }
+      this.hudCombo.text = styleKey
+        ? `×${c} · ${t(styleKey)}`
+        : t("combo", { n: c });
+      this.hudCombo.style.fill = fill;
       this.hudCombo.alpha = Math.min(1, gameModel.comboTimer / 30);
       this.hudCombo.visible = true;
     } else {

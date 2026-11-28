@@ -96,12 +96,12 @@ Inspired by the genre classics — Streets of Rage's disposable weapons and food
 | Stick (փայտ) | Melee weapon, 8 swings, long range |
 | Bottle (շիշ) | Melee weapon, 4 swings, breaks |
 | Makarov pistol | 6 rounds, 24 dmg per shot |
-| Trash-can lid (կափարիչ) | Melee weapon that **blocks** frontal hits and bullets |
+| Trash-can lid (կափարիչ) | Melee weapon that **blocks** frontal hits and bullets; **timed swing or snap-turn triggers a Perfect Parry** (0 damage, 0 wear, melee stagger, and **bullet/bottle ricochet**!) |
 | Grandpa's medal | +500 score — the story's prize (wave 9) |
 
-- **Wooden crates & parked Ladas:** crates crack and wobble on the first hit before shattering into random loot; parked Ladas act as solid cover that rock on their suspension, flash headlights/taillights, and trip a car alarm when struck by bullets, throws, or slammed enemies.
-- **Gunners** (red jackets) appear from wave 4: they keep their distance and shoot. Dodge vertically, close the gap — they drop their pistol when beaten.
-- Chain hits for combos (blocked hits don't count); +35 HP between waves, +50 HP and +10 max HP after a boss; bosses always drop loot.
+- **Interactive street props:** **wooden crates** crack and wobble on the first hit before shattering into random loot; **street trash bins** can be kicked or punched down the lane to bowl over enemies and break after two launches to pop off a pickupable **lid** or loot; **parked Ladas** act as solid cover that rock on their suspension, flash headlights/taillights, and trip a car alarm when struck by bullets, throws, rolling bins, or slammed enemies.
+- **Gunners** (red jackets) appear from wave 4: they keep their distance and shoot. Dodge vertically, close the gap, or **ricochet bullets back with a trash-can lid parry** — they drop their pistol when beaten.
+- **Combo finishers & style titles:** `J·J·J` hooks, Sprint Blitz tackles, flying air kicks, final clinch knees, and shoulder throws award bonus finisher score; reaching **×5 / ×10 / ×15** combos unlocks escalating localized style titles (`ՏԱՔԱՑԱՎ! / ԿՈՆԴԻ ԿՐԱԿ! / ԱՆԿԱՍԵԼԻ!`) with milestone bonus points. +35 HP between waves, +50 HP and +10 max HP after a boss; bosses always drop loot.
 
 ## Development & testing
 

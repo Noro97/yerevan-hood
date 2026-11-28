@@ -1,6 +1,6 @@
 import {
-  ATTACKS, WEAPONS, GRAB, COMBAT_DEPTH_BAND, PROJECTILE_DEPTH_BAND, HIT, KNOCKDOWN, COMBO_WINDOW, SCORE, SUPER,
-  BULLET, THROW, LOOT_TABLE, DROPS, PICKUP_EFFECTS, BOSS_SPECIAL, getDifficulty,
+  ATTACKS, WEAPONS, GRAB, COMBAT_DEPTH_BAND, PROJECTILE_DEPTH_BAND, HIT, KNOCKDOWN, COMBO_WINDOW,
+  SCORE, STYLE, PARRY, BIN, SUPER, BULLET, THROW, LOOT_TABLE, DROPS, PICKUP_EFFECTS, BOSS_SPECIAL, getDifficulty,
 } from "../data/combat.js";
 import { BulletModel } from "../models/BulletModel.js";
 import { rng } from "../core/Random.js";
@@ -53,6 +53,46 @@ export class CombatSystem {
     if (this.game.stats) {
       this.game.stats.maxCombo = Math.max(this.game.stats.maxCombo, this.game.combo);
     }
+    this.checkStyleMilestone();
+  }
+
+  /** Awards one-shot style titles & bonus score at ×5 / ×10 / ×15 combo milestones. */
+  checkStyleMilestone() {
+    const c = this.game.combo;
+    const prevTier = this.game.styleTier ?? 0;
+    let tier = prevTier;
+    let bonus = 0;
+    let key = null;
+    let color = 0xffcf5c;
+    let sound = "coin";
+
+    if (c >= STYLE.tier3 && prevTier < 3) {
+      tier = 3;
+      bonus = STYLE.bonus3;
+      key = "styleTier3";
+      color = 0xffe14a;
+      sound = "comboFinisher";
+    } else if (c >= STYLE.tier2 && prevTier < 2) {
+      tier = 2;
+      bonus = STYLE.bonus2;
+      key = "styleTier2";
+      color = 0xff7b42;
+    } else if (c >= STYLE.tier1 && prevTier < 1) {
+      tier = 1;
+      bonus = STYLE.bonus1;
+      key = "styleTier1";
+      color = 0xffcf5c;
+    }
+    if (tier === prevTier || !key) return;
+
+    this.game.styleTier = tier;
+    this.addScore(bonus);
+    this.emit({ type: "style", tier, combo: c, bonus });
+    const p = this.world.playerModel;
+    if (p) {
+      this.fx.popup(p.x, p.y - 118 * p.scaleF, `${tr(key)} +${bonus}`, color, tier >= 3 ? 19 : 17);
+    }
+    this.fx.sound(sound);
   }
 
   recordDamage(target, dmg) {
@@ -162,6 +202,17 @@ export class CombatSystem {
           const wDef = WEAPONS[th.type];
           const rawDmg = th.dmg ?? (wDef ? wDef.throwDmg : THROW.fallbackDamage);
           const dir = Math.sign(th.vx);
+          if (!fromPlayer && this.tryParry(t, dir)) {
+            th.vx = -th.vx * 1.15;
+            th.fromPlayer = true;
+            th.owner = t;
+            th.life = THROW.life;
+            th.prevX = th.x;
+            th.x += Math.sign(th.vx) * 16;
+            this.applyParryReward(t, th.x, th.ry, "parryShout");
+            this.emit({ type: "parry", source: "throw", weapon: th.type, target: t });
+            continue;
+          }
           const blocked = this.tryBlock(t, dir);
           const dmg = blocked ? Math.max(1, Math.round(rawDmg * HIT.blockDamageMul)) : rawDmg;
           const wantsKd = !blocked && th.type !== "pistol";
@@ -196,6 +247,13 @@ export class CombatSystem {
         const c = this.findSweptTarget(crates, prevX, th.x, th.gy, THROW.cratePad);
         if (c) {
           this.hitCrate(c, 2, Math.sign(th.vx) || 1);
+          stopped = true;
+        }
+      }
+      if (!stopped && fromPlayer) {
+        const bin = this.findSweptTarget(this.world.bins ?? [], prevX, th.x, th.gy, THROW.cratePad, (b) => !b.removed);
+        if (bin) {
+          this.kickBin(bin, Math.sign(th.vx) || 1, null, th.owner ?? playerModel, 0.8);
           stopped = true;
         }
       }
@@ -265,6 +323,18 @@ export class CombatSystem {
         );
         if (t) {
           const bulletDir = Math.sign(b.vx);
+          if (!b.fromPlayer && this.tryParry(t, bulletDir)) {
+            b.vx = -b.vx * PARRY.ricochetSpeedMul;
+            b.fromPlayer = true;
+            b.dmg = Math.max(1, Math.round(b.dmg * PARRY.ricochetDmgMul));
+            b.ricocheted = true;
+            b.life = 110;
+            b.prevX = b.x;
+            b.x += Math.sign(b.vx) * 14;
+            this.applyParryReward(t, b.x, b.ry, "parryRicochet");
+            this.emit({ type: "parry", source: "bullet", target: t, bullet: b });
+            continue;
+          }
           const blocked = this.tryBlock(t, bulletDir);
 
           const dmg = blocked ? BULLET.blockedDamage : b.dmg;
@@ -297,6 +367,14 @@ export class CombatSystem {
         const c = this.findSweptTarget(crates, b.prevX, b.x, b.gy, BULLET.cratePad);
         if (c) {
           this.hitCrate(c, 2, Math.sign(b.vx) || 1);
+          dead = true;
+          b.removed = true;
+        }
+      }
+      if (!dead && b.fromPlayer) {
+        const bin = this.findSweptTarget(this.world.bins ?? [], b.prevX, b.x, b.gy, BULLET.cratePad, (bn) => !bn.removed);
+        if (bin) {
+          this.kickBin(bin, Math.sign(b.vx) || 1, null, playerModel, 0.7);
           dead = true;
           b.removed = true;
         }
@@ -581,7 +659,8 @@ export class CombatSystem {
 
     this.game.super = Math.min(SUPER.max, this.game.super + (isFinal ? SUPER.gainHeavy : SUPER.gainPunch));
     this.bumpCombo();
-    this.addScore(isFinal ? SCORE.kick : SCORE.punch);
+    if (isFinal && this.game.stats) this.game.stats.finishers++;
+    this.addScore(isFinal ? SCORE.finisher : SCORE.punch);
     if (killed) this.onKill(e);
     return true;
   }
@@ -625,7 +704,8 @@ export class CombatSystem {
 
     this.game.super = Math.min(SUPER.max, this.game.super + SUPER.gainHeavy);
     this.bumpCombo();
-    this.addScore(SCORE.kick);
+    if (this.game.stats) this.game.stats.finishers++;
+    this.addScore(SCORE.finisher);
     if (killed) this.onKill(e);
     return true;
   }
@@ -727,8 +807,9 @@ export class CombatSystem {
         }
       }
       const crateHit = atk.isPlayer && this.hitCratesInReach(atk, hit);
+      const binHit = atk.isPlayer && this.hitBinsInReach(atk, hit);
 
-      if (landed || crateHit) atk.hitDone = true;
+      if (landed || crateHit || binHit) atk.hitDone = true;
       if (landed && atk.isPlayer && hit.weapon) this.wearWeapon(atk, hit.weapon, landed);
     }
     this.resolveBowlingHits();
@@ -753,6 +834,29 @@ export class CombatSystem {
     return dx >= -tRadius * HIT.reachBehind && dx <= hit.range + tRadius * HIT.reachAhead;
   }
 
+  /** True when the player actively times a lid swing or snap-turn into a frontal attack. */
+  tryParry(t, incomingDir) {
+    if (!t?.isParrying?.()) return false;
+    return t.facing === -incomingDir;
+  }
+
+  /** Shared perfect-parry reward: zero damage, zero lid wear, hitstop, combo/score/super & cyan flash. */
+  applyParryReward(t, x, y, labelKey) {
+    this.markBlocked(t);
+    t.parryWindow = 0;
+    if (t.state === "attack") t.hitDone = true;
+    t.invul = Math.max(t.invul, 14);
+    this.world.hitstop = PARRY.hitstop;
+    this.game.super = Math.min(SUPER.max, this.game.super + PARRY.superGain);
+    this.bumpCombo();
+    this.addScore(SCORE.parry);
+    if (this.game.stats) this.game.stats.parries++;
+    this.fx.spark(x, y, true, 0x7ef3ff);
+    this.fx.particles("ring", x, y, { color: 0x7ef3ff, scale: 1.75, life: 14 });
+    this.fx.popup(t.x, t.y - 95 * t.scaleF, tr(labelKey), 0x7ef3ff, 17);
+    this.fx.sound("parry");
+  }
+
   /** Checks frontal shield block (shielder or lid) and wears the player's lid on block. */
   tryBlock(t, incomingDir) {
     if (t.state === "down") return false;
@@ -769,6 +873,20 @@ export class CombatSystem {
   }
 
   landHit(atk, hit, t) {
+    const hitX = (atk.x + t.x) / 2;
+    const hitY = t.y - 42 * t.scaleF;
+
+    // Active lid swing or snap-turn perfect parry staggers melee attackers wide open
+    if (!atk.isPlayer && this.tryParry(t, atk.facing)) {
+      atk.hitDone = true;
+      atk.applyHit(0, -atk.facing, PARRY.counterKb, false);
+      atk.hurtTimer = Math.max(atk.hurtTimer, PARRY.staggerFrames);
+      atk.cooldown = Math.max(atk.cooldown, 30);
+      this.applyParryReward(t, hitX, hitY, "parryShout");
+      this.emit({ type: "parry", source: "melee", kind: hit.kind, attacker: atk, target: t });
+      return;
+    }
+
     let kd = this.rollKnockdown(atk, hit, t);
 
     // shielders or fighters equipped with a trash lid block frontal hits
@@ -786,8 +904,7 @@ export class CombatSystem {
       type: blocked ? "block" : "hit", source: "melee", kind: hit.kind, weapon: hit.weapon?.kind ?? null,
       attacker: atk, target: t, dmg, z, knockdown: kd, killed,
     });
-    const hitX = (atk.x + t.x) / 2;
-    const hitY = t.y - 42 * t.scaleF;
+    const isFinisher = atk.isPlayer && !blocked && (hit.kind === "hook" || hit.kind === "blitz" || Boolean(atk.airKick));
     if (blocked) {
       this.markBlocked(t);
       this.fx.spark(hitX, hitY, false, 0xb9c2cc);
@@ -798,10 +915,10 @@ export class CombatSystem {
       this.fx.spark(hitX, hitY, hit.kind !== "punch");
       this.fx.popup(
         t.x, t.y - 75 * t.scaleF, `-${dmg}`,
-        atk.isPlayer ? (hit.kind === "punch" ? 0xffe7b0 : 0xffb347) : 0xff6a5e,
+        atk.isPlayer ? (isFinisher ? 0xffe14a : hit.kind === "punch" ? 0xffe7b0 : 0xffb347) : 0xff6a5e,
+        isFinisher ? 17 : 15,
       );
       const wKind = hit.weapon?.kind;
-      const isFinisher = atk.isPlayer && (hit.kind === "hook" || hit.kind === "blitz");
       const hitSfx = wKind === "stick" ? "woodHit"
         : wKind === "bottle" ? "bottleHit"
         : wKind === "lid" ? "clang"
@@ -824,7 +941,8 @@ export class CombatSystem {
       if (!blocked) {
         this.game.super = Math.min(SUPER.max, this.game.super + (hit.kind === "punch" ? SUPER.gainPunch : SUPER.gainHeavy));
         this.bumpCombo();
-        this.addScore(hit.kind === "kick" ? SCORE.kick : SCORE.punch);
+        if (isFinisher && this.game.stats) this.game.stats.finishers++;
+        this.addScore(isFinisher ? SCORE.finisher : hit.kind === "kick" ? SCORE.kick : SCORE.punch);
       }
       if (killed) this.onKill(t);
     } else if (killed) {
@@ -858,5 +976,135 @@ export class CombatSystem {
       any = true;
     }
     return any;
+  }
+
+  /** Launches any interactive Kond street trash bins within melee reach. */
+  hitBinsInReach(atk, hit) {
+    const bins = this.world.bins;
+    if (!bins?.length || atk.z > HIT.crateMaxZ * atk.scaleF) return false;
+    let any = false;
+    const laneTol = COMBAT_DEPTH_BAND * atk.scaleF + 6;
+    for (const b of [...bins]) {
+      if (b.removed) continue;
+      if (Math.abs(b.y - atk.y) > laneTol) continue;
+      const dx = (b.x - atk.x) * atk.facing;
+      if (dx < -HIT.crateReachBehind * atk.scaleF || dx > hit.range + HIT.crateReachAhead * atk.scaleF) continue;
+      this.kickBin(b, atk.facing, atk.y, atk);
+      any = true;
+    }
+    return any;
+  }
+
+  kickBin(bin, dir = 1, kickerY = null, attacker = null, speedMul = 1) {
+    const bounds = this.world.getFloorBounds?.() ?? null;
+    if (!bin.kick(dir, kickerY, bounds, speedMul)) return false;
+    this.fx.spark(bin.x, bin.y - 20, true, 0xc8d4e0);
+    this.fx.particles("dust", bin.x, bin.y, 5);
+    this.fx.sound("binKick");
+    this.world.hitstop = Math.max(this.world.hitstop ?? 0, HIT.hitstopPunch);
+    this.emit({ type: "bin", action: "kick", target: bin, attacker, dir: Math.sign(dir) || 1, hp: bin.hp });
+    return true;
+  }
+
+  breakBin(bin) {
+    this.fx.spark(bin.x, bin.y - 18, true, 0xc8d4e0);
+    this.fx.particles("debris", bin.x, bin.y);
+    this.fx.sound("clang");
+    this.emit({ type: "bin", action: "break", target: bin });
+    this.world.despawn("bin", bin);
+    const drop = rng.next() < BIN.lidDropChance ? "lid" : this.lootRoll();
+    this.world.spawnPickup(bin.x, bin.y, drop);
+  }
+
+  /** Advances kicked trash bins, resolves crowd bowling, crate smashes, parked-car slams & loot drops. */
+  updateBins(dt) {
+    const bins = this.world.bins;
+    if (!bins?.length) return;
+    const { enemies, crates, playerModel } = this.world;
+    const obstacles = this.getObstacles();
+    const minX = (this.world.activeMinX ?? 0) + 22;
+    const maxX = (this.world.activeMaxX ?? 5040) - 22;
+
+    for (let i = bins.length - 1; i >= 0; i--) {
+      const bin = bins[i];
+      const prevX = bin.x;
+      bin.update(dt);
+
+      if (bin.rolling && bin.fromPlayer) {
+        const dir = Math.sign(bin.vx) || 1;
+        for (const e of enemies) {
+          if (!e.vulnerable || e.z > 28 * e.scaleF || bin.hitIds.has(e.id)) continue;
+          const maxXDist = BIN.radius * e.scaleF;
+          const maxYDist = COMBAT_DEPTH_BAND * e.scaleF;
+          if (Math.abs(e.x - bin.x) > maxXDist || Math.abs(e.y - bin.y) > maxYDist) continue;
+          bin.hitIds.add(e.id);
+          const dmg = Math.round(BIN.dmg * (playerModel?.power ?? 1));
+          const kd = !(e.boss && rng.next() < KNOCKDOWN.bossResist);
+          const z = e.z;
+          const killed = e.applyHit(dmg, dir, BIN.kb, kd);
+          this.recordDamage(e, dmg);
+          this.emit({
+            type: "hit", source: "bin", kind: "bin", weapon: null,
+            attacker: playerModel, target: e, dmg, z, knockdown: kd, killed,
+          });
+          this.fx.spark(e.x, e.y - 38 * e.scaleF, true, 0xc8d4e0);
+          this.fx.popup(e.x, e.y - 78 * e.scaleF, `-${dmg}`, 0xffb347, 16);
+          this.fx.sound("bowling");
+          this.fx.particles("puff", e.x, e.y - 36 * e.scaleF);
+          this.game.super = Math.min(SUPER.max, this.game.super + SUPER.gainHeavy);
+          this.bumpCombo();
+          this.addScore(SCORE.binBowl);
+          if (killed) this.onKill(e);
+          bin.vx *= 0.84;
+          bin.vz = Math.max(bin.vz, 2.0);
+        }
+
+        const c = this.findSweptTarget(crates, prevX, bin.x, bin.y, 18);
+        if (c) {
+          this.hitCrate(c, 2, dir);
+        }
+
+        const obs = findSweptPropHit(prevX, bin.x, bin.y, 12, obstacles);
+        if (obs) {
+          bin.x = dir > 0 ? obs.left - 14 : obs.right + 14;
+          bin.vx = 0;
+          this.fx.spark(bin.x, bin.y - 22, true, 0xc8d4e0);
+          this.fx.sound("clang");
+          this.fx.propHit?.(obs.id, dir);
+          if (bin.hp <= 0) {
+            bin.broken = true;
+            bin.removed = true;
+          }
+        }
+      }
+
+      if (!bin.removed) {
+        if (bin.x < minX) {
+          bin.x = minX;
+          if (bin.vx < 0) {
+            bin.vx = bin.hp <= 0 ? 0 : -bin.vx * 0.35;
+            this.fx.sound("clang");
+            if (bin.hp <= 0) {
+              bin.broken = true;
+              bin.removed = true;
+            }
+          }
+        } else if (bin.x > maxX) {
+          bin.x = maxX;
+          if (bin.vx > 0) {
+            bin.vx = bin.hp <= 0 ? 0 : -bin.vx * 0.35;
+            this.fx.sound("clang");
+            if (bin.hp <= 0) {
+              bin.broken = true;
+              bin.removed = true;
+            }
+          }
+        }
+      }
+
+      if (bin.removed) {
+        this.breakBin(bin);
+      }
+    }
   }
 }

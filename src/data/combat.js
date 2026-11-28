@@ -94,9 +94,47 @@ export const SCORE = {
   punch: 10,
   kick: 15,
   ranged: 20,
+  finisher: 25,
+  parry: 40,
+  binBowl: 25,
   kill: 100,
   killPerWave: 20,
   bossKill: 300,
+};
+
+// Combo milestone style titles & score bonuses (awarded once per combo streak).
+export const STYLE = {
+  tier1: 5,
+  bonus1: 50,
+  tier2: 10,
+  bonus2: 120,
+  tier3: 15,
+  bonus3: 250,
+};
+
+// Active trash-can lid parry timing (lid swing frames or snap-turn toward threat).
+export const PARRY = {
+  swingWindow: 12,
+  turnWindow: 10,
+  hitstop: 6,
+  staggerFrames: 34,
+  counterKb: 6,
+  ricochetSpeedMul: 1.35,
+  ricochetDmgMul: 2.5,
+  superGain: 14,
+};
+
+// Interactive kickable Kond street trash bins (spawned from level.props type="bin").
+export const BIN = {
+  hp: 2,
+  kickSpeed: 9.2,
+  hopVz: 4.2,
+  friction: 0.945,
+  minRollSpeed: 1.6,
+  dmg: 18,
+  kb: 9,
+  radius: 34,
+  lidDropChance: 0.55,
 };
 
 export const SUPER = {
@@ -241,7 +279,7 @@ export function getDifficulty(id = "normal") {
 }
 
 const TABLES = {
-  ATTACKS, AIR_KICK, WEAPONS, RUN, GRAB, HIT, KNOCKDOWN, SCORE, SUPER, BULLET, THROW,
+  ATTACKS, AIR_KICK, WEAPONS, RUN, GRAB, HIT, KNOCKDOWN, SCORE, STYLE, PARRY, BIN, SUPER, BULLET, THROW,
   LOOT_TABLE, DROPS, PICKUP_EFFECTS, RECOIL, TELEGRAPH, BOSS_SPECIAL, AI, DIFFICULTIES,
 };
 

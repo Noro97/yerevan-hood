@@ -82,9 +82,14 @@ weapon loses one use per swing however many enemies it hits.
   can be juggled by ground attacks while airborne (up to near the top of its arc).
 - **Knockdowns** are rolled per hit (player kicks, hooks and stick hits; enemy kicks;
   boss attacks; grapplers always slam). Bosses often resist being floored.
-- **Blocks:** shielders, and the player holding a trash-can lid, block frontal melee
-  hits, bullets, and thrown weapons — chip damage only, no knockdown, a steel-blue flash
-  and a grey `-N ԿԼԱՆԿ!` popup. A block feeds no combo, score or super meter.
+- **Blocks & Perfect Lid Parry (`PARRY`):** shielders, and the player holding a trash-can lid,
+  block frontal melee hits, bullets, and thrown weapons — chip damage only, no knockdown,
+  a steel-blue flash and a grey `-N ԿԼԱՆԿ!` popup (a passive block feeds no combo, score,
+  or super). When Davo holds a **lid** and actively times a frontal **lid swing** (`J`,
+  within `PARRY.swingWindow`) or **snap-turns** toward an incoming threat (`PARRY.turnWindow`),
+  he executes a **Perfect Parry**: 0 damage, 0 lid wear, `SCORE.parry` + super meter,
+  extended hit-stop, and cyan shockwave — **ricocheting enemy bullets back** (`2.5×` damage),
+  **deflecting enemy thrown bottles**, or **staggering melee attackers** wide open.
 - **Feedback:** pooled impact sparks, expanding shockwave rings on heavy hits/finishers/supers,
   bouncing brass pistol casings, sheet-mode afterimages on `blitz`/`roll`/`super`, impact
   puffs, hit-stop, **KO slow-mo** (`GameModel.koSlowMo`, `0.3×` time dilation + zoom punch on
@@ -112,7 +117,7 @@ one table in `src/data/items.js`.
 | Stick (ՓԱՅՏ) | melee, limited swings | longest melee reach, extra depth lane, often floors |
 | Bottle (ՇԻՇ) | melee, few swings | thrown, it always **shatters** and floors the target |
 | Makarov (ՄԱԿԱՐՈՎ) | 6 rounds | J fires a bullet; held at the low ready, levelled when firing |
-| Trash-can lid (ԿԱՓԱԿ) | melee, limited uses | **blocks** frontal hits and bullets; each block costs a use |
+| Trash-can lid (ԿԱՓԱԿ) | melee, limited uses | **blocks** frontal hits and bullets (passive costs 1 use); timed swing / snap-turn performs a **Perfect Parry** (0 wear, melee stagger, bullet/bottle ricochet) |
 
 - **E throws** the held weapon. Bottles shatter; other weapons land as pickups that
   keep their remaining uses / ammo.
@@ -134,10 +139,15 @@ one table in `src/data/items.js`.
 | Medal | +500 score (story reward, wave 9) |
 | Stick / Bottle / Pistol / Lid | Equip the weapon |
 
-Loot comes from a weighted table (`LOOT_TABLE`) via crate breaks and enemy kills
+Loot comes from a weighted table (`LOOT_TABLE`) via crate breaks, broken street bins, and enemy kills
 (drop chance grows with the wave, capped); bosses always drop. **Crates** break after
 two punches, or one bullet or thrown weapon; a non-breaking hit triggers a hollow
 `woodHit` thud, hit flash, directional recoil wobble, and visible crack lines.
+**Interactive street trash bins (`BinModel` / `BinView`, spawned from `level.props` `type="bin"`):**
+striking or shooting a Kond curb bin launches it tumbling down the combat lane (`BIN`),
+bowling over enemies for knockdown + `SCORE.binBowl`, smashing crates in its path, tripping
+parked Lada alarms on impact, and shattering after `BIN.hp` launches to drop a **lid**
+(`BIN.lidDropChance`) or random loot.
 
 ### 3.5 Waves & difficulty
 `GameplayScene.fillSpawnQueue(n)` builds each wave; enemies trickle in with at most
@@ -168,14 +178,18 @@ two punches, or one bullet or thrown weapon; a non-breaking hit triggers a hollo
   Studio's Balance tab. Scales wave enemy HP, attack & projectile power, AI attack
   cooldowns, between-wave healing, and score multiplier (`Normal` is `1.0×` across the
   board; Easy/Hard show a compact badge next to Wave in the HUD).
-- **Combos, super & arcade rank (`S / A / B / C`):** Points for punches, kicks and ranged
-  hits; kills give a base plus a per-wave bonus (more for bosses); coins and the medal add
-  score. The combo counter grows with every landed (not blocked) hit and resets after a
-  short window; the HUD shows `×N COMBO!` from 2. Landed hits also charge the **ԿԱՅԾԱԿ**
-  meter; the super hits everything within its radius around Davo for heavy damage and
-  knockdown. `GameModel.stats` tracks KOs, max combo, damage taken, damage dealt, and
-  elapsed play time; `computeRunRank()` grades every finished run (`S` / `A` / `B` / `C`)
-  on Game Over and Victory alongside the top-5 leaderboard.
+- **Combos, finishers, style titles, super & arcade rank (`S / A / B / C`):** Points for punches,
+  kicks, ranged hits, **combo finishers** (`SCORE.finisher` on `hook`, `blitz`, flying `airKick`,
+  final clinch `knee`, and `grabThrow`), perfect lid parries (`SCORE.parry`), and trash-bin
+  bowling (`SCORE.binBowl`); kills give a base plus a per-wave bonus (more for bosses); coins and
+  the medal add score. The combo counter grows with every landed (not blocked) hit and resets
+  after a short window; hitting **×5 / ×10 / ×15** milestones (`STYLE`) triggers one-shot
+  localized style titles (`ՏԱՔԱՑԱՎ! / ԿՈՆԴԻ ԿՐԱԿ! / ԱՆԿԱՍԵԼԻ!`), bonus score, and escalating
+  HUD combo styling. Landed hits also charge the **ԿԱՅԾԱԿ** meter; the super hits everything
+  within its radius around Davo for heavy damage and knockdown. `GameModel.stats` tracks KOs,
+  max combo, finishers, parries, damage taken, damage dealt, and elapsed play time;
+  `computeRunRank()` grades every finished run (`S` / `A` / `B` / `C`) on Game Over and Victory
+  alongside the top-5 leaderboard.
 
 ### 3.7 Physics
 A lightweight 2.5D model on `FighterModel`:
@@ -242,9 +256,9 @@ A lightweight 2.5D model on `FighterModel`:
 ### 3.9 Audio
 `SoundManager` (singleton `sfx`) synthesizes every sound effect with oscillators and a
 cached filtered-noise buffer (`swing`, `hit`, `heavyHit`, `comboFinisher`, `woodHit`,
-`bottleHit`, `grab`, `grabThrow`, `grabBreak`, `bowling`, `clang`, `carAlarm`, `gunshot`,
-`crateBreak`, `glassBreak`, `coin`, `pickup`, `super`, `hurt`, `ko`, `koSlowMo`,
-`enrageRoar`, `wave`) plus five procedural WebAudio BGM grooves (`BGM_TRACKS`): three
+`bottleHit`, `grab`, `grabThrow`, `grabBreak`, `bowling`, `binKick`, `clang`, `parry`,
+`carAlarm`, `gunshot`, `crateBreak`, `glassBreak`, `coin`, `pickup`, `super`, `hurt`,
+`ko`, `koSlowMo`, `enrageRoar`, `wave`) plus five procedural WebAudio BGM grooves (`BGM_TRACKS`): three
 16-step chapter street tracks (dusk / night / dawn with an **Armenian dhol** percussion
 layer) and two 32-step **Boss themes** (`boss` and faster `bossEnraged`) featuring a
 synthesized **Armenian duduk** double-reed lead (with formant filter, pitch scoop,
@@ -270,11 +284,11 @@ src/data/                  # combat.js (tuning defaults + live API), enemies.js 
                            # bosses, wave queue), items.js (size table), level.js (street
                            # layout), tuning/*.js (studio-saved overrides)
 src/models/                # pure state + logic, no Pixi: GameModel, FighterModel (physics,
-                           # state machine, AI), BulletModel, CrateModel, PickupModel
-src/systems/CombatSystem.js  # hits, blocks, knockdowns, bullets, throws, super, kills, loot
+                           # state machine, AI), BulletModel, CrateModel, BinModel, PickupModel
+src/systems/CombatSystem.js  # hits, blocks, lid parry/ricochet, bins, knockdowns, bullets, throws, super, kills, loot
 src/systems/obstacles.js     # solid 2.5D prop collision (parked cars), AI detour, projectile cover
 src/views/                 # Pixi rendering driven by models: BackgroundView, FighterView,
-                           # PickupView, CrateView, BulletView, HUDView, DialogueView,
+                           # PickupView, CrateView, BinView, BulletView, HUDView, DialogueView,
                            # OverlayView, UIButton, PopupLayer, ParticleSystem
 src/scenes/                # TitleScene, GameplayScene (the controller: waves, spawns, input,
                            # camera, pause/mute, wiring models ↔ views ↔ CombatSystem)

@@ -40,6 +40,8 @@ test("SoundManager switches chapter/boss tracks and runs new combat accents safe
     sm.koSlowMo(true);
     sm.enrageRoar();
     sm.grabBreak();
+    sm.parry();
+    sm.binKick();
     sm.carAlarm();
     sm.playDuduk(440, 0.3);
   });

@@ -1,6 +1,6 @@
 import { rng } from "../core/Random.js";
 import { GRAVITY, JUMP_VEL, BASE_SPEED, CHAR_SCALE, FLOOR_TOP, FLOOR_BOTTOM, WORLD_W } from "../core/Constants.js";
-import { ATTACKS, AIR_KICK, AI, BOSS_SPECIAL, COMBAT_DEPTH_BAND, GRAB, HIT, RECOIL, RUN, TELEGRAPH } from "../data/combat.js";
+import { ATTACKS, AIR_KICK, AI, BOSS_SPECIAL, COMBAT_DEPTH_BAND, GRAB, HIT, PARRY, RECOIL, RUN, TELEGRAPH } from "../data/combat.js";
 import { steerAroundObstacles } from "../systems/obstacles.js";
 
 const DEFAULT_BOUNDS = { top: FLOOR_TOP, bottom: FLOOR_BOTTOM, left: 40, right: WORLD_W - 40 };
@@ -45,6 +45,7 @@ export class FighterModel {
     this.deadTimer = 0;
     this.flash = 0;
     this.blockFlash = 0;
+    this.parryWindow = 0; // Active lid snap-turn parry frames
     this.invul = 0; // Mercy invulnerability frames (player only)
     this.kbX = 0;
 
@@ -123,6 +124,16 @@ export class FighterModel {
 
   get canAct() {
     return this.z <= 0 && (this.state === "idle" || this.state === "walk" || this.state === "run") && this.cooldown <= 0;
+  }
+
+  /** True during active lid-bash startup or a fresh snap-turn toward a frontal threat. */
+  isParrying() {
+    if (!this.isPlayer || !this.alive || !this.weapon?.def?.shield) return false;
+    if (this.state === "down" || this.state === "hurt" || this.state === "rise" || this.state === "roll") return false;
+    if (this.parryWindow > 0) return true;
+    return this.state === "attack"
+      && (this.attackKind === "punch" || this.attackKind === "hook")
+      && this.attackTimer <= PARRY.swingWindow;
   }
 
   resetSprint() {
@@ -572,6 +583,7 @@ export class FighterModel {
     if (this.cooldown > 0) this.cooldown -= dt;
     if (this.flash > 0) this.flash -= dt;
     if (this.blockFlash > 0) this.blockFlash -= dt;
+    if (this.parryWindow > 0) this.parryWindow = Math.max(0, this.parryWindow - dt);
     if (this.invul > 0) this.invul -= dt;
     if (this.chainWindow > 0) this.chainWindow -= dt;
     if (this.rollCd > 0) this.rollCd -= dt;
@@ -612,7 +624,13 @@ export class FighterModel {
       case "walk":
       case "run": {
         const moving = this.moveX !== 0 || this.moveY !== 0;
-        if (this.moveX !== 0) this.facing = Math.sign(this.moveX);
+        if (this.moveX !== 0) {
+          const nextFacing = Math.sign(this.moveX);
+          if (this.isPlayer && this.weapon?.def?.shield && nextFacing !== this.facing) {
+            this.parryWindow = PARRY.turnWindow;
+          }
+          this.facing = nextFacing;
+        }
         if (this.running && (this.moveX !== this.runDir || this.z > 0)) {
           this.running = false;
           this.runDir = 0;

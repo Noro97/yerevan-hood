@@ -31,6 +31,7 @@ export class LevelPanel {
 
   apply() {
     this.scene.bg.applyLevel();
+    this.scene.syncBinsFromLevel?.();
     this.studio.redraw();
   }
 
@@ -139,6 +140,22 @@ export class LevelPanel {
     const prop = [...bg.propsList].reverse().find((pr) => hit(pr.sprite));
     if (prop) {
       this.dragging = { cfg: prop.cfg, apply: () => bg.placeProp(prop) };
+      return true;
+    }
+    const bin = [...(this.scene.bins ?? [])].reverse().find((b) => {
+      const v = this.scene.binViews?.get(b);
+      return v && b.cfg && hit(v.sprite);
+    });
+    if (bin) {
+      const view = this.scene.binViews.get(bin);
+      this.dragging = {
+        cfg: bin.cfg,
+        apply: () => {
+          bin.x = bin.cfg.x;
+          bin.y = bin.cfg.y;
+          view?.updateView(0, bin);
+        },
+      };
       return true;
     }
     const index = bg.buildings.map((s, i) => [s, i]).reverse().find(([s]) => hit(s))?.[1];

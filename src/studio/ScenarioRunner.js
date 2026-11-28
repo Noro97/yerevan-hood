@@ -174,6 +174,9 @@ export class ScenarioRunner {
       crate(x, y = scene.playerModel.y) {
         return scene.spawnCustomCrate(x, y);
       },
+      bin(x, y = scene.playerModel.y) {
+        return scene.spawnCustomBin(x, y);
+      },
       pickup(type, x, y = scene.playerModel.y) {
         return scene.spawnCustomPickup(type, x, y);
       },

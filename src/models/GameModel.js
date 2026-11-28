@@ -7,6 +7,8 @@ const EMPTY_STATS = () => ({
   damageTaken: 0,
   damageDealt: 0,
   elapsedFrames: 0,
+  finishers: 0,
+  parries: 0,
 });
 
 /**
@@ -55,6 +57,7 @@ export class GameModel {
     this.score = 0;
     this.combo = 0;
     this.comboTimer = 0;
+    this.styleTier = 0;
     this.stats = EMPTY_STATS();
 
     this.buffs = {
@@ -87,6 +90,7 @@ export class GameModel {
     this.score = 0;
     this.combo = 0;
     this.comboTimer = 0;
+    this.styleTier = 0;
     this.stats = EMPTY_STATS();
     this.buffs.speed = 0;
     this.buffs.rage = 0;
