@@ -1200,4 +1200,47 @@ export const SCENARIOS = [
       t.ok(s.memo.sawSlowMo, "final enemy KO triggered KO slow-mo");
     },
   },
+  {
+    id: "ui.difficulty-and-rank",
+    group: "UI",
+    title: "Hard difficulty scales wave enemy HP/power and Victory renders S/A/B/C rank with stats",
+    frames: 5,
+    setup(s) {
+      s.scene.game.difficulty = "hard";
+      s.scene.game.wave = 9;
+      s.scene.game.score = 7200;
+      s.scene.game.stats = { kos: 42, maxCombo: 15, damageTaken: 85, damageDealt: 1800, elapsedFrames: 12000 };
+      const scaled = s.scene.createEnemy({ paletteKey: "thug1", hp: 40, power: 1.0, aiCool: 60 }, 520, 460);
+      s.memo.scaledHp = scaled.hp;
+      s.memo.scaledPower = scaled.power;
+      s.scene.showVictory();
+    },
+    check(t, s) {
+      t.equal(s.memo.scaledHp, 50, "hard difficulty scales wave enemy HP by 1.25x");
+      t.atLeast(s.memo.scaledPower, 1.29, "hard difficulty scales wave enemy power by 1.3x");
+      t.equal(s.scene.lastRunMeta?.grade?.rank, "S", "clean wave 9 hard victory awards S rank");
+      t.equal(s.scene.overlay.navButtons.length, 3, "Victory overlay registers 3 navigable buttons");
+    },
+  },
+  {
+    id: "ui.pause-gamepad-nav",
+    group: "UI",
+    title: "D-pad/Arrows move focus across Pause buttons and A/Space activates the focused button",
+    frames: 10,
+    input: [
+      { at: 1, press: ["Escape"] },
+      { at: 3, press: ["ArrowRight"] },
+      { at: 5, press: ["ArrowLeft"] },
+      { at: 7, press: ["Space"] },
+    ],
+    onFrame(s, f) {
+      if (f === 4) s.memo.movedFocus = s.scene.overlay.focusIndex;
+      if (f === 6) s.memo.backFocus = s.scene.overlay.focusIndex;
+    },
+    check(t, s) {
+      t.equal(s.memo.movedFocus, 1, "ArrowRight moved pause focus to Restart");
+      t.equal(s.memo.backFocus, 0, "ArrowLeft returned pause focus to Continue");
+      t.equal(s.scene.paused, false, "Space/Gamepad A activated Continue and resumed");
+    },
+  },
 ];

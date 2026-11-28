@@ -1,0 +1,17 @@
+{
+  "name": "Yerevan Hood Pad",
+  "short_name": "Hood Pad",
+  "start_url": "/",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#120d1d",
+  "theme_color": "#120d1d",
+  "icons": [
+    {
+      "src": "/pad/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

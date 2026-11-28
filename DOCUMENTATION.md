@@ -55,11 +55,13 @@ Each chapter shifts the lighting mood (dusk → night → dawn).
 
 - **Gamepad API (`InputManager.pollGamepad`):** standard controller layout polled per
   real-time frame (skipped during synchronous `app.step()` replays for determinism):
-  Left Stick / D-pad move, X punch/fire, B kick, A jump/confirm, Y throw, RB/RT dodge
-  roll, LB/LT super, Start pause, Select restart.
-- **Touch controls (`src/core/TouchControls.js`):** auto-enabled on coarse-pointer
-  mobile/tablet devices (or with `?touch` in production `index.html`; never mounted in
-  `studio.html`) with an 8-way thumbstick D-pad and arcade action cluster.
+  Left Stick / D-pad move (and navigate Title, Pause, Game Over, and Victory menus),
+  X punch/fire/confirm, B kick/back, A jump/confirm, Y throw, RB/RT dodge roll,
+  LB/LT super, Start pause, Select restart.
+- **Wireless Phone Gamepad (`npm run pad` → `scripts/pad_server.mjs` + `pad/` + `src/core/RemoteGamepad.js`):**
+  - The game itself (`index.html`) targets **desktop browsers only** (no on-screen mobile touch overlay).
+  - Running `npm run pad` starts a zero-dependency LAN WebSocket microservice on port `8125` (`TCP_NODELAY`, 4-byte binary bitmask packets in `src/core/padProtocol.js`) and prints a terminal QR code (plus a browser QR pairing page at `http://127.0.0.1:8125/pair`).
+  - Opening `http://<MAC-LAN-IP>:8125/` on a phone turns the phone screen into a dedicated low-latency (~2–5 ms LAN) landscape arcade controller (floating 8-way stick with sprint rim, localized `ՀԱՅ` / `РУС` / `ENG` action buttons, Wake Lock, live RTT ping, rumble/LED feedback, and automatic zero-key release on disconnect). Disabled in `?test` and Studio so replays remain 100% deterministic.
 
 **Combo string & Combat 2.0:** `J·J·J` supports recovery **hit-cancels** (`ATTACKS.punch.cancelFrom`) into `punch → punch → hook`; holding a melee weapon applies its reach and adds the hook finisher bonus on the 3rd hit. Double-tapping left/right engages **sprint** (`RUN`, capped with Tan speed boost) and `run + J` launches a knockdown **Blitz** shoulder tackle. Walking unarmed into a standing enemy auto-clinches into a **grab** (`GRAB`), showing a contextual HUD prompt (`J` knees, `K` / `←J` bowling-pin shoulder throw through crowds).
 
@@ -160,12 +162,20 @@ two punches, or one bullet or thrown weapon; a non-breaking hit triggers a hollo
   (`state = "telegraph"`) before executing. Off-screen living enemies show directional
   `◀ N` / `N ▶` edge indicators on the HUD.
 
-### 3.6 Scoring, combos & super
-Points for punches, kicks and ranged hits; kills give a base plus a per-wave bonus
-(more for bosses); coins and the medal add score. The combo counter grows with every
-landed (not blocked) hit and resets after a short window; the HUD shows `×N COMBO!`
-from 2. Landed hits also charge the **ԿԱՅԾԱԿ** meter; the super hits everything
-within its radius around Davo for heavy damage and knockdown.
+### 3.6 Scoring, difficulty, combos, ranks & super
+- **Difficulty modes (`DIFFICULTIES` in `src/data/combat.js`):** selectable on the Title
+  screen (`Easy` / `Normal` / `Hard`, persisted in `localStorage`) and editable live in
+  Studio's Balance tab. Scales wave enemy HP, attack & projectile power, AI attack
+  cooldowns, between-wave healing, and score multiplier (`Normal` is `1.0×` across the
+  board; Easy/Hard show a compact badge next to Wave in the HUD).
+- **Combos, super & arcade rank (`S / A / B / C`):** Points for punches, kicks and ranged
+  hits; kills give a base plus a per-wave bonus (more for bosses); coins and the medal add
+  score. The combo counter grows with every landed (not blocked) hit and resets after a
+  short window; the HUD shows `×N COMBO!` from 2. Landed hits also charge the **ԿԱՅԾԱԿ**
+  meter; the super hits everything within its radius around Davo for heavy damage and
+  knockdown. `GameModel.stats` tracks KOs, max combo, damage taken, damage dealt, and
+  elapsed play time; `computeRunRank()` grades every finished run (`S` / `A` / `B` / `C`)
+  on Game Over and Victory alongside the top-5 leaderboard.
 
 ### 3.7 Physics
 A lightweight 2.5D model on `FighterModel`:

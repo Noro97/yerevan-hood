@@ -1,3 +1,5 @@
+import { maskToCodes } from "./padProtocol.js";
+
 const STICK_ENGAGE = 0.40;
 const STICK_RELEASE = 0.22;
 
@@ -40,9 +42,9 @@ export class InputManager {
     this.keys = new Set();
     this.justPressed = new Set();
     this.physicalKeys = new Set();
-    this.touchKeys = new Set();
+    this.remoteKeys = new Set();
     this.padKeys = new Set();
-    this.touchSprintDir = 0;
+    this.remoteSprintDir = 0;
 
     this.onKeyDown = (e) => {
       if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) {
@@ -61,16 +63,17 @@ export class InputManager {
 
     this.onKeyUp = (e) => {
       this.physicalKeys.delete(e.code);
-      if (!this.touchKeys.has(e.code) && !this.padKeys.has(e.code)) {
+      if (!this.remoteKeys.has(e.code) && !this.padKeys.has(e.code)) {
         this.keys.delete(e.code);
       }
     };
 
     this.onBlur = () => {
       this.physicalKeys.clear();
-      this.touchKeys.clear();
+      this.remoteKeys.clear();
       this.keys.clear();
       this.justPressed.clear();
+      this.remoteSprintDir = 0;
     };
 
     if (this.target?.addEventListener) {
@@ -82,10 +85,10 @@ export class InputManager {
     this.onAnyKeyPress = null;
   }
 
-  /** Touch/virtual button press: feeds the same key codes as keyboard without disturbing physical state. */
+  /** Virtual button press: feeds the same key codes as keyboard without disturbing physical state. */
   pressVirtual(code) {
-    if (!this.touchKeys.has(code)) {
-      this.touchKeys.add(code);
+    if (!this.remoteKeys.has(code)) {
+      this.remoteKeys.add(code);
       this.keys.add(code);
       this.justPressed.add(code);
       if (this.onAnyKeyPress) this.onAnyKeyPress(code);
@@ -93,10 +96,33 @@ export class InputManager {
   }
 
   releaseVirtual(code) {
-    this.touchKeys.delete(code);
+    this.remoteKeys.delete(code);
     if (!this.physicalKeys.has(code) && !this.padKeys.has(code)) {
       this.keys.delete(code);
     }
+  }
+
+  /** Reconciles full remote gamepad bitmask + sprint direction cleanly (zero stuck keys). */
+  applyRemoteState(mask, sprintDir = 0) {
+    const next = maskToCodes(mask);
+    for (const code of next) {
+      if (!this.remoteKeys.has(code)) {
+        this.justPressed.add(code);
+        this.keys.add(code);
+        if (this.onAnyKeyPress) this.onAnyKeyPress(code);
+      }
+    }
+    for (const code of this.remoteKeys) {
+      if (!next.has(code) && !this.physicalKeys.has(code) && !this.padKeys.has(code)) {
+        this.keys.delete(code);
+      }
+    }
+    this.remoteKeys = next;
+    this.remoteSprintDir = sprintDir;
+  }
+
+  clearRemote() {
+    this.applyRemoteState(0, 0);
   }
 
   /** Polls connected Web Gamepads once per real-time ticker frame (never during synchronous step()). */
@@ -114,7 +140,7 @@ export class InputManager {
       }
     }
     for (const code of this.padKeys) {
-      if (!next.has(code) && !this.physicalKeys.has(code) && !this.touchKeys.has(code)) {
+      if (!next.has(code) && !this.physicalKeys.has(code) && !this.remoteKeys.has(code)) {
         this.keys.delete(code);
       }
     }
@@ -135,10 +161,9 @@ export class InputManager {
 
   clear() {
     this.physicalKeys.clear();
-    this.touchKeys.clear();
     this.keys.clear();
     this.justPressed.clear();
-    this.touchSprintDir = 0;
+    this.remoteSprintDir = 0;
   }
 
   destroy() {

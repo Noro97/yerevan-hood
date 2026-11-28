@@ -1,6 +1,6 @@
 import {
   ATTACKS, WEAPONS, GRAB, COMBAT_DEPTH_BAND, PROJECTILE_DEPTH_BAND, HIT, KNOCKDOWN, COMBO_WINDOW, SCORE, SUPER,
-  BULLET, THROW, LOOT_TABLE, DROPS, PICKUP_EFFECTS, BOSS_SPECIAL,
+  BULLET, THROW, LOOT_TABLE, DROPS, PICKUP_EFFECTS, BOSS_SPECIAL, getDifficulty,
 } from "../data/combat.js";
 import { BulletModel } from "../models/BulletModel.js";
 import { rng } from "../core/Random.js";
@@ -38,10 +38,32 @@ export class CombatSystem {
     return this.world.getObstacles?.() ?? this.world.obstacles ?? [];
   }
 
-  registerRangedHit() {
+  difficultyDef() {
+    return getDifficulty(this.game?.difficulty);
+  }
+
+  addScore(points) {
+    const mul = this.difficultyDef().scoreMul;
+    this.game.score += mul === 1 ? points : Math.round(points * mul);
+  }
+
+  bumpCombo() {
     this.game.combo++;
     this.game.comboTimer = COMBO_WINDOW;
-    this.game.score += SCORE.ranged;
+    if (this.game.stats) {
+      this.game.stats.maxCombo = Math.max(this.game.stats.maxCombo, this.game.combo);
+    }
+  }
+
+  recordDamage(target, dmg) {
+    if (!this.game.stats || dmg <= 0) return;
+    if (target?.isPlayer) this.game.stats.damageTaken += dmg;
+    else this.game.stats.damageDealt += dmg;
+  }
+
+  registerRangedHit() {
+    this.bumpCombo();
+    this.addScore(SCORE.ranged);
     this.game.super = Math.min(SUPER.max, this.game.super + SUPER.gainRanged);
   }
 
@@ -73,6 +95,7 @@ export class CombatSystem {
   /** Enemy/boss thrown projectile (e.g., Mado's bottle toss). */
   enemyThrow(owner, type = "bottle", dmg = BOSS_SPECIAL.madoBottleDmg) {
     const dir = owner.facing;
+    const scaledDmg = Math.max(1, Math.round(dmg * this.difficultyDef().enemyPower));
     this.world.spawnThrow({
       x: owner.x + dir * THROW.startX,
       prevX: owner.x + dir * THROW.startX,
@@ -84,7 +107,7 @@ export class CombatSystem {
       type,
       fromPlayer: false,
       owner,
-      dmg,
+      dmg: scaledDmg,
       meta: null,
     });
     this.fx.sound("swing");
@@ -145,6 +168,7 @@ export class CombatSystem {
           const kd = wantsKd && !(t.boss && rng.next() < KNOCKDOWN.bossResist);
           const z = t.z;
           const killed = t.applyHit(dmg, dir, blocked ? HIT.blockKnockback : THROW.knockback, kd);
+          this.recordDamage(t, dmg);
           this.emit({
             type: blocked ? "block" : "hit", source: "throw", weapon: th.type, fromPlayer,
             attacker: th.owner ?? (fromPlayer ? playerModel : null), target: t, dmg, z, knockdown: kd, killed,
@@ -207,12 +231,13 @@ export class CombatSystem {
 
   fireBullet(owner, dir) {
     const ry = owner.y - BULLET.muzzleHeight * owner.scaleF;
+    const enemyDmg = Math.max(1, Math.round(BULLET.enemyDamage * this.difficultyDef().enemyPower));
     this.world.spawnBullet(new BulletModel({
       x: owner.x + dir * BULLET.muzzleX,
       gy: owner.y,
       ry,
       vx: dir * BULLET.speed,
-      dmg: owner.isPlayer ? WEAPONS.pistol.dmg : BULLET.enemyDamage,
+      dmg: owner.isPlayer ? WEAPONS.pistol.dmg : enemyDmg,
       fromPlayer: owner.isPlayer,
     }));
 
@@ -245,6 +270,7 @@ export class CombatSystem {
           const dmg = blocked ? BULLET.blockedDamage : b.dmg;
           const z = t.z;
           const killed = t.applyHit(dmg, bulletDir, blocked ? BULLET.blockedKnockback : BULLET.knockback);
+          this.recordDamage(t, dmg);
           this.emit({ type: blocked ? "block" : "hit", source: "bullet", fromPlayer: b.fromPlayer, target: t, dmg, z, killed });
           if (blocked) {
             this.markBlocked(t);
@@ -300,7 +326,7 @@ export class CombatSystem {
     switch (p.type) {
       case "shawarma":
         if (pm.hp >= pm.maxHp) {
-          this.game.score += PICKUP_EFFECTS.shawarmaFullBonus;
+          this.addScore(PICKUP_EFFECTS.shawarmaFullBonus);
           this.fx.popup(px, py, tr("fullHpBonus", { bonus: PICKUP_EFFECTS.shawarmaFullBonus }), 0xd4af37);
           sound = "coin";
         } else {
@@ -310,7 +336,7 @@ export class CombatSystem {
         break;
       case "khorovats":
         if (pm.hp >= pm.maxHp) {
-          this.game.score += PICKUP_EFFECTS.khorovatsFullBonus;
+          this.addScore(PICKUP_EFFECTS.khorovatsFullBonus);
           this.fx.popup(px, py, tr("fullHpBonus", { bonus: PICKUP_EFFECTS.khorovatsFullBonus }), 0xd4af37);
           sound = "coin";
         } else {
@@ -327,11 +353,11 @@ export class CombatSystem {
         this.fx.popup(px, py, tr("cognacPickup"), 0xffb347);
         break;
       case "coin":
-        this.game.score += PICKUP_EFFECTS.coinScore;
+        this.addScore(PICKUP_EFFECTS.coinScore);
         this.fx.popup(px, py, `+${PICKUP_EFFECTS.coinScore}`, 0xd4af37);
         break;
       case "medal":
-        this.game.score += PICKUP_EFFECTS.medalScore;
+        this.addScore(PICKUP_EFFECTS.medalScore);
         this.game.waveClearDelay = 30;
         this.fx.popup(px, py, tr("medalPickup", { score: PICKUP_EFFECTS.medalScore }), 0xd4af37, 18);
         break;
@@ -381,7 +407,15 @@ export class CombatSystem {
   trySuper() {
     const p = this.world.playerModel;
     if (this.game.super < SUPER.max || !p || !p.alive || p.z > 0) return;
-    if (!["idle", "walk", "run", "grab"].includes(p.state)) return;
+    // Allow canceling early attack startup (<= 5 frames before hit) so simultaneous Punch+Kick chords fire Super cleanly
+    const earlyAttack = p.state === "attack" && !p.hitDone && p.attackTimer <= 5;
+    if (!["idle", "walk", "run", "grab"].includes(p.state) && !earlyAttack) return;
+    if (earlyAttack) {
+      p.state = "idle";
+      p.attackKind = null;
+      p.attackTimer = 0;
+      p.hitDone = false;
+    }
     if (p.state === "grab") p.releaseGrab(GRAB.breakCooldown);
     p.resetSprint();
     this.game.super = 0;
@@ -404,6 +438,7 @@ export class CombatSystem {
       const dmg = Math.round(SUPER.damage * p.power);
       const z = e.z;
       const killed = e.applyHit(dmg, Math.sign(dx) || 1, SUPER.knockback, true);
+      this.recordDamage(e, dmg);
       this.emit({ type: "hit", source: "super", attacker: p, target: e, dmg, z, killed });
       this.fx.popup(e.x, e.y - 75 * e.scaleF, `-${dmg}`, 0xffe14a);
       this.fx.particles("burst", e.x, e.y - 35 * e.scaleF);
@@ -414,7 +449,8 @@ export class CombatSystem {
   onKill(t) {
     this.emit({ type: "kill", target: t });
     const game = this.game;
-    game.score += SCORE.kill + game.wave * SCORE.killPerWave + (t.boss ? SCORE.bossKill : 0);
+    if (game.stats) game.stats.kos++;
+    this.addScore(SCORE.kill + game.wave * SCORE.killPerWave + (t.boss ? SCORE.bossKill : 0));
     game.shake = t.boss ? 14 : 7;
     this.fx.particles("burst", t.x, t.y - 40, t.boss);
     if (t.boss) {
@@ -525,6 +561,7 @@ export class CombatSystem {
     const dmg = Math.round(ATTACKS.knee.dmg * p.power);
     const z = e.z;
     const killed = e.applyHit(dmg, p.facing, isFinal ? ATTACKS.hook.kb : ATTACKS.knee.kb, isFinal, { keepGrab: !isFinal });
+    this.recordDamage(e, dmg);
 
     this.emit({
       type: "hit", source: "grab", kind: "knee", weapon: null,
@@ -539,9 +576,8 @@ export class CombatSystem {
     this.world.hitstop = isFinal ? HIT.hitstopHeavy : HIT.hitstopPunch;
 
     this.game.super = Math.min(SUPER.max, this.game.super + (isFinal ? SUPER.gainHeavy : SUPER.gainPunch));
-    this.game.combo++;
-    this.game.comboTimer = COMBO_WINDOW;
-    this.game.score += isFinal ? SCORE.kick : SCORE.punch;
+    this.bumpCombo();
+    this.addScore(isFinal ? SCORE.kick : SCORE.punch);
     if (killed) this.onKill(e);
     return true;
   }
@@ -562,6 +598,7 @@ export class CombatSystem {
 
     p.releaseGrab(GRAB.breakCooldown);
     const killed = e.applyHit(dmg, dir, 0, true);
+    this.recordDamage(e, dmg);
     e.vz = GRAB.throwArcVz;
     e.z = Math.max(e.z, 0.01);
     e.kbX = 0;
@@ -583,9 +620,8 @@ export class CombatSystem {
     this.world.hitstop = HIT.hitstopHeavy;
 
     this.game.super = Math.min(SUPER.max, this.game.super + SUPER.gainHeavy);
-    this.game.combo++;
-    this.game.comboTimer = COMBO_WINDOW;
-    this.game.score += SCORE.kick;
+    this.bumpCombo();
+    this.addScore(SCORE.kick);
     if (killed) this.onKill(e);
     return true;
   }
@@ -606,6 +642,7 @@ export class CombatSystem {
         const kd = !(other.boss && rng.next() < KNOCKDOWN.bossResist);
         const z = other.z;
         const killed = other.applyHit(dmg, dir, 7, kd);
+        this.recordDamage(other, dmg);
         this.emit({
           type: "hit", source: "bowling", kind: "throw", weapon: null,
           attacker: playerModel, target: other, dmg, z, knockdown: kd, killed,
@@ -615,9 +652,8 @@ export class CombatSystem {
         this.fx.sound("bowling");
         this.fx.particles("puff", other.x, other.y - 42 * other.scaleF);
         this.game.super = Math.min(SUPER.max, this.game.super + SUPER.gainHeavy);
-        this.game.combo++;
-        this.game.comboTimer = COMBO_WINDOW;
-        this.game.score += SCORE.kick;
+        this.bumpCombo();
+        this.addScore(SCORE.kick);
         if (killed) this.onKill(other);
       }
     }
@@ -741,6 +777,7 @@ export class CombatSystem {
 
     const z = t.z;
     const killed = t.applyHit(dmg, atk.facing, blocked ? HIT.blockKnockback : hit.kb, kd);
+    this.recordDamage(t, dmg);
     this.emit({
       type: blocked ? "block" : "hit", source: "melee", kind: hit.kind, weapon: hit.weapon?.kind ?? null,
       attacker: atk, target: t, dmg, z, knockdown: kd, killed,
@@ -780,9 +817,8 @@ export class CombatSystem {
       // a block is a stalemate: it doesn't feed combo, score or the super meter
       if (!blocked) {
         this.game.super = Math.min(SUPER.max, this.game.super + (hit.kind === "punch" ? SUPER.gainPunch : SUPER.gainHeavy));
-        this.game.combo++;
-        this.game.comboTimer = COMBO_WINDOW;
-        this.game.score += hit.kind === "kick" ? SCORE.kick : SCORE.punch;
+        this.bumpCombo();
+        this.addScore(hit.kind === "kick" ? SCORE.kick : SCORE.punch);
       }
       if (killed) this.onKill(t);
     } else if (killed) {

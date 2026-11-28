@@ -228,9 +228,21 @@ export const AI = {
   flankOrbitY: 42,      // × scaleF: vertical lane spread for waiting crowd enemies
 };
 
+export const DIFFICULTY_IDS = ["easy", "normal", "hard"];
+
+export const DIFFICULTIES = {
+  easy: { enemyHp: 0.8, enemyPower: 0.75, aiCool: 1.2, waveHeal: 1.35, scoreMul: 0.85 },
+  normal: { enemyHp: 1.0, enemyPower: 1.0, aiCool: 1.0, waveHeal: 1.0, scoreMul: 1.0 },
+  hard: { enemyHp: 1.25, enemyPower: 1.3, aiCool: 0.8, waveHeal: 0.7, scoreMul: 1.35 },
+};
+
+export function getDifficulty(id = "normal") {
+  return DIFFICULTIES[id] ?? DIFFICULTIES.normal;
+}
+
 const TABLES = {
   ATTACKS, AIR_KICK, WEAPONS, RUN, GRAB, HIT, KNOCKDOWN, SCORE, SUPER, BULLET, THROW,
-  LOOT_TABLE, DROPS, PICKUP_EFFECTS, RECOIL, TELEGRAPH, BOSS_SPECIAL, AI,
+  LOOT_TABLE, DROPS, PICKUP_EFFECTS, RECOIL, TELEGRAPH, BOSS_SPECIAL, AI, DIFFICULTIES,
 };
 
 const SCALARS = {

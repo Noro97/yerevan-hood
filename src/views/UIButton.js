@@ -190,6 +190,15 @@ export class UIButton extends Container {
     this.labelText.text = text;
   }
 
+  triggerClick() {
+    if (this.disabled) return false;
+    if (!this.silent) {
+      try { sfx.unlock(); sfx.pickup(); } catch { /* ignore in headless */ }
+    }
+    if (this.onClick) this.onClick();
+    return true;
+  }
+
   redraw() {
     const key = this.variant === "chip" && this.active ? "chipActive" : this.variant;
     const p = PALETTES[key] ?? PALETTES.secondary;

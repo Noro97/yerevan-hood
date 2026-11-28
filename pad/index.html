@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="hy">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Hood Pad" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#120d1d" />
+  <link rel="manifest" href="/pad/manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="/pad/icon.svg" />
+  <link rel="apple-touch-icon" href="/pad/icon.svg" />
+  <title>Yerevan Hood — Console Gamepad</title>
+  <link rel="stylesheet" href="/pad/pad.css" />
+</head>
+<body>
+  <div id="pad-stage" class="pad-stage">
+    <div id="fs-tip" class="fs-tip" aria-live="polite"></div>
+
+    <!-- Slim Top Center Status & System Bar -->
+    <header class="top-strip">
+      <div id="conn-pill" class="conn-pill offline">
+        <span class="led"></span>
+        <span id="conn-text">OFFLINE</span>
+        <span id="ping-pill" class="ping-ms">-- ms</span>
+      </div>
+      <div class="sys-row">
+        <button type="button" class="sys-btn" data-code="KeyR" data-title-key="touchRestart">↺</button>
+        <button type="button" class="sys-btn" data-code="KeyM" data-title-key="touchSound">🔊</button>
+        <button type="button" class="sys-btn" data-code="KeyB" data-title-key="touchMusic">🎵</button>
+        <button type="button" class="sys-btn pause" data-code="Escape" data-title-key="touchPause">❚❚</button>
+      </div>
+    </header>
+
+    <!-- Strict 50% Left Hand / 50% Right Hand Large Console Deck -->
+    <main class="pad-deck">
+      <!-- Left 50%: Large Console Cross D-Pad (or toggleable Fixed Analog Stick) -->
+      <section id="move-zone" class="half left-half" aria-label="Movement">
+        <div id="dpad-shell" class="dpad-shell">
+          <div class="dpad-ring"></div>
+          <div class="dpad-cross">
+            <div class="arm up" data-dir="ArrowUp"><span>▲</span></div>
+            <div class="arm down" data-dir="ArrowDown"><span>▼</span></div>
+            <div class="arm left" data-dir="ArrowLeft"><span>◀</span></div>
+            <div class="arm right" data-dir="ArrowRight"><span>▶</span></div>
+            <div class="arm-hub"></div>
+          </div>
+          <div id="stick-knob" class="stick-knob"></div>
+        </div>
+      </section>
+
+      <!-- Right 50%: Large 4-Button Console Diamond with Full-Thumb 2-Button Chords -->
+      <section id="action-zone" class="half right-half" aria-label="Actions">
+        <div id="diamond" class="diamond">
+          <button type="button" class="face-btn btn-top" data-code="Space" data-label-key="touchJump">
+            <span class="lbl"></span>
+            <span class="glyph">▲</span>
+          </button>
+
+          <button type="button" class="face-btn btn-left" data-code="KeyJ" data-label-key="touchPunch">
+            <span class="lbl"></span>
+            <span class="glyph">◀</span>
+          </button>
+
+          <button type="button" class="face-btn btn-right" data-code="KeyE" data-label-key="touchThrow">
+            <span class="lbl"></span>
+            <span class="glyph">▶</span>
+          </button>
+
+          <button type="button" class="face-btn btn-bottom" data-code="KeyK" data-label-key="touchKick">
+            <span class="lbl"></span>
+            <span class="glyph">▼</span>
+          </button>
+
+          <div id="cue-super" class="chord-cue cue-super" aria-hidden="true">
+            <span class="cue-icon">⚡</span>
+            <span class="cue-lbl" data-label-key="touchSuper"></span>
+          </div>
+          <div id="cue-roll" class="chord-cue cue-roll" aria-hidden="true">
+            <span class="cue-icon">⟳</span>
+            <span class="cue-lbl" data-label-key="touchRoll"></span>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Compact bottom-center utility pill -->
+    <footer class="bottom-pill">
+      <button type="button" id="mode-btn" class="mini-btn"></button>
+      <button type="button" id="lang-btn" class="mini-btn">ՀԱՅ</button>
+      <button type="button" id="fs-btn" class="mini-btn" aria-label="Fullscreen">⛶</button>
+    </footer>
+  </div>
+
+  <script type="module" src="/pad/pad.js"></script>
+</body>
+</html>

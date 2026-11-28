@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { LANGS, getLang, setLang, onLangChange, t, chapterName, weaponLabel, bossLabel, getStory } from "../../src/core/i18n.js";
+import { LANGS, getLang, setLang, onLangChange, t, chapterName, difficultyName, weaponLabel, bossLabel, getStory } from "../../src/core/i18n.js";
 
 describe("Single-language localization (i18n)", () => {
   it("defaults to Armenian and switches cleanly between HY / RU / EN without duplicates", () => {
@@ -46,6 +46,13 @@ describe("Single-language localization (i18n)", () => {
         for (const line of lines) {
           assert.ok(line.name && line.face && line.text, `${lang} story.${scene} entry valid`);
         }
+      }
+      for (const diff of ["easy", "normal", "hard"]) {
+        assert.ok(difficultyName(diff, lang).length > 0, `${lang} difficultyName(${diff}) non-empty`);
+      }
+      for (const touchKey of ["touchThrow", "touchRoll", "touchJump", "touchKick", "touchPunch"]) {
+        const lbl = t(touchKey, null, lang);
+        assert.ok(lbl && lbl !== touchKey, `${lang} ${touchKey} localized`);
       }
     }
   });

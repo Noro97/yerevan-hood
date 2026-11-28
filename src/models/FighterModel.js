@@ -265,8 +265,14 @@ export class FighterModel {
   }
 
   tryRoll() {
-    if (this.z > 0 || this.rollCd > 0) return false;
+    // Allow 1-3 frame jump-takeoff cancel so simultaneous Jump+Throw (R1) chords roll cleanly
+    const earlyJump = this.z > 0 && this.z <= 18 && this.vz > 0 && !this.airKick;
+    if ((this.z > 0 && !earlyJump) || this.rollCd > 0) return false;
     if (this.state !== "idle" && this.state !== "walk" && this.state !== "run") return false;
+    if (earlyJump) {
+      this.z = 0;
+      this.vz = 0;
+    }
     this.resetSprint();
     this.state = "roll";
     this.rollTimer = 14;

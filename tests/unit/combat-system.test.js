@@ -354,3 +354,28 @@ test("KO slow-mo triggers on final wave enemy KO and scales higher on boss KO", 
   assert.ok(bossWorld.world.game.koSlowMo > mid.world.game.koSlowMo);
   assert.ok(bossWorld.world.game.zoomPunch > mid.world.game.zoomPunch);
 });
+
+test("difficulty scales score multiplier and enemy projectile damage while tracking run stats", () => {
+  rng.seed(21);
+  const hard = makeWorld({ enemies: [{ x: 330, hp: ATTACKS.punch.dmg, facing: -1 }] });
+  hard.world.game.difficulty = "hard";
+  strike(hard.world.playerModel, "punch");
+  hard.combat.resolveHits();
+  assert.equal(hard.world.game.stats.kos, 1);
+  assert.equal(hard.world.game.stats.maxCombo, 1);
+  assert.equal(hard.world.game.stats.damageDealt, ATTACKS.punch.dmg);
+  assert.ok(hard.world.game.score > SCORE.punch + SCORE.kill, "hard difficulty boosts score");
+
+  const easy = makeWorld({ enemies: [{ x: 340, facing: -1 }] });
+  easy.world.game.difficulty = "easy";
+  easy.combat.fireBullet(easy.world.enemies[0], -1);
+  const hardShot = makeWorld({ enemies: [{ x: 340, facing: -1 }] });
+  hardShot.world.game.difficulty = "hard";
+  hardShot.combat.fireBullet(hardShot.world.enemies[0], -1);
+  assert.ok(hardShot.world.bullets[0].dmg > easy.world.bullets[0].dmg, "hard enemy bullets deal more damage than easy");
+
+  // Taking damage increments stats.damageTaken
+  hardShot.world.bullets[0].x = 305;
+  hardShot.combat.updateBullets(1);
+  assert.equal(hardShot.world.game.stats.damageTaken, hardShot.world.playerModel.maxHp - hardShot.world.playerModel.hp);
+});

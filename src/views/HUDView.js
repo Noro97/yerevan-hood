@@ -1,6 +1,6 @@
 import { Container, Graphics, Sprite, Text } from "pixi.js";
 import { W, H, ARM_FONT } from "../core/Constants.js";
-import { t, weaponLabel, bossLabel } from "../core/i18n.js";
+import { t, weaponLabel, bossLabel, difficultyName } from "../core/i18n.js";
 import { textureManager } from "../core/TextureManager.js";
 import { UIButton } from "./UIButton.js";
 
@@ -258,7 +258,11 @@ export class HUDView extends Container {
     }
 
     this.hudScore.text = String(gameModel.score);
-    this.hudWave.text = gameModel.wave > 0 ? t("waveShort", { n: gameModel.wave }) : "";
+    const waveText = gameModel.wave > 0 ? t("waveShort", { n: gameModel.wave }) : "";
+    const diffBadge = gameModel.difficulty && gameModel.difficulty !== "normal"
+      ? ` · ${difficultyName(gameModel.difficulty)}`
+      : "";
+    this.hudWave.text = `${waveText}${diffBadge}`;
 
     const w = playerModel?.weapon;
     const wKind = w?.kind ?? null;

@@ -2,12 +2,12 @@ import { Container, Graphics, ColorMatrixFilter } from "pixi.js";
 import { Scene } from "../core/Scene.js";
 import { ParticleSystem } from "../views/ParticleSystem.js";
 import { W, H, WORLD_W, BASE_SPEED, WEAPONS, STORY, CHAPTERS, chapterOf, zoneForChapter } from "../core/Constants.js";
-import { BOSS_SPECIAL } from "../data/combat.js";
+import { BOSS_SPECIAL, getDifficulty } from "../data/combat.js";
 import { sfx } from "../core/SoundManager.js";
 import { rng } from "../core/Random.js";
-import { recordRun, unlockChapter } from "../core/progress.js";
+import { loadProgress, recordRun, unlockChapter } from "../core/progress.js";
 import { t, bossLabel, setLang, onLangChange } from "../core/i18n.js";
-import { GameModel } from "../models/GameModel.js";
+import { GameModel, computeRunRank } from "../models/GameModel.js";
 import { FighterModel, assignAttackSlots } from "../models/FighterModel.js";
 import { CrateModel } from "../models/CrateModel.js";
 import { PickupModel } from "../models/PickupModel.js";
@@ -38,16 +38,18 @@ const ENTITY_KINDS = {
 };
 
 export class GameplayScene extends Scene {
-  /** @param {{ studio?: boolean, startChapter?: number }} options studio: no story or wave progression */
-  constructor({ studio = false, startChapter = 1 } = {}) {
+  /** @param {{ studio?: boolean, startChapter?: number, difficulty?: string }} options studio: no story or wave progression */
+  constructor({ studio = false, startChapter = 1, difficulty = null } = {}) {
     super();
     this.studio = studio;
     this.startChapter = Math.max(1, Math.min(3, startChapter));
+    this.difficulty = studio ? (difficulty ?? "normal") : (difficulty ?? loadProgress().difficulty);
     this.app = null;
     this.frame = 0;
     this.hitstop = 0;
 
     this.game = new GameModel();
+    this.lastRunMeta = null;
     this.playerModel = null;
     this.enemies = [];
     this.crates = [];
@@ -75,7 +77,14 @@ export class GameplayScene extends Scene {
     this.combat = new CombatSystem(this, {
       spark: (x, y, big, color) => this.particles.spark(x, y, big, color),
       popup: (x, y, text, color, size) => this.spawnPopup(x, y, text, color, size),
-      sound: (name) => sfx[name](),
+      sound: (name) => {
+        sfx[name]();
+        if (name === "heavyHit" || name === "grabThrow" || name === "bowling" || name === "gunshot" || name === "hurt") {
+          this.app?.remotePad?.rumble(1);
+        } else if (name === "ko" || name === "super") {
+          this.app?.remotePad?.rumble(2);
+        }
+      },
       particles: (kind, x, y, arg) => this.particles[kind](x, y, arg),
       propHit: (propId, dir) => {
         if (this.bg?.triggerPropHit(propId, dir)) sfx.carAlarm();
@@ -130,7 +139,9 @@ export class GameplayScene extends Scene {
     this.offLang = onLangChange(() => {
       this.hud?.refreshLanguage();
       this.dialogue?.refreshLanguage();
-      if (this.paused) this.renderPauseOverlay();
+      if (this.paused) this.renderPauseOverlay(true);
+      else if (this.game.mode === "gameover") this.renderGameOverOverlay(true);
+      else if (this.game.mode === "victory") this.renderVictoryOverlay(true);
     });
     document.addEventListener("visibilitychange", this.onVisibility);
 
@@ -147,8 +158,9 @@ export class GameplayScene extends Scene {
     super.onExit();
   }
 
-  renderPauseOverlay() {
+  renderPauseOverlay(preserveFocus = false) {
     this.overlay.showPause(sfx.muted, sfx.musicMuted, {
+      focusIndex: preserveFocus ? this.overlay.focusIndex : 0,
       onResume: () => this.resume(),
       onRestart: () => {
         this.resume();
@@ -180,13 +192,13 @@ export class GameplayScene extends Scene {
   toggleMute() {
     sfx.setMuted(!sfx.muted);
     this.hud.setMuted(sfx.muted);
-    if (this.paused) this.renderPauseOverlay();
+    if (this.paused) this.renderPauseOverlay(true);
   }
 
   toggleMusic() {
     sfx.setMusicMuted(!sfx.musicMuted);
     this.hud.setMusicMuted(sfx.musicMuted);
-    if (this.paused) this.renderPauseOverlay();
+    if (this.paused) this.renderPauseOverlay(true);
   }
 
   returnToTitle() {
@@ -290,7 +302,8 @@ export class GameplayScene extends Scene {
     this.clearWorld();
     this.spawnPlayer();
 
-    this.game.reset();
+    this.game.reset(this.difficulty);
+    this.lastRunMeta = null;
     this.lockZone(zoneForChapter(this.startChapter), { placePlayer: true });
     this.paused = false;
     this.skipHold = 0;
@@ -316,7 +329,8 @@ export class GameplayScene extends Scene {
     this.floorBottom = level.floor.bottom;
     this.clearWorld();
     this.spawnPlayer();
-    this.game.reset();
+    this.game.reset(this.difficulty);
+    this.lastRunMeta = null;
     this.game.wave = 1;
     this.hitstop = 0;
     this.frame = 0;
@@ -409,12 +423,18 @@ export class GameplayScene extends Scene {
   createEnemy(cfg, x, y, { custom = false } = {}) {
     const isDummy = !!cfg.dummy || cfg.archetype === "dummy";
     const scale = cfg.scale ?? 1.0;
+    const diff = custom ? null : getDifficulty(this.game.difficulty);
+    const baseHp = cfg.hp ?? (isDummy ? 500 : 50);
+    const hp = diff && !isDummy ? Math.max(1, Math.round(baseHp * diff.enemyHp)) : baseHp;
+    const power = diff ? (cfg.power ?? 1.0) * diff.enemyPower : (cfg.power ?? 1.0);
+    const rawAiCool = custom ? (cfg.aiCool || (cfg.archetype === "grappler" ? 95 : 60)) : cfg.aiCool;
+    const aiCool = diff && rawAiCool != null ? Math.max(25, Math.round(rawAiCool * diff.aiCool)) : rawAiCool;
     const model = new FighterModel({
       x,
       y,
-      hp: cfg.hp ?? (isDummy ? 500 : 50),
+      hp,
       speed: cfg.speed !== undefined ? cfg.speed : (isDummy ? 0 : 1.8),
-      power: cfg.power ?? 1.0,
+      power,
       scale,
     });
     model.boss = !!cfg.boss;
@@ -425,7 +445,7 @@ export class GameplayScene extends Scene {
     model.dummy = isDummy;
     model.archetype = cfg.archetype || null;
     model.lungeMul = cfg.lungeMul || (cfg.archetype === "rusher" ? 3.2 : 1);
-    model.aiCool = custom ? (cfg.aiCool || (cfg.archetype === "grappler" ? 95 : 60)) : cfg.aiCool;
+    model.aiCool = aiCool;
     model.shootCd = 60 + rng.next() * 60;
     model.weaponScale = cfg.weaponScale || 1.0;
 
@@ -656,15 +676,18 @@ export class GameplayScene extends Scene {
     const w = this.game.wave;
     const pm = this.playerModel;
     if (pm) {
+      const healMul = getDifficulty(this.game.difficulty).waveHeal;
       const bossWave = !!this.bossNameFor(w);
       if (bossWave) {
         // River City Ransom-style growth: beating a boss toughens you up
+        const heal = Math.round(50 * healMul);
         pm.maxHp += 10;
-        pm.hp = Math.min(pm.maxHp, pm.hp + 50);
+        pm.hp = Math.min(pm.maxHp, pm.hp + heal);
         this.spawnPopup(pm.x, pm.y - 110 * pm.scaleF, t("maxHpUp"), 0x7ec850, 18);
       } else {
-        pm.hp = Math.min(pm.maxHp, pm.hp + 35);
-        this.spawnPopup(pm.x, pm.y - 95 * pm.scaleF, "+35", 0x7ec850);
+        const heal = Math.round(35 * healMul);
+        pm.hp = Math.min(pm.maxHp, pm.hp + heal);
+        this.spawnPopup(pm.x, pm.y - 95 * pm.scaleF, `+${heal}`, 0x7ec850);
       }
     }
     
@@ -683,23 +706,60 @@ export class GameplayScene extends Scene {
     }
   }
 
-  showGameOver() {
-    this.game.mode = "gameover";
-    const meta = !this.studio ? recordRun({ score: this.game.score, wave: this.game.wave, victory: false }) : null;
-    this.overlay.showGameOver(this.game.score, this.game.wave, meta, {
+  buildRunSummary(victory) {
+    const wave = Math.max(1, this.game.wave || 1);
+    const grade = computeRunRank({
+      score: this.game.score,
+      wave,
+      victory,
+      difficulty: this.game.difficulty,
+      stats: this.game.stats,
+    });
+    const saved = !this.studio
+      ? recordRun({
+        score: this.game.score,
+        wave,
+        victory,
+        rank: grade.rank,
+        difficulty: this.game.difficulty,
+      })
+      : null;
+    this.lastRunMeta = {
+      ...(saved ?? {}),
+      grade,
+      stats: { ...this.game.stats },
+      difficulty: this.game.difficulty,
+    };
+    return this.lastRunMeta;
+  }
+
+  renderGameOverOverlay(preserveFocus = false) {
+    this.overlay.showGameOver(this.game.score, this.game.wave, this.lastRunMeta, {
+      focusIndex: preserveFocus ? this.overlay.focusIndex : 0,
       onRestart: () => (this.studio ? this.startStudio() : this.startGame()),
       onTitle: () => this.returnToTitle(),
     });
   }
 
-  showVictory() {
-    this.game.mode = "victory";
-    const meta = !this.studio ? recordRun({ score: this.game.score, wave: this.game.wave, victory: true }) : null;
-    this.overlay.showVictory(this.game.score, meta, {
+  renderVictoryOverlay(preserveFocus = false) {
+    this.overlay.showVictory(this.game.score, this.lastRunMeta, {
+      focusIndex: preserveFocus ? this.overlay.focusIndex : 0,
       onEndless: () => this.startEndless(),
       onRestart: () => (this.studio ? this.startStudio() : this.startGame()),
       onTitle: () => this.returnToTitle(),
     });
+  }
+
+  showGameOver() {
+    this.game.mode = "gameover";
+    this.buildRunSummary(false);
+    this.renderGameOverOverlay(false);
+  }
+
+  showVictory() {
+    this.game.mode = "victory";
+    this.buildRunSummary(true);
+    this.renderVictoryOverlay(false);
   }
 
   update(dt) {
@@ -711,8 +771,15 @@ export class GameplayScene extends Scene {
       else this.pause();
     }
     if (this.paused) {
-      if (input.isPressed("Enter")) this.resume();
-      else if (input.isPressed("KeyT")) this.returnToTitle();
+      if (input.isPressed("ArrowLeft", "KeyA", "ArrowUp", "KeyW")) this.overlay.moveFocus(-1);
+      else if (input.isPressed("ArrowRight", "KeyD", "ArrowDown", "KeyS")) this.overlay.moveFocus(1);
+      else if (input.isPressed("Enter", "Space", "KeyJ", "KeyZ")) this.overlay.activateFocused();
+      else if (input.isPressed("KeyK")) this.resume();
+      else if (input.isPressed("KeyR")) {
+        this.resume();
+        if (this.studio) this.startStudio();
+        else this.startGame();
+      } else if (input.isPressed("KeyT")) this.returnToTitle();
       return;
     }
 
@@ -736,22 +803,18 @@ export class GameplayScene extends Scene {
 
     // NOTE: the key that closed the dialogue is still "just pressed" this frame;
     // without this guard, Enter on the ending's last line would skip straight past victory.
-    if (!dialogueJustClosed) {
-      if (this.game.mode === "gameover") {
-        if (this.app.input.isPressed("KeyR", "Enter")) {
-          if (this.studio) this.startStudio();
-          else this.startGame();
-        } else if (this.app.input.isPressed("KeyT")) {
-          this.returnToTitle();
-        }
-      } else if (this.game.mode === "victory") {
-        if (this.app.input.isPressed("Enter")) {
-          this.startEndless();
-        } else if (this.app.input.isPressed("KeyR")) {
-          this.startGame();
-        } else if (this.app.input.isPressed("KeyT")) {
-          this.returnToTitle();
-        }
+    if (!dialogueJustClosed && (this.game.mode === "gameover" || this.game.mode === "victory")) {
+      if (input.isPressed("ArrowLeft", "KeyA", "ArrowUp", "KeyW")) {
+        this.overlay.moveFocus(-1);
+      } else if (input.isPressed("ArrowRight", "KeyD", "ArrowDown", "KeyS")) {
+        this.overlay.moveFocus(1);
+      } else if (input.isPressed("Enter", "Space", "KeyJ", "KeyZ")) {
+        this.overlay.activateFocused();
+      } else if (input.isPressed("KeyR")) {
+        if (this.studio) this.startStudio();
+        else this.startGame();
+      } else if (input.isPressed("KeyT", "KeyK")) {
+        this.returnToTitle();
       }
     }
 
@@ -782,6 +845,7 @@ export class GameplayScene extends Scene {
 
         let playerMoveX = 0;
         if (this.playerModel && this.playerModel.alive && this.game.mode === "playing") {
+          this.game.stats.elapsedFrames += simDt;
           const mx = (this.app.input.isDown("KeyD", "ArrowRight") ? 1 : 0) - (this.app.input.isDown("KeyA", "ArrowLeft") ? 1 : 0);
           const my = (this.app.input.isDown("KeyS", "ArrowDown") ? 1 : 0) - (this.app.input.isDown("KeyW", "ArrowUp") ? 1 : 0);
           playerMoveX = mx;
@@ -799,7 +863,7 @@ export class GameplayScene extends Scene {
               else this.combat.grabKnee();
             }
           } else {
-            if (this.app.input.touchSprintDir && mx === this.app.input.touchSprintDir
+            if (this.app.input.remoteSprintDir && mx === this.app.input.remoteSprintDir
               && this.playerModel.z <= 0 && ["idle", "walk", "run"].includes(this.playerModel.state)) {
               this.playerModel.running = true;
               this.playerModel.runDir = mx;

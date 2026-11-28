@@ -5,7 +5,7 @@ A crisp, atmospheric browser-based 2D side-scrolling beat-'em-up set in Yerevan'
 
 ## Current Baseline (v0.2.0 — Refactor In Progress)
 - **Playable campaign:** 3 chapters / 9 waves across a calibrated **5040 px** 3-zone Kond Street (`GO →` camera ratchet, Gago → Mado → Sev Vacho) + Endless mode, dialogue cutscenes, 75 PNG textures (including `res: 2` Davo 78-frame/58-clip weapon-baked atlas, `res: 2` `thug1`/Gago 18-frame atlas, all 14 `res: 2` pickups/weapons, and `res: 2` street props), single-language `ՀԱՅ / РУС / ENG` UI, and WebAudio SFX + dhol-percussion BGM.
-- **Engineering foundation:** Pure simulation (`models/` + `CombatSystem`), seeded RNG, ESLint, **76 Node unit tests**, **65 Studio scenarios**, 3 deterministic golden traces, live Studio editors (Balance, Level, Items, Rig/Sockets, Recorder, Screens).
+- **Engineering foundation:** Pure simulation (`models/` + `CombatSystem`), seeded RNG, ESLint, **83 Node unit tests**, **67 Studio scenarios**, 3 deterministic golden traces, live Studio editors (Balance, Level, Items, Rig/Sockets, Recorder, Screens), and zero-dep LAN WebSocket phone gamepad bridge (`npm run pad`).
 
 ---
 
@@ -55,7 +55,7 @@ Goal: elevate replayability, combat clarity, and audio-visual polish.
 Goal: make Yerevan Hood playable everywhere and effortless to ship.
 
 - [x] Gamepad API support (`InputManager.pollGamepad` + `mapGamepadState`, standard layout, tested in Node).
-- [x] Responsive touch controls (`src/core/TouchControls.js`, 8-way thumbstick + action cluster, auto-detected on coarse pointers or `?touch`, never mounted in Studio).
+- [x] Wireless Phone Gamepad microservice (`npm run pad`, `scripts/pad_server.mjs`, `scripts/qr.mjs`, `pad/`, `src/core/padProtocol.js`, `src/core/RemoteGamepad.js`): desktop-only game browser + dedicated low-latency LAN binary WebSocket phone controller with floating sprint stick, localized `ՀԱՅ / РУС / ENG` buttons, QR pairing, Wake Lock, and hit rumble.
 - [ ] Connect Vercel auto-deploy from `main` + optional packaging for itch.io / Telegram Mini App.
 
 ---
@@ -66,6 +66,7 @@ Goal: make Yerevan Hood playable everywhere and effortless to ship.
 - [x] Dual-mode `FighterView` + `sheetClip.js` weapon-baked clip routing, `sprites/player.png` (`res: 2`, `2030×1910 px`, **78 unique frames / 58 clips** covering 100% of Davo's unarmed & 4-weapon locomotion/combat/jump/hurt animations), all 14 `res: 2` pickups/weapons, and `res: 2` street props (`lada`, `bin`, `crate`).
 - [x] Pooled combat VFX overhaul (unit-tinted particles, shockwave rings, bouncing brass pistol casings, sheet-mode afterimages, shared-`GraphicsContext` pickup halos, zero-leak cleanup), WebAudio dhol percussion + weapon/grab/bowling SFX, and solid 2.5D parked-car obstacles (`src/systems/obstacles.js` with AI detour & projectile cover).
 - [x] Arcade UI & Retina polish: `2×` HiDPI rendering (`GameApp`), larger `CHAR_SCALE = 0.78` fighters (+26%), single-language `i18n` (`ՀԱՅ` / `РУС` / `ENG`, zero bilingual dupes), interactive button-driven Title / Moves / Pause / Game Over / Victory cards (`UIButton`), and framed portrait HUD + clickable pause button.
+- [x] Replayability & Controls polish: `Easy` / `Normal` / `Hard` difficulty modes (`DIFFICULTIES` in `combat.js`, saved in `progress.js`), deterministic run stats & arcade **`S / A / B / C`** rank medallion on Game Over / Victory (`computeRunRank`), and full D-pad/Gamepad menu navigation across Title / Pause / Results.
 - [ ] High-resolution `res: 2` building facade upgrades matching the crisp `res: 2` character/prop pipeline.
 - [ ] `res: 2` enemy sprite atlases (**`thug1` / Boss Gago complete — Gate 4 ready**; remaining: `thug2`, `thug3`, `gunner`, `shielder`, `boss`), followed by legacy rig removal.
 - [x] Crowd flanking & attack-slot pacing (`assignAttackSlots` caps simultaneous melee attackers to `AI.maxAttackers` on opposite left/right flanks while extra thugs orbit), dramatic final-wave/boss KO slow-mo, tactile wooden crate wobble/cracks, interactive parked-Lada suspension rock + blinking headlights + car alarm SFX, and living Kond atmosphere (Chapter 2 warm glowing building windows + pooled ambient air motes).

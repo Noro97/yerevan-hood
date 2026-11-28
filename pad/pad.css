@@ -1,0 +1,462 @@
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: none;
+}
+
+:root {
+  --pad-w: 100vw;
+  --pad-h: 100dvh;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100dvh;
+  overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: none;
+  -webkit-text-size-adjust: 100%;
+  background: #0a0612;
+  color: #fff6e6;
+  font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+}
+
+body {
+  position: fixed;
+  inset: 0;
+}
+
+/* Fullscreen landscape stage — auto-rotates 90deg in portrait so the pad is ALWAYS landscape */
+.pad-stage {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: var(--pad-w);
+  height: var(--pad-h);
+  display: flex;
+  flex-direction: column;
+  background: radial-gradient(ellipse at 50% 45%, #23163a 0%, #130c20 62%, #0a0612 100%);
+  padding: max(5px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right))
+           max(5px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+  border: 2px solid transparent;
+  transition: border-color 80ms ease-out;
+}
+
+@media (orientation: portrait) {
+  :root {
+    --pad-w: 100dvh;
+    --pad-h: 100vw;
+  }
+
+  .pad-stage {
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%) rotate(90deg);
+    /* Map portrait safe-area insets cleanly onto the +90deg rotated landscape edges */
+    padding: max(6px, env(safe-area-inset-right))
+             max(12px, env(safe-area-inset-bottom))
+             max(6px, env(safe-area-inset-left))
+             max(14px, env(safe-area-inset-top));
+  }
+}
+
+body.rumble-light .pad-stage {
+  border-color: rgba(255, 217, 138, 0.8);
+}
+
+body.rumble-heavy .pad-stage {
+  border-color: rgba(255, 92, 70, 0.96);
+  box-shadow: inset 0 0 38px rgba(255, 105, 65, 0.35);
+}
+
+.fs-tip {
+  display: none;
+  position: absolute;
+  left: 50%;
+  bottom: 42px;
+  transform: translateX(-50%);
+  max-width: 88%;
+  padding: 7px 14px;
+  border-radius: 10px;
+  background: rgba(20, 12, 36, 0.96);
+  border: 1.5px solid #ffd98a;
+  color: #ffe8a6;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+  z-index: 30;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6);
+}
+
+.fs-tip.show { display: block; }
+
+/* ---------- Slim Top Center Bar ---------- */
+.top-strip {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 0 4px 2px;
+  z-index: 10;
+}
+
+.conn-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(12, 7, 22, 0.85);
+  border: 1px solid #4c376f;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.7px;
+}
+
+.conn-pill .led {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ff6a5e;
+  box-shadow: 0 0 6px #ff6a5e;
+}
+
+.conn-pill.waiting .led {
+  background: #ffd166;
+  box-shadow: 0 0 6px #ffd166;
+}
+
+.conn-pill.connected {
+  border-color: rgba(126, 200, 80, 0.72);
+}
+
+.conn-pill.connected .led {
+  background: #7ec850;
+  box-shadow: 0 0 8px #7ec850;
+}
+
+.ping-ms {
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  color: #9fd8ff;
+  margin-left: 2px;
+}
+
+.sys-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sys-btn {
+  height: 28px;
+  min-width: 34px;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1px solid #5e4786;
+  background: rgba(24, 16, 39, 0.92);
+  color: #e8dcf8;
+  font-size: 13px;
+  font-weight: 800;
+  touch-action: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sys-btn.pause {
+  min-width: 42px;
+  border-color: rgba(255, 217, 138, 0.7);
+  color: #ffd98a;
+}
+
+.sys-btn.active {
+  background: #d98a26;
+  border-color: #ffe8a6;
+  color: #fff;
+  transform: scale(0.93);
+}
+
+/* ---------- Strict 50% Left / 50% Right Maximized Console Deck ---------- */
+.pad-deck {
+  flex: 1 1 auto;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  min-height: 0;
+  position: relative;
+}
+
+.pad-deck::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 4%;
+  bottom: 14%;
+  width: 1px;
+  background: linear-gradient(180deg, transparent, rgba(160, 130, 210, 0.22), transparent);
+  pointer-events: none;
+}
+
+.half {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+}
+
+/* ---------- Left 50%: Oversized Console Cross D-Pad / Analog Stick ---------- */
+.dpad-shell {
+  position: relative;
+  width: min(calc(var(--pad-h) * 0.80), calc(var(--pad-w) * 0.44), 315px);
+  height: min(calc(var(--pad-h) * 0.80), calc(var(--pad-w) * 0.44), 315px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.dpad-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(28, 18, 46, 0.72) 0%, rgba(12, 7, 22, 0.88) 74%);
+  border: 2.5px solid rgba(154, 124, 206, 0.44);
+  box-shadow: inset 0 0 30px rgba(0, 0, 0, 0.65), 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+.dpad-shell.sprinting .dpad-ring {
+  border-color: #ffe14a;
+  box-shadow: inset 0 0 28px rgba(255, 210, 80, 0.22), 0 0 26px rgba(255, 205, 70, 0.42);
+}
+
+.dpad-cross {
+  position: relative;
+  width: 82%;
+  height: 82%;
+}
+
+.dpad-cross .arm {
+  position: absolute;
+  background: linear-gradient(180deg, #352554 0%, #201536 100%);
+  border: 2px solid #7a5eab;
+  color: rgba(235, 222, 255, 0.65);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: clamp(18px, calc(var(--pad-h) * 0.045), 24px);
+  font-weight: 900;
+  box-shadow: 0 5px 12px rgba(0, 0, 0, 0.45);
+}
+
+.dpad-cross .arm.up {
+  top: 0; left: 31%; width: 38%; height: 39%;
+  border-radius: 14px 14px 4px 4px;
+  border-bottom: none;
+}
+.dpad-cross .arm.down {
+  bottom: 0; left: 31%; width: 38%; height: 39%;
+  border-radius: 4px 4px 14px 14px;
+  border-top: none;
+}
+.dpad-cross .arm.left {
+  left: 0; top: 31%; width: 39%; height: 38%;
+  border-radius: 14px 4px 4px 14px;
+  border-right: none;
+}
+.dpad-cross .arm.right {
+  right: 0; top: 31%; width: 39%; height: 38%;
+  border-radius: 4px 14px 14px 4px;
+  border-left: none;
+}
+
+.dpad-cross .arm-hub {
+  position: absolute;
+  left: 31%; top: 31%; width: 38%; height: 38%;
+  background: radial-gradient(circle, #19102b 20%, #26193e 100%);
+}
+
+.dpad-cross .arm.on {
+  background: linear-gradient(180deg, #e89a32 0%, #b56610 100%);
+  border-color: #ffe8a6;
+  color: #fffaf0;
+  box-shadow: 0 0 20px rgba(255, 196, 84, 0.65);
+}
+
+.stick-knob {
+  display: none;
+  position: absolute;
+  width: 42%;
+  height: 42%;
+  border-radius: 50%;
+  background: radial-gradient(circle at 34% 28%, #ffe7aa 0%, #dc8d28 56%, #80480b 100%);
+  border: 3px solid #fff3cf;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.6);
+  will-change: transform;
+}
+
+.dpad-shell.stick-mode .dpad-cross { opacity: 0.24; }
+.dpad-shell.stick-mode .stick-knob { display: block; }
+
+/* ---------- Right 50%: Oversized 4-Button Diamond + Full-Thumb Chord Seams ---------- */
+.diamond {
+  position: relative;
+  width: min(calc(var(--pad-h) * 0.80), calc(var(--pad-w) * 0.44), 324px);
+  height: min(calc(var(--pad-h) * 0.80), calc(var(--pad-w) * 0.44), 324px);
+  pointer-events: none;
+}
+
+.face-btn {
+  position: absolute;
+  width: 40.5%;
+  height: 40.5%;
+  border-radius: 50%;
+  border: 2.5px solid #8a6db8;
+  color: #fffaf0;
+  box-shadow: 0 7px 0 #0c0716, 0 12px 26px rgba(0, 0, 0, 0.5), inset 0 2px 0 rgba(255, 255, 255, 0.18);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 6px;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.face-btn .lbl {
+  font-size: clamp(13px, calc(var(--pad-h) * 0.036), 18px);
+  font-weight: 900;
+  letter-spacing: 0.5px;
+  line-height: 1.05;
+  text-shadow: 0 1.5px 4px rgba(0, 0, 0, 0.8);
+}
+
+.face-btn .glyph {
+  font-size: 11px;
+  font-weight: 800;
+  opacity: 0.65;
+}
+
+/* Top=Jump, Left=Punch, Bottom=Kick, Right=Throw */
+.btn-top {
+  top: 0; left: 29.75%;
+  border-color: #8dd0ff;
+  background: radial-gradient(circle at 35% 26%, #285d8a 0%, #14324d 82%);
+}
+
+.btn-left {
+  top: 29.25%; left: 0;
+  width: 41.5%;
+  height: 41.5%;
+  border-color: #ffe59c;
+  background: radial-gradient(circle at 35% 26%, #eb9d34 0%, #99580d 82%);
+  box-shadow: 0 7px 0 #4d2805, 0 14px 28px rgba(220, 140, 38, 0.36), inset 0 2px 0 rgba(255, 255, 255, 0.24);
+}
+
+.btn-bottom {
+  bottom: 0; left: 29.5%;
+  width: 41%;
+  height: 41%;
+  border-color: #ffa292;
+  background: radial-gradient(circle at 35% 26%, #c84938 0%, #732017 82%);
+}
+
+.btn-right {
+  top: 29.75%; right: 0;
+  border-color: #c29dff;
+  background: radial-gradient(circle at 35% 26%, #593b8a 0%, #2d1b4d 80%);
+}
+
+.face-btn.active {
+  filter: brightness(1.26);
+  transform: translateY(3px) scale(0.94);
+  box-shadow: 0 2px 0 #0c0716, 0 0 26px rgba(255, 224, 140, 0.72);
+}
+
+.face-btn.chord-lit {
+  filter: brightness(1.32);
+  transform: translateY(3px) scale(0.95);
+  box-shadow: 0 2px 0 #0c0716, 0 0 30px rgba(255, 225, 74, 0.92);
+}
+
+.chord-cue {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: rgba(16, 10, 28, 0.88);
+  border: 1.5px solid rgba(255, 255, 255, 0.28);
+  font-size: clamp(9.5px, calc(var(--pad-h) * 0.023), 11.5px);
+  font-weight: 900;
+  letter-spacing: 0.4px;
+  pointer-events: none;
+  z-index: 5;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+  transition: transform 60ms ease-out, background-color 60ms ease-out;
+}
+
+.cue-super {
+  left: -3%;
+  bottom: 13%;
+  border-color: rgba(255, 225, 74, 0.75);
+  color: #ffe875;
+}
+
+.cue-roll {
+  right: -3%;
+  top: 13%;
+  border-color: rgba(176, 146, 255, 0.75);
+  color: #e4d4ff;
+}
+
+.chord-cue.active {
+  background: #e59830;
+  border-color: #fff4d2;
+  color: #fff;
+  transform: scale(1.12);
+  box-shadow: 0 0 22px rgba(255, 225, 74, 0.9);
+}
+
+/* ---------- Bottom-Center Compact Settings Pill ---------- */
+.bottom-pill {
+  position: absolute;
+  left: 50%;
+  bottom: 5px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 6px;
+  border-radius: 11px;
+  background: rgba(14, 9, 25, 0.86);
+  border: 1px solid #483369;
+  z-index: 10;
+}
+
+.mini-btn {
+  height: 25px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 1px solid #5f4887;
+  background: rgba(31, 21, 50, 0.9);
+  color: #ffd98a;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.7px;
+  touch-action: none;
+}
+
+.mini-btn:active {
+  background: #d98a26;
+  color: #fff;
+}

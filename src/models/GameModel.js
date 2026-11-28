@@ -1,12 +1,61 @@
 import { WORLD_W } from "../core/Constants.js";
+import { DIFFICULTIES } from "../data/combat.js";
+
+const EMPTY_STATS = () => ({
+  kos: 0,
+  maxCombo: 0,
+  damageTaken: 0,
+  damageDealt: 0,
+  elapsedFrames: 0,
+});
+
+/**
+ * Pure deterministic arcade grade (`S` / `A` / `B` / `C`) computed from campaign progress,
+ * combo mastery, defense (damage taken per wave), score efficiency, and difficulty modifier.
+ */
+export function computeRunRank({
+  score = 0,
+  wave = 1,
+  victory = false,
+  difficulty = "normal",
+  stats = {},
+} = {}) {
+  const cleanWave = Math.max(1, Math.round(wave || 1));
+  const maxCombo = Math.max(0, stats.maxCombo ?? 0);
+  const damageTaken = Math.max(0, stats.damageTaken ?? 0);
+  const elapsedFrames = Math.max(0, stats.elapsedFrames ?? 0);
+
+  const progressPts = victory ? 35 : Math.min(28, cleanWave * 3.5);
+  const comboPts = Math.min(25, (maxCombo / 14) * 25);
+  const dmgPerWave = damageTaken / cleanWave;
+  const defensePts = dmgPerWave <= 15
+    ? 25
+    : Math.max(0, 25 * (1 - (dmgPerWave - 15) / 75));
+  const scorePts = Math.min(15, (Math.max(0, score) / (cleanWave * 550)) * 15);
+  const diffBonus = difficulty === "hard" ? 6 : difficulty === "easy" ? -4 : 0;
+
+  const points = Math.max(0, Math.min(100, Math.round(progressPts + comboPts + defensePts + scorePts + diffBonus)));
+  let rank = "C";
+  if (points >= 82 && (victory || cleanWave >= 6)) rank = "S";
+  else if (points >= 64) rank = "A";
+  else if (points >= 42) rank = "B";
+
+  return {
+    rank,
+    points,
+    timeSeconds: Math.round(elapsedFrames / 60),
+  };
+}
 
 export class GameModel {
   constructor() {
     this.mode = "title"; // title | dialogue | banner | playing | gameover | victory
+    this.difficulty = "normal";
     this.wave = 0;
     this.score = 0;
     this.combo = 0;
     this.comboTimer = 0;
+    this.stats = EMPTY_STATS();
 
     this.buffs = {
       speed: 0,
@@ -31,12 +80,14 @@ export class GameModel {
     this.endless = false;
   }
 
-  reset() {
+  reset(difficulty = this.difficulty) {
     this.mode = "playing";
+    this.difficulty = DIFFICULTIES[difficulty] ? difficulty : "normal";
     this.wave = 0;
     this.score = 0;
     this.combo = 0;
     this.comboTimer = 0;
+    this.stats = EMPTY_STATS();
     this.buffs.speed = 0;
     this.buffs.rage = 0;
     this.spawnQueue = [];

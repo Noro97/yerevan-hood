@@ -1,0 +1,539 @@
+import {
+  MSG_PONG, MSG_RUMBLE, MSG_STATUS, CODE_TO_BIT,
+  encodePadState, encodePing, decodePingTime,
+} from "/src/core/padProtocol.js";
+import { LANGS, LANG_LABELS, getLang, setLang, onLangChange, t } from "/src/core/i18n.js";
+
+const MODE_KEY = "yerevan_hood_pad_mode_v1";
+
+const connPill = document.getElementById("conn-pill");
+const connText = document.getElementById("conn-text");
+const pingPill = document.getElementById("ping-pill");
+const fsTip = document.getElementById("fs-tip");
+const modeBtn = document.getElementById("mode-btn");
+const langBtn = document.getElementById("lang-btn");
+const fsBtn = document.getElementById("fs-btn");
+const moveZone = document.getElementById("move-zone");
+const actionZone = document.getElementById("action-zone");
+const dpadShell = document.getElementById("dpad-shell");
+const stickKnob = document.getElementById("stick-knob");
+const cueSuper = document.getElementById("cue-super");
+const cueRoll = document.getElementById("cue-roll");
+
+const portraitQuery = window.matchMedia?.("(orientation: portrait)");
+function isCssRotatedLandscape() {
+  return Boolean(portraitQuery ? portraitQuery.matches : window.innerHeight > window.innerWidth);
+}
+
+// Attempt immediate native landscape lock (succeeds in Android PWA / fullscreen contexts)
+try { screen.orientation?.lock?.("landscape")?.catch?.(() => {}); } catch { /* ignore */ }
+
+const armEls = {
+  ArrowUp: dpadShell.querySelector('[data-dir="ArrowUp"]'),
+  ArrowDown: dpadShell.querySelector('[data-dir="ArrowDown"]'),
+  ArrowLeft: dpadShell.querySelector('[data-dir="ArrowLeft"]'),
+  ArrowRight: dpadShell.querySelector('[data-dir="ArrowRight"]'),
+};
+const faceBtns = [...actionZone.querySelectorAll(".face-btn")];
+const btnTop = actionZone.querySelector(".btn-top");
+const btnLeft = actionZone.querySelector(".btn-left");
+const btnBottom = actionZone.querySelector(".btn-bottom");
+const btnRight = actionZone.querySelector(".btn-right");
+
+const isStandalone = window.matchMedia?.("(display-mode: fullscreen), (display-mode: standalone)").matches
+  || window.navigator.standalone === true;
+if (isStandalone) fsBtn.style.display = "none";
+
+let autoFsTried = false;
+let fsTipTimer = null;
+let ws = null;
+let wsOpen = false;
+let hostLinked = false;
+let lastMask = -1;
+let lastSprint = 0;
+let moveMask = 0;
+let sprintDir = 0;
+let wakeLock = null;
+let rumbleTimer = null;
+let stickMode = (() => {
+  try { return localStorage.getItem(MODE_KEY) === "stick"; } catch { return false; }
+})();
+
+// Top system buttons: pointerId -> { code, el }
+const heldDirect = new Map();
+// Right 50% action deck: pointerId -> Set of codes (single button OR full-thumb 2-button chord!)
+const heldFace = new Map();
+
+function vibrate(ms) {
+  try { navigator.vibrate?.(ms); } catch { /* unsupported on iOS Safari */ }
+}
+
+function safeCapture(el, pointerId) {
+  try { el.setPointerCapture?.(pointerId); } catch { /* ignore synthetic/ended pointer */ }
+}
+
+async function requestWakeLock() {
+  if (wakeLock || !navigator.wakeLock?.request) return;
+  try {
+    wakeLock = await navigator.wakeLock.request("screen");
+    wakeLock.addEventListener("release", () => { wakeLock = null; });
+  } catch { /* ignore unsupported / low-power errors */ }
+}
+
+function showFsTip() {
+  fsTip.textContent = t("padIosFullscreen");
+  fsTip.classList.add("show");
+  clearTimeout(fsTipTimer);
+  fsTipTimer = setTimeout(() => fsTip.classList.remove("show"), 4500);
+}
+
+async function enterFullscreen({ explicit = false } = {}) {
+  if (isStandalone) return;
+  const el = document.documentElement;
+  const req = el.requestFullscreen || el.webkitRequestFullscreen;
+  if (req && !document.fullscreenElement && !document.webkitFullscreenElement) {
+    try {
+      await req.call(el, { navigationUI: "hide" });
+      try { await screen.orientation?.lock?.("landscape"); } catch { /* optional */ }
+      return;
+    } catch {
+      if (explicit) showFsTip();
+    }
+  } else if (explicit && !req) {
+    showFsTip();
+  }
+}
+
+function onFirstTouchGesture() {
+  requestWakeLock();
+  if (!autoFsTried) {
+    autoFsTried = true;
+    enterFullscreen({ explicit: false });
+  }
+}
+
+// ---------- Hard Anti-Zoom Guard (kills iOS Safari & Android double-tap zoom + 2-finger pinch zoom) ----------
+for (const evt of ["gesturestart", "gesturechange", "gestureend"]) {
+  document.addEventListener(evt, (e) => e.preventDefault(), { passive: false });
+}
+document.addEventListener("touchstart", (e) => {
+  if (e.touches.length > 1) e.preventDefault();
+}, { passive: false });
+document.addEventListener("touchmove", (e) => {
+  e.preventDefault();
+}, { passive: false });
+document.addEventListener("touchend", (e) => {
+  if (!e.target.closest?.("#fs-btn")) e.preventDefault();
+}, { passive: false });
+document.addEventListener("dblclick", (e) => e.preventDefault(), { passive: false });
+
+function updateStatusUI() {
+  connPill.classList.remove("offline", "waiting", "connected");
+  if (!wsOpen) {
+    connPill.classList.add("offline");
+    connText.textContent = t("padOffline");
+    pingPill.textContent = "-- ms";
+  } else if (!hostLinked) {
+    connPill.classList.add("waiting");
+    connText.textContent = t("padWaiting");
+  } else {
+    connPill.classList.add("connected");
+    connText.textContent = t("padConnected");
+  }
+}
+
+function applyModeUI() {
+  dpadShell.classList.toggle("stick-mode", stickMode);
+  modeBtn.textContent = stickMode ? t("padStick") : t("padDpad");
+}
+
+function refreshLanguage() {
+  langBtn.textContent = LANG_LABELS[getLang()];
+  for (const el of document.querySelectorAll("[data-label-key]")) {
+    const lbl = el.querySelector(".lbl") ?? el;
+    const text = t(el.dataset.labelKey);
+    lbl.textContent = text;
+    if (el.tagName === "BUTTON") el.setAttribute("aria-label", text);
+  }
+  for (const el of document.querySelectorAll("[data-title-key]")) {
+    el.setAttribute("aria-label", t(el.dataset.titleKey));
+  }
+  applyModeUI();
+  updateStatusUI();
+}
+
+function getActiveActionState() {
+  const rawCodes = new Set();
+  for (const codeSet of heldFace.values()) {
+    for (const c of codeSet) rawCodes.add(c);
+  }
+  const superChord = rawCodes.has("KeyU") || (rawCodes.has("KeyJ") && rawCodes.has("KeyK"));
+  const rollChord = rawCodes.has("KeyL") || (rawCodes.has("Space") && rawCodes.has("KeyE"));
+  return { rawCodes, superChord, rollChord };
+}
+
+function syncFaceClasses() {
+  const { rawCodes, superChord, rollChord } = getActiveActionState();
+  for (const btn of faceBtns) {
+    const code = btn.dataset.code;
+    const isSuperMember = superChord && (code === "KeyJ" || code === "KeyK");
+    const isRollMember = rollChord && (code === "Space" || code === "KeyE");
+    btn.classList.toggle("active", rawCodes.has(code) || isSuperMember || isRollMember);
+    btn.classList.toggle("chord-lit", isSuperMember || isRollMember);
+  }
+  cueSuper?.classList.toggle("active", superChord);
+  cueRoll?.classList.toggle("active", rollChord);
+}
+
+function computeMask() {
+  let mask = moveMask;
+  for (const { code } of heldDirect.values()) mask |= CODE_TO_BIT[code] || 0;
+
+  const { rawCodes, superChord, rollChord } = getActiveActionState();
+  if (superChord) {
+    mask |= CODE_TO_BIT.KeyU;
+    rawCodes.delete("KeyJ");
+    rawCodes.delete("KeyK");
+  }
+  if (rollChord) {
+    mask |= CODE_TO_BIT.KeyL;
+    rawCodes.delete("Space");
+    rawCodes.delete("KeyE");
+  }
+  for (const code of rawCodes) mask |= CODE_TO_BIT[code] || 0;
+  return mask;
+}
+
+function flushState(force = false) {
+  const mask = computeMask();
+  if (!force && mask === lastMask && sprintDir === lastSprint) return;
+  lastMask = mask;
+  lastSprint = sprintDir;
+  if (ws && ws.readyState === 1) {
+    ws.send(encodePadState(mask, sprintDir));
+  }
+}
+
+function resetMoveVisuals() {
+  moveMask = 0;
+  sprintDir = 0;
+  stickKnob.style.transform = "translate3d(0, 0, 0)";
+  dpadShell.classList.remove("sprinting");
+  for (const el of Object.values(armEls)) el.classList.remove("on");
+}
+
+function releaseAll() {
+  for (const { el } of heldDirect.values()) el.classList.remove("active");
+  heldDirect.clear();
+  heldFace.clear();
+  syncFaceClasses();
+  resetMoveVisuals();
+  flushState(true);
+}
+
+function triggerRumble(intensity) {
+  const heavy = intensity >= 2;
+  vibrate(heavy ? [26, 16, 40] : 16);
+  document.body.classList.remove("rumble-light", "rumble-heavy");
+  document.body.classList.add(heavy ? "rumble-heavy" : "rumble-light");
+  clearTimeout(rumbleTimer);
+  rumbleTimer = setTimeout(() => {
+    document.body.classList.remove("rumble-light", "rumble-heavy");
+  }, heavy ? 170 : 95);
+}
+
+// ---------- WebSocket bridge connection ----------
+function connect() {
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  ws = new WebSocket(`${proto}://${location.host}/ws?role=pad`);
+  ws.binaryType = "arraybuffer";
+
+  ws.addEventListener("open", () => {
+    wsOpen = true;
+    updateStatusUI();
+    flushState(true);
+    sendPing();
+  });
+
+  ws.addEventListener("message", (ev) => {
+    if (!(ev.data instanceof ArrayBuffer)) return;
+    const bytes = new Uint8Array(ev.data);
+    const type = bytes[0];
+    if (type === MSG_STATUS && bytes.length >= 2) {
+      hostLinked = bytes[1] === 1;
+      updateStatusUI();
+    } else if (type === MSG_PONG && bytes.length >= 5) {
+      const sent = decodePingTime(bytes);
+      const rtt = Math.max(0, Math.round((performance.now() >>> 0) - sent));
+      if (rtt < 5000) pingPill.textContent = `${rtt} ms`;
+    } else if (type === MSG_RUMBLE && bytes.length >= 2) {
+      triggerRumble(bytes[1]);
+    }
+  });
+
+  ws.addEventListener("close", () => {
+    wsOpen = false;
+    hostLinked = false;
+    updateStatusUI();
+    setTimeout(connect, 1200);
+  });
+
+  ws.addEventListener("error", () => {
+    try { ws?.close(); } catch { /* ignore */ }
+  });
+}
+
+function sendPing() {
+  if (ws && ws.readyState === 1) ws.send(encodePing(Math.round(performance.now())));
+}
+setInterval(sendPing, 1500);
+
+// ---------- Top System Buttons ----------
+for (const btn of document.querySelectorAll(".sys-btn[data-code]")) {
+  const code = btn.dataset.code;
+  btn.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    onFirstTouchGesture();
+    safeCapture(btn, e.pointerId);
+    heldDirect.set(e.pointerId, { code, el: btn });
+    btn.classList.add("active");
+    vibrate(10);
+    flushState();
+  });
+  const up = (e) => {
+    if (heldDirect.get(e.pointerId)?.el !== btn) return;
+    heldDirect.delete(e.pointerId);
+    btn.classList.remove("active");
+    flushState();
+  };
+  btn.addEventListener("pointerup", up);
+  btn.addEventListener("pointercancel", up);
+  btn.addEventListener("lostpointercapture", up);
+}
+
+// ---------- Right 50%: Full-Thumb 2-Button Chords + 4-Button Console Diamond ----------
+// Pressing flat across Left(Punch)+Bottom(Kick) with one full thumb (or 2 fingers) => KeyU (Super ⚡)
+// Pressing flat across Top(Jump)+Right(Throw) with one full thumb (or 2 fingers)   => KeyL (Roll ⟳)
+function buttonMetrics(btn) {
+  const r = btn.getBoundingClientRect();
+  return { cx: r.left + r.width / 2, cy: r.top + r.height / 2, radius: r.width / 2 };
+}
+
+function resolveDiamondTouch(clientX, clientY, contactSize = 0) {
+  const top = buttonMetrics(btnTop);
+  const left = buttonMetrics(btnLeft);
+  const bottom = buttonMetrics(btnBottom);
+  const right = buttonMetrics(btnRight);
+
+  const dT = Math.hypot(clientX - top.cx, clientY - top.cy);
+  const dL = Math.hypot(clientX - left.cx, clientY - left.cy);
+  const dB = Math.hypot(clientX - bottom.cx, clientY - bottom.cy);
+  const dR = Math.hypot(clientX - right.cx, clientY - right.cy);
+
+  // Full flat thumb reach bonus when browser reports wide touch contact ellipse
+  const thumbPad = contactSize > 24 ? Math.min(22, (contactSize - 24) * 0.45) : 0;
+
+  // Full-thumb Left + Bottom chord (Super ⚡): touch bridges the diagonal seam between Left & Bottom
+  const lbReach = Math.max(left.radius, bottom.radius) * 1.32 + thumbPad;
+  const lbRatio = Math.min(dL, dB) / Math.max(dL, dB, 1);
+  if (dL <= lbReach && dB <= lbReach && lbRatio >= 0.56 && dL + dB < dT + dR) {
+    return new Set(["KeyJ", "KeyK"]);
+  }
+
+  // Full-thumb Top + Right chord (Roll ⟳): touch bridges the diagonal seam between Top & Right
+  const trReach = Math.max(top.radius, right.radius) * 1.32 + thumbPad;
+  const trRatio = Math.min(dT, dR) / Math.max(dT, dR, 1);
+  if (dT <= trReach && dR <= trReach && trRatio >= 0.56 && dT + dR < dL + dB) {
+    return new Set(["Space", "KeyE"]);
+  }
+
+  // Otherwise pick single closest button within forgiving thumb halo
+  const candidates = [
+    [dT, top.radius, "Space"],
+    [dL, left.radius, "KeyJ"],
+    [dB, bottom.radius, "KeyK"],
+    [dR, right.radius, "KeyE"],
+  ];
+  candidates.sort((a, b) => a[0] - b[0]);
+  const [bestDist, bestR, bestCode] = candidates[0];
+  if (bestDist <= bestR * 1.65) {
+    return new Set([bestCode]);
+  }
+  return null;
+}
+
+function sameCodeSet(a, b) {
+  if (!a || !b || a.size !== b.size) return false;
+  for (const x of a) if (!b.has(x)) return false;
+  return true;
+}
+
+actionZone.addEventListener("pointerdown", (e) => {
+  e.preventDefault();
+  onFirstTouchGesture();
+  const contact = Math.max(e.width || 0, e.height || 0);
+  const codes = resolveDiamondTouch(e.clientX, e.clientY, contact);
+  if (!codes) return;
+  safeCapture(actionZone, e.pointerId);
+  heldFace.set(e.pointerId, codes);
+  syncFaceClasses();
+  const { superChord, rollChord } = getActiveActionState();
+  vibrate(superChord || rollChord ? 18 : 10);
+  flushState();
+});
+
+actionZone.addEventListener("pointermove", (e) => {
+  if (!heldFace.has(e.pointerId)) return;
+  e.preventDefault();
+  // Keep multi-finger chords locked steady; allow single full-thumb rocking smoothly into a chord or button
+  if (heldFace.size >= 2) return;
+  const contact = Math.max(e.width || 0, e.height || 0);
+  const next = resolveDiamondTouch(e.clientX, e.clientY, contact);
+  if (next && !sameCodeSet(heldFace.get(e.pointerId), next)) {
+    heldFace.set(e.pointerId, next);
+    syncFaceClasses();
+    vibrate(next.size > 1 ? 14 : 6);
+    flushState();
+  }
+});
+
+const releaseFace = (e) => {
+  if (!heldFace.has(e.pointerId)) return;
+  heldFace.delete(e.pointerId);
+  syncFaceClasses();
+  flushState();
+};
+actionZone.addEventListener("pointerup", releaseFace);
+actionZone.addEventListener("pointercancel", releaseFace);
+actionZone.addEventListener("lostpointercapture", releaseFace);
+
+// ---------- Left 50%: Large Fixed-Center Console 8-Way D-Pad / Analog Stick ----------
+let movePointerId = null;
+
+function updateMove(clientX, clientY) {
+  const r = dpadShell.getBoundingClientRect();
+  const cx = r.left + r.width / 2;
+  const cy = r.top + r.height / 2;
+  const radius = Math.min(r.width, r.height) / 2;
+  const maxKnob = radius * 0.56;
+  const deadzone = radius * 0.19;
+
+  const sdx = clientX - cx;
+  const sdy = clientY - cy;
+  // When portrait CSS rotates #pad-stage +90deg clockwise, map screen delta back to local pad axes:
+  // screen +Y (toward charging port) => local +X (Right); screen +X (top of sideways phone) => local -Y (Up).
+  const rotated = isCssRotatedLandscape();
+  const dx = rotated ? sdy : sdx;
+  const dy = rotated ? -sdx : sdy;
+  const dist = Math.hypot(dx, dy);
+
+  const clamped = dist > maxKnob ? maxKnob / dist : 1;
+  stickKnob.style.transform = `translate3d(${(dx * clamped).toFixed(1)}px, ${(dy * clamped).toFixed(1)}px, 0)`;
+
+  let up = false, down = false, left = false, right = false;
+  if (dist >= deadzone) {
+    const angle = Math.atan2(dy, dx) * (180 / Math.PI);
+    const absA = Math.abs(angle);
+    if (absA <= 30) {
+      right = true;
+    } else if (absA >= 150) {
+      left = true;
+    } else if (angle > 30 && angle < 62) {
+      right = true; down = true;
+    } else if (angle >= 62 && angle <= 118) {
+      down = true;
+    } else if (angle > 118 && angle < 150) {
+      left = true; down = true;
+    } else if (angle < -30 && angle > -62) {
+      right = true; up = true;
+    } else if (angle <= -62 && angle >= -118) {
+      up = true;
+    } else {
+      left = true; up = true;
+    }
+  }
+
+  moveMask =
+    (up ? CODE_TO_BIT.ArrowUp : 0) |
+    (down ? CODE_TO_BIT.ArrowDown : 0) |
+    (left ? CODE_TO_BIT.ArrowLeft : 0) |
+    (right ? CODE_TO_BIT.ArrowRight : 0);
+
+  const sprintEngage = radius * 0.88;
+  const sprintRelease = radius * 0.68;
+  if ((left || right) && Math.abs(dx) >= sprintEngage) {
+    sprintDir = Math.sign(dx);
+  } else if (sprintDir && (Math.abs(dx) < sprintRelease || Math.sign(dx) !== sprintDir)) {
+    sprintDir = 0;
+  }
+
+  armEls.ArrowUp.classList.toggle("on", up);
+  armEls.ArrowDown.classList.toggle("on", down);
+  armEls.ArrowLeft.classList.toggle("on", left);
+  armEls.ArrowRight.classList.toggle("on", right);
+  dpadShell.classList.toggle("sprinting", sprintDir !== 0);
+  flushState();
+}
+
+moveZone.addEventListener("pointerdown", (e) => {
+  e.preventDefault();
+  onFirstTouchGesture();
+  if (movePointerId !== null) return;
+  movePointerId = e.pointerId;
+  safeCapture(moveZone, e.pointerId);
+  vibrate(8);
+  updateMove(e.clientX, e.clientY);
+});
+
+moveZone.addEventListener("pointermove", (e) => {
+  if (e.pointerId !== movePointerId) return;
+  e.preventDefault();
+  updateMove(e.clientX, e.clientY);
+});
+
+const releaseMove = (e) => {
+  if (e.pointerId !== movePointerId) return;
+  movePointerId = null;
+  resetMoveVisuals();
+  flushState();
+};
+moveZone.addEventListener("pointerup", releaseMove);
+moveZone.addEventListener("pointercancel", releaseMove);
+moveZone.addEventListener("lostpointercapture", releaseMove);
+
+// ---------- Bottom Utility Controls ----------
+modeBtn.addEventListener("pointerdown", (e) => {
+  e.preventDefault();
+  stickMode = !stickMode;
+  try { localStorage.setItem(MODE_KEY, stickMode ? "stick" : "dpad"); } catch { /* ignore */ }
+  applyModeUI();
+  vibrate(10);
+});
+
+langBtn.addEventListener("pointerdown", (e) => {
+  e.preventDefault();
+  const idx = LANGS.indexOf(getLang());
+  setLang(LANGS[(idx + 1) % LANGS.length]);
+  vibrate(10);
+});
+
+fsBtn.addEventListener("click", async (e) => {
+  e.preventDefault();
+  requestWakeLock();
+  if (document.fullscreenElement || document.webkitFullscreenElement) {
+    try { await (document.exitFullscreen?.() ?? document.webkitExitFullscreen?.()); } catch { /* ignore */ }
+  } else {
+    await enterFullscreen({ explicit: true });
+  }
+});
+
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) releaseAll();
+  else requestWakeLock();
+});
+window.addEventListener("blur", releaseAll);
+document.addEventListener("contextmenu", (e) => e.preventDefault());
+
+onLangChange(refreshLanguage);
+refreshLanguage();
+connect();

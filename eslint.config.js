@@ -5,7 +5,7 @@ export default [
   { ignores: ["node_modules/", ".venv/", ".archive/", "scratch/", "assets/", "art/"] },
   js.configs.recommended,
   {
-    files: ["src/**/*.js"],
+    files: ["src/**/*.js", "pad/**/*.js"],
     languageOptions: { ecmaVersion: 2024, sourceType: "module", globals: globals.browser },
   },
   {

@@ -45,7 +45,7 @@ Then open the printed localhost URL. For the testing studio see [Development & t
 | R / Enter / T | Restart · Enter at victory = endless mode · T = return to title |
 | ← → / 1–3 (title) | Select unlocked chapter |
 
-**Gamepad & touch:** Plug-and-play **Gamepad API** support (Left Stick / D-pad move, X punch/fire, B kick, A jump, Y throw, RB/RT roll, LB/LT super, Start pause, Select restart). On phones and tablets a responsive **touch overlay** (8-way thumbstick + action cluster) appears automatically (or append `?touch` to preview on desktop).
+**Gamepad & Wireless Phone Controller:** Plug-and-play **Gamepad API** support covering both combat and full menu navigation on Title, Pause, Game Over, and Victory screens (Left Stick / D-pad move & navigate, X punch/fire/confirm, B kick/back, A jump/confirm, Y throw, RB/RT roll, LB/LT super, Start pause, Select restart). The game runs strictly for desktop web browsers — to turn your phone into a dedicated **low-latency Wi-Fi wireless gamepad** for your Mac/PC browser, run `npm run pad`, scan the printed QR code (or open `http://127.0.0.1:8125/pair`), and play over local Wi-Fi with ~2–5 ms binary WebSocket input.
 
 Items are picked up by walking over them. Landing hits charges the gold super meter.
 
@@ -62,6 +62,7 @@ Items are picked up by walking over them. Landing hits charges the gold super me
 
 - Floating damage numbers on every hit; green popups for heals and buffs.
 - Both Davo's (with framed portrait) and the **boss's** HP bars show a pale **ghost trail** of recent damage; Davo's bar pulses below 30% and displays a live weapon icon + durability/ammo readout.
+- **Difficulty modes & arcade ranks (`S / A / B / C`):** pick **Easy**, **Normal**, or **Hard** on the Title screen (scales enemy HP, damage, aggression, wave healing, and score multiplier); Game Over and Victory screens display a live **S / A / B / C** rank medallion and run stats (KOs, max combo, damage taken, time) alongside the persistent top-5 leaderboard.
 - **Interactive menus & single-language UI (`ՀԱՅ` / `РУС` / `ENG`):** Clickable buttons on the Title, Moves, Pause, Game Over, and Victory screens (plus a clickable HUD pause button) with live language switching (Armenian default, Russian, or English — one clean language on screen at a time, no bilingual clutter).
 - **Mercy invulnerability**: after taking a hit you blink and can't be re-hit for a moment — no more gang stunlocks. Same after getting up from a knockdown.
 - Bosses get a big named health bar at the top of the screen and enrage at half health.
@@ -107,6 +108,7 @@ Inspired by the genre classics — Streets of Rage's disposable weapons and food
 ```bash
 npm install
 npm run studio         # http://127.0.0.1:8124 (game) and /studio.html — studio can save data files
+npm run pad            # http://<LAN-IP>:8125 — wireless phone gamepad bridge + QR pairing (/pair)
 npm run serve          # plain static server on :8123 (studio edits then download instead of saving)
 npm run check          # lint + unit tests + headless browser tests
 ```
