@@ -59,9 +59,9 @@ body {
     transform: translate(-50%, -50%) rotate(90deg);
     /* Map portrait safe-area insets cleanly onto the +90deg rotated landscape edges */
     padding: max(6px, env(safe-area-inset-right))
-             max(12px, env(safe-area-inset-bottom))
+             max(14px, env(safe-area-inset-bottom))
              max(6px, env(safe-area-inset-left))
-             max(14px, env(safe-area-inset-top));
+             calc(max(14px, env(safe-area-inset-top)) + 10px);
   }
 }
 

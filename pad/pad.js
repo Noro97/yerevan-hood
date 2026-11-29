@@ -74,6 +74,7 @@ let lastMask = -1;
 let lastSprint = 0;
 let moveMask = 0;
 let sprintDir = 0;
+let movePointerId = null;
 let wakeLock = null;
 let rumbleTimer = null;
 let stickMode = (() => {
@@ -258,6 +259,7 @@ function releaseAll() {
   for (const { el } of heldDirect.values()) el.classList.remove("active");
   heldDirect.clear();
   heldFace.clear();
+  movePointerId = null;
   syncFaceClasses();
   resetMoveVisuals();
   flushState(true);
@@ -673,8 +675,6 @@ actionZone.addEventListener("pointercancel", releaseFace);
 actionZone.addEventListener("lostpointercapture", releaseFace);
 
 // ---------- Left 50%: Large Fixed-Center Console 8-Way D-Pad / Analog Stick ----------
-let movePointerId = null;
-
 function updateMove(clientX, clientY) {
   const r = dpadShell.getBoundingClientRect();
   const cx = r.left + r.width / 2;
@@ -743,7 +743,7 @@ function updateMove(clientX, clientY) {
 moveZone.addEventListener("pointerdown", (e) => {
   e.preventDefault();
   onFirstTouchGesture();
-  if (movePointerId !== null) return;
+  // Always let a fresh thumb touch take over the D-pad so an orphaned iOS pointer can never deadlock movement
   movePointerId = e.pointerId;
   safeCapture(moveZone, e.pointerId);
   vibrate(8);
@@ -765,6 +765,51 @@ const releaseMove = (e) => {
 moveZone.addEventListener("pointerup", releaseMove);
 moveZone.addEventListener("pointercancel", releaseMove);
 moveZone.addEventListener("lostpointercapture", releaseMove);
+
+// Global fallback listeners: iOS Safari / PWA can drop element-level pointerup/pointercancel
+// during bezel swipes, Dynamic Island touches, or system alerts (e.g. Low Battery).
+function releaseGlobalPointer(e) {
+  releaseMove(e);
+  releaseFace(e);
+  const direct = heldDirect.get(e.pointerId);
+  if (direct) {
+    heldDirect.delete(e.pointerId);
+    direct.el.classList.remove("active");
+    flushState();
+  }
+}
+window.addEventListener("pointerup", releaseGlobalPointer);
+window.addEventListener("pointercancel", releaseGlobalPointer);
+
+function touchNearEl(touch, el, pad = 48) {
+  const r = el.getBoundingClientRect();
+  return touch.clientX >= r.left - pad && touch.clientX <= r.right + pad
+    && touch.clientY >= r.top - pad && touch.clientY <= r.bottom + pad;
+}
+
+function reconcilePhysicalTouches(e) {
+  const active = e.touches;
+  if (!active || active.length === 0) {
+    if (movePointerId !== null || heldFace.size > 0 || heldDirect.size > 0 || moveMask !== 0) {
+      releaseAll();
+    }
+    return;
+  }
+  let dirty = false;
+  if (movePointerId !== null && ![...active].some((t) => touchNearEl(t, moveZone))) {
+    movePointerId = null;
+    resetMoveVisuals();
+    dirty = true;
+  }
+  if (heldFace.size > 0 && ![...active].some((t) => touchNearEl(t, actionZone))) {
+    heldFace.clear();
+    syncFaceClasses();
+    dirty = true;
+  }
+  if (dirty) flushState(true);
+}
+window.addEventListener("touchend", reconcilePhysicalTouches, { passive: true });
+window.addEventListener("touchcancel", reconcilePhysicalTouches, { passive: true });
 
 // ---------- Bottom Utility Controls ----------
 modeBtn.addEventListener("pointerdown", (e) => {
