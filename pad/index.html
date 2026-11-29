@@ -10,7 +10,7 @@
   <meta name="theme-color" content="#120d1d" />
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
-  <link rel="apple-touch-icon" href="./icon.svg" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
   <title>Yerevan Hood — Console Gamepad</title>
   <link rel="stylesheet" href="./pad.css" />
 </head>
@@ -18,9 +18,10 @@
   <div id="pad-stage" class="pad-stage">
     <div id="fs-tip" class="fs-tip" aria-live="polite"></div>
 
-    <!-- Optional Room Code overlay (shown only if /pad/ is opened on HTTPS without scanning QR) -->
+    <!-- Room Code overlay (shown on first PWA launch or when tapping the room code chip to switch computers) -->
     <div id="room-overlay" class="room-overlay" hidden>
       <form id="room-form" class="room-card" autocomplete="off">
+        <button type="button" id="room-close" class="room-close" aria-label="Close" hidden>✕</button>
         <h2 id="room-title">PHONE GAMEPAD</h2>
         <p id="room-hint">Enter the 6-character code from the game screen</p>
         <input id="room-input" type="text" maxlength="10" inputmode="text" autocapitalize="characters" spellcheck="false" placeholder="K7M4P2" required />
@@ -97,6 +98,7 @@
 
     <!-- Compact bottom-center utility pill -->
     <footer class="bottom-pill">
+      <button type="button" id="room-btn" class="mini-btn room-chip" hidden>#------</button>
       <button type="button" id="mode-btn" class="mini-btn"></button>
       <button type="button" id="lang-btn" class="mini-btn">ՀԱՅ</button>
       <button type="button" id="fs-btn" class="mini-btn" aria-label="Fullscreen">⛶</button>

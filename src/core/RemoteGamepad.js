@@ -1,14 +1,28 @@
 import { MSG_STATE, decodePadState, encodeRumble } from "./padProtocol.js";
-import { PadRtcHost } from "./padRtc.js";
+import { PadRtcHost, generateRoomCode, normalizeRoomCode } from "./padRtc.js";
 
 const DEFAULT_PAD_PORT = 8125;
 const RECONNECT_MS = 2500;
+const ROOM_STORAGE_KEY = "yerevan_hood_pad_room_v1";
+const PAIRED_STORAGE_KEY = "yerevan_hood_pad_paired_v1";
+
+function readStorage(key) {
+  if (typeof globalThis.window === "undefined") return null;
+  try { return globalThis.window.localStorage?.getItem(key) ?? null; } catch { return null; }
+}
+
+function writeStorage(key, val) {
+  if (typeof globalThis.window === "undefined") return;
+  try { globalThis.window.localStorage?.setItem(key, val); } catch { /* ignore private mode */ }
+}
 
 /**
  * Unified desktop phone-gamepad receiver supporting BOTH:
  *  1) Local LAN WebSocket bridge (`npm run pad`, auto-connects silently on localhost/127.0.0.1)
- *  2) Online zero-server WebRTC P2P (`PadRtcHost`, started on demand when the user opens the
- *     in-game QR pairing card on Vercel, GitHub Pages, or localhost).
+ *  2) Online zero-server WebRTC P2P (`PadRtcHost`): keeps a persistent personal room code in
+ *     `localStorage` so an iPhone Home Screen PWA ("Hood Pad") reconnects automatically on every
+ *     future visit with zero QR scanning or typing. New visitors who never paired trigger zero
+ *     background network requests until they click the in-game Phone Pad button.
  *
  * Disabled in `?test` and Studio so E2E replays and golden traces stay 100% deterministic.
  */
@@ -25,6 +39,11 @@ export class RemoteGamepad {
     this.listeners = new Set();
 
     if (autoConnectLocal) this.connectLocal();
+    // Returning players who previously paired an iPhone PWA auto-listen on their saved personal room code
+    if (RemoteGamepad.isEnabled() && readStorage(PAIRED_STORAGE_KEY) === "1") {
+      const saved = normalizeRoomCode(readStorage(ROOM_STORAGE_KEY) || "");
+      if (saved) this.startP2P(saved);
+    }
   }
 
   /** True when the desktop game may offer phone-gamepad pairing (never during `?test` / `?nopad`). */
@@ -76,20 +95,39 @@ export class RemoteGamepad {
     };
   }
 
-  /** Lazily opens the WebRTC P2P host room when the player clicks the in-game Phone Pad button. */
-  startP2P() {
+  /** Lazily opens the WebRTC P2P host room using the saved personal room code (or generates one). */
+  startP2P(explicitCode = null) {
     if (this.closed) return this.getPairInfo();
     if (!this.rtcHost) {
+      const saved = normalizeRoomCode(explicitCode || readStorage(ROOM_STORAGE_KEY) || "");
+      const roomCode = saved || generateRoomCode();
+      writeStorage(ROOM_STORAGE_KEY, roomCode);
       this.rtcHost = new PadRtcHost({
+        roomCode,
         onBinary: (bytes) => this.handleBinaryPacket(bytes),
         onStateChange: (state) => {
-          if (state !== "connected") this.input.clearRemote();
+          if (state === "connected") {
+            writeStorage(PAIRED_STORAGE_KEY, "1");
+          } else {
+            this.input.clearRemote();
+          }
           this.notify();
         },
       });
       this.notify();
     }
     return this.getPairInfo();
+  }
+
+  /** Rotates to a brand-new personal room code on demand. */
+  regenerateRoom() {
+    if (this.closed) return this.getPairInfo();
+    this.rtcHost?.destroy();
+    this.rtcHost = null;
+    this.input.clearRemote();
+    const fresh = generateRoomCode();
+    writeStorage(ROOM_STORAGE_KEY, fresh);
+    return this.startP2P(fresh);
   }
 
   handleBinaryPacket(bytes) {

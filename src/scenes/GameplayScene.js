@@ -198,6 +198,12 @@ export class GameplayScene extends Scene {
           this.renderPauseOverlay(false);
         }
         : null,
+      onNewPadCode: this.app?.remotePad
+        ? () => {
+          this.app.remotePad.regenerateRoom();
+          this.renderPauseOverlay(false);
+        }
+        : null,
     });
   }
 

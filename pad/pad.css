@@ -475,6 +475,7 @@ body.rumble-heavy .pad-stage {
   display: none;
 }
 .room-card {
+  position: relative;
   width: min(340px, 84%);
   padding: 20px 22px;
   border-radius: 16px;
@@ -485,6 +486,24 @@ body.rumble-heavy .pad-stage {
   flex-direction: column;
   gap: 10px;
   text-align: center;
+}
+.room-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid #5f4887;
+  background: rgba(31, 21, 50, 0.9);
+  color: #d6c5ee;
+  font: 800 13px/1 system-ui, sans-serif;
+  touch-action: manipulation;
+}
+.room-chip {
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  color: #9fd8ff;
 }
 .room-card h2 {
   margin: 0;

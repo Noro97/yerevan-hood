@@ -178,7 +178,7 @@ export class OverlayView extends Container {
   }
 
   /** Renders an in-game scannable Retina QR code + room code for WebRTC phone gamepad pairing. */
-  addPadModal(cardX, cardY, cardW, cardH, padInfo, onClose) {
+  addPadModal(cardX, cardY, cardW, cardH, padInfo, onClose, onNewCode = null) {
     const hdr = makeText(`📱  ${t("padModalTitle")}`, 20, 0xffd98a, "900", { letterSpacing: 1.6 });
     hdr.anchor.set(0.5, 0);
     hdr.position.set(cardX + cardW / 2, cardY + 20);
@@ -232,6 +232,21 @@ export class OverlayView extends Container {
     const codeTxt = makeText(spacedCode, 25, 0xffe14a, "900", { align: "left", letterSpacing: 2.5 });
     codeTxt.position.set(colX + 14, codeY + 25);
     this.content.addChild(codeLbl, codeTxt);
+
+    if (onNewCode) {
+      const refreshBtn = new UIButton({
+        label: "↻",
+        x: colX + colW - 44,
+        y: codeY + 14,
+        width: 34,
+        height: 34,
+        radius: 8,
+        variant: "icon",
+        fontSize: 16,
+        onClick: () => onNewCode(),
+      });
+      this.content.addChild(refreshBtn);
+    }
 
     // Compact URL display beneath code
     const shortUrl = (padInfo?.pairUrl || "").replace(/^https?:\/\//, "");
@@ -408,7 +423,7 @@ export class OverlayView extends Container {
     }
 
     if (opts.showPad && opts.padInfo) {
-      this.addPadModal(cardX, cardY, cardW, cardH, opts.padInfo, () => opts.onTogglePad?.(false));
+      this.addPadModal(cardX, cardY, cardW, cardH, opts.padInfo, () => opts.onTogglePad?.(false), opts.onNewPadCode);
       return;
     }
 
@@ -599,7 +614,7 @@ export class OverlayView extends Container {
     this.content.addChild(g);
 
     if (opts.showPad && opts.padInfo) {
-      this.addPadModal(cardX, cardY, cardW, cardH, opts.padInfo, () => opts.onTogglePad?.(false));
+      this.addPadModal(cardX, cardY, cardW, cardH, opts.padInfo, () => opts.onTogglePad?.(false), opts.onNewPadCode);
       return;
     }
 

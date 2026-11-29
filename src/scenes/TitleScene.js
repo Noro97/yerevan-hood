@@ -135,6 +135,12 @@ export class TitleScene extends Scene {
           this.renderOverlay();
         }
         : null,
+      onNewPadCode: this.app?.remotePad
+        ? () => {
+          this.app.remotePad.regenerateRoom();
+          this.renderOverlay();
+        }
+        : null,
     });
   }
 

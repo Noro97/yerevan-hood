@@ -6,6 +6,7 @@ import { LANGS, LANG_LABELS, getLang, setLang, onLangChange, t } from "../src/co
 import { PadRtcClient, normalizeRoomCode } from "../src/core/padRtc.js";
 
 const MODE_KEY = "yerevan_hood_pad_mode_v1";
+const LAST_ROOM_KEY = "yerevan_hood_pad_last_room_v1";
 
 const connPill = document.getElementById("conn-pill");
 const connText = document.getElementById("conn-text");
@@ -22,10 +23,12 @@ const cueSuper = document.getElementById("cue-super");
 const cueRoll = document.getElementById("cue-roll");
 const roomOverlay = document.getElementById("room-overlay");
 const roomForm = document.getElementById("room-form");
+const roomClose = document.getElementById("room-close");
 const roomTitle = document.getElementById("room-title");
 const roomHint = document.getElementById("room-hint");
 const roomInput = document.getElementById("room-input");
 const roomSubmit = document.getElementById("room-submit");
+const roomBtn = document.getElementById("room-btn");
 
 const portraitQuery = window.matchMedia?.("(orientation: portrait)");
 function isCssRotatedLandscape() {
@@ -55,6 +58,7 @@ let autoFsTried = false;
 let fsTipTimer = null;
 let ws = null;
 let rtc = null;
+let activeRoomCode = "";
 let wsOpen = false;
 let hostLinked = false;
 let lastMask = -1;
@@ -274,10 +278,30 @@ function handleIncomingBinary(bytes) {
   }
 }
 
-// ---------- Transport: WebRTC P2P (`?r=CODE`) or Local LAN WebSocket (`npm run pad`) ----------
+// ---------- Transport: WebRTC P2P (`?r=CODE` or saved PWA room) or Local LAN WebSocket (`npm run pad`) ----------
+function readSavedRoom() {
+  try { return normalizeRoomCode(localStorage.getItem(LAST_ROOM_KEY) || ""); } catch { return ""; }
+}
+function saveRoom(code) {
+  try { localStorage.setItem(LAST_ROOM_KEY, code); } catch { /* ignore */ }
+}
+
+function openRoomPicker() {
+  if (!roomOverlay) return;
+  if (roomInput) roomInput.value = activeRoomCode || readSavedRoom();
+  if (roomClose) roomClose.hidden = !activeRoomCode;
+  roomOverlay.hidden = false;
+}
+
 function connectWebRtc(roomCode) {
   const code = normalizeRoomCode(roomCode);
   if (!code) return;
+  activeRoomCode = code;
+  saveRoom(code);
+  if (roomBtn) {
+    roomBtn.textContent = `#${code}`;
+    roomBtn.hidden = false;
+  }
   if (roomOverlay) roomOverlay.hidden = true;
   rtc?.close();
   wsOpen = true;
@@ -341,8 +365,14 @@ function connect() {
     connectLanWs();
     return;
   }
-  // Direct HTTPS visit without QR code: prompt for the 6-char room code from the game screen
-  if (roomOverlay) roomOverlay.hidden = false;
+  // Installed Home Screen PWA auto-connects straight to the saved MacBook room code!
+  const savedRoom = readSavedRoom();
+  if (savedRoom) {
+    connectWebRtc(savedRoom);
+    return;
+  }
+  // Very first launch without QR or saved room: prompt once for the 6-char code
+  openRoomPicker();
   updateStatusUI();
 }
 
@@ -350,10 +380,18 @@ roomForm?.addEventListener("submit", (e) => {
   e.preventDefault();
   const code = normalizeRoomCode(roomInput?.value || "");
   if (!code) return;
-  const next = new URL(location.href);
-  next.searchParams.set("r", code);
-  history.replaceState(null, "", next.toString());
+  roomInput?.blur?.();
   connectWebRtc(code);
+});
+
+roomClose?.addEventListener("click", () => {
+  if (roomOverlay && activeRoomCode) roomOverlay.hidden = true;
+});
+
+roomBtn?.addEventListener("pointerdown", (e) => {
+  e.preventDefault();
+  vibrate(10);
+  openRoomPicker();
 });
 
 function sendPing() {

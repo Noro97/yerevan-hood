@@ -30,6 +30,8 @@ const ALLOWED_STATIC = new Map([
   ["/pad/pad.js", "pad/pad.js"],
   ["/pad/manifest.webmanifest", "pad/manifest.webmanifest"],
   ["/pad/icon.svg", "pad/icon.svg"],
+  ["/pad/apple-touch-icon.png", "pad/apple-touch-icon.png"],
+  ["/pad/icon-512.png", "pad/icon-512.png"],
   ["/src/core/padProtocol.js", "src/core/padProtocol.js"],
   ["/src/core/padRtc.js", "src/core/padRtc.js"],
   ["/src/core/i18n.js", "src/core/i18n.js"],
@@ -41,6 +43,7 @@ const TYPES = {
   ".json": "application/json; charset=utf-8",
   ".webmanifest": "application/manifest+json; charset=utf-8",
   ".svg": "image/svg+xml",
+  ".png": "image/png",
 };
 
 /** Encodes a single unmasked server→client RFC 6455 WebSocket frame. */
