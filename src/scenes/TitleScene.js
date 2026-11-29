@@ -24,7 +24,10 @@ export class TitleScene extends Scene {
     this.focusRow = 0;
     this.utilCol = 0;
     this.showMoves = false;
+    this.showPad = false;
     this.offLang = null;
+    this.offPad = null;
+    this.wasPadConnected = false;
   }
 
   onEnter(app) {
@@ -36,6 +39,8 @@ export class TitleScene extends Scene {
     this.focusRow = 0;
     this.utilCol = 0;
     this.showMoves = false;
+    this.showPad = false;
+    this.wasPadConnected = Boolean(app.remotePad?.isPhoneConnected);
 
     this.bg = new BackgroundView();
     this.addChild(this.bg.sky, this.bg.far, this.bg.mid, this.bg.scenery, this.bg.fore);
@@ -45,6 +50,13 @@ export class TitleScene extends Scene {
     this.renderOverlay();
 
     this.offLang = onLangChange(() => this.renderOverlay());
+    this.offPad = app.remotePad?.onChange((info) => {
+      if (info.isPhoneConnected && !this.wasPadConnected) {
+        try { sfx.unlock(); sfx.coin(); } catch { /* ignore */ }
+      }
+      this.wasPadConnected = Boolean(info.isPhoneConnected);
+      this.renderOverlay();
+    }) ?? null;
     this.app.input.onAnyKeyPress = (code) => this.handleKey(code);
   }
 
@@ -87,6 +99,8 @@ export class TitleScene extends Scene {
       muted: sfx.muted,
       musicMuted: sfx.musicMuted,
       showMoves: this.showMoves,
+      showPad: this.showPad,
+      padInfo: this.app?.remotePad?.getPairInfo() ?? null,
       onStart: () => this.startGame(),
       onSelectDifficulty: (id) => {
         this.focusRow = 1;
@@ -109,14 +123,30 @@ export class TitleScene extends Scene {
         setLang(code);
       },
       onToggleMoves: (open) => {
+        this.showPad = false;
         this.showMoves = Boolean(open);
         this.renderOverlay();
       },
+      onTogglePad: this.app?.remotePad
+        ? (open) => {
+          this.showMoves = false;
+          this.showPad = Boolean(open);
+          if (this.showPad) this.app.remotePad.startP2P();
+          this.renderOverlay();
+        }
+        : null,
     });
   }
 
   handleKey(code) {
     if (IGNORED_KEYS.has(code)) return;
+    if (this.showPad) {
+      if (code === "Escape" || code === "Enter" || code === "Space" || code === "KeyP" || code === "KeyK" || code === "KeyJ") {
+        this.showPad = false;
+        this.renderOverlay();
+      }
+      return;
+    }
     if (this.showMoves) {
       if (code === "Escape" || code === "Enter" || code === "Space" || code === "KeyH" || code === "KeyK" || code === "KeyJ") {
         this.showMoves = false;
@@ -125,6 +155,12 @@ export class TitleScene extends Scene {
       return;
     }
     if (code === "Escape") return;
+    if (code === "KeyP" && this.app?.remotePad) {
+      this.showPad = true;
+      this.app.remotePad.startP2P();
+      this.renderOverlay();
+      return;
+    }
     if (code === "KeyM") {
       sfx.setMuted(!sfx.muted);
       this.renderOverlay();
@@ -206,6 +242,8 @@ export class TitleScene extends Scene {
   onExit() {
     this.offLang?.();
     this.offLang = null;
+    this.offPad?.();
+    this.offPad = null;
     if (this.app?.input) {
       this.app.input.onAnyKeyPress = null;
     }

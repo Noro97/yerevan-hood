@@ -24,14 +24,14 @@ import { renderQrSvg, renderQrTerminal } from "./qr.mjs";
 const ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 const ALLOWED_STATIC = new Map([
-  ["/", "pad/index.html"],
-  ["/index.html", "pad/index.html"],
+  ["/pad/", "pad/index.html"],
   ["/pad/index.html", "pad/index.html"],
   ["/pad/pad.css", "pad/pad.css"],
   ["/pad/pad.js", "pad/pad.js"],
   ["/pad/manifest.webmanifest", "pad/manifest.webmanifest"],
   ["/pad/icon.svg", "pad/icon.svg"],
   ["/src/core/padProtocol.js", "src/core/padProtocol.js"],
+  ["/src/core/padRtc.js", "src/core/padRtc.js"],
   ["/src/core/i18n.js", "src/core/i18n.js"],
 ]);
 const TYPES = {
@@ -189,6 +189,11 @@ export function startPadServer({ port = 8125, host = "0.0.0.0" } = {}) {
       res.end(pairPageHtml(lanUrl, hosts.size, pads.size));
       return;
     }
+    if (url.pathname === "/" || url.pathname === "/index.html" || url.pathname === "/pad") {
+      res.writeHead(302, { Location: "/pad/" + url.search });
+      res.end();
+      return;
+    }
     const cleanPath = normalize(decodeURIComponent(url.pathname));
     const rel = ALLOWED_STATIC.get(cleanPath);
     if (!rel) {
@@ -296,7 +301,7 @@ export function startPadServer({ port = 8125, host = "0.0.0.0" } = {}) {
     server.listen(port, host, () => {
       const actualPort = server.address().port;
       const ip = detectLanIp();
-      lanUrl = `http://${ip}:${actualPort}/`;
+      lanUrl = `http://${ip}:${actualPort}/pad/`;
       ok({
         port: actualPort,
         ip,

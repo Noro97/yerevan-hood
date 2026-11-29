@@ -8,15 +8,25 @@
   <meta name="apple-mobile-web-app-title" content="Hood Pad" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="theme-color" content="#120d1d" />
-  <link rel="manifest" href="/pad/manifest.webmanifest" />
-  <link rel="icon" type="image/svg+xml" href="/pad/icon.svg" />
-  <link rel="apple-touch-icon" href="/pad/icon.svg" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="apple-touch-icon" href="./icon.svg" />
   <title>Yerevan Hood — Console Gamepad</title>
-  <link rel="stylesheet" href="/pad/pad.css" />
+  <link rel="stylesheet" href="./pad.css" />
 </head>
 <body>
   <div id="pad-stage" class="pad-stage">
     <div id="fs-tip" class="fs-tip" aria-live="polite"></div>
+
+    <!-- Optional Room Code overlay (shown only if /pad/ is opened on HTTPS without scanning QR) -->
+    <div id="room-overlay" class="room-overlay" hidden>
+      <form id="room-form" class="room-card" autocomplete="off">
+        <h2 id="room-title">PHONE GAMEPAD</h2>
+        <p id="room-hint">Enter the 6-character code from the game screen</p>
+        <input id="room-input" type="text" maxlength="10" inputmode="text" autocapitalize="characters" spellcheck="false" placeholder="K7M4P2" required />
+        <button type="submit" id="room-submit">CONNECT</button>
+      </form>
+    </div>
 
     <!-- Slim Top Center Status & System Bar -->
     <header class="top-strip">
@@ -93,6 +103,6 @@
     </footer>
   </div>
 
-  <script type="module" src="/pad/pad.js"></script>
+  <script type="module" src="./pad.js"></script>
 </body>
 </html>

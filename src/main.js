@@ -5,7 +5,7 @@ import { TitleScene } from "./scenes/TitleScene.js";
 try {
   const app = new GameApp();
   await app.init();
-  if (RemoteGamepad.shouldConnect()) app.remotePad = new RemoteGamepad(app.input);
+  if (RemoteGamepad.isEnabled()) app.remotePad = new RemoteGamepad(app.input);
   app.start(new TitleScene());
   // The automated suite (tests/e2e) drives the game through this handle.
   if (new URLSearchParams(location.search).has("test")) window.__hood = { app };

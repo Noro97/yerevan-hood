@@ -1,8 +1,9 @@
 import {
   MSG_PONG, MSG_RUMBLE, MSG_STATUS, CODE_TO_BIT,
   encodePadState, encodePing, decodePingTime,
-} from "/src/core/padProtocol.js";
-import { LANGS, LANG_LABELS, getLang, setLang, onLangChange, t } from "/src/core/i18n.js";
+} from "../src/core/padProtocol.js";
+import { LANGS, LANG_LABELS, getLang, setLang, onLangChange, t } from "../src/core/i18n.js";
+import { PadRtcClient, normalizeRoomCode } from "../src/core/padRtc.js";
 
 const MODE_KEY = "yerevan_hood_pad_mode_v1";
 
@@ -19,6 +20,12 @@ const dpadShell = document.getElementById("dpad-shell");
 const stickKnob = document.getElementById("stick-knob");
 const cueSuper = document.getElementById("cue-super");
 const cueRoll = document.getElementById("cue-roll");
+const roomOverlay = document.getElementById("room-overlay");
+const roomForm = document.getElementById("room-form");
+const roomTitle = document.getElementById("room-title");
+const roomHint = document.getElementById("room-hint");
+const roomInput = document.getElementById("room-input");
+const roomSubmit = document.getElementById("room-submit");
 
 const portraitQuery = window.matchMedia?.("(orientation: portrait)");
 function isCssRotatedLandscape() {
@@ -47,6 +54,7 @@ if (isStandalone) fsBtn.style.display = "none";
 let autoFsTried = false;
 let fsTipTimer = null;
 let ws = null;
+let rtc = null;
 let wsOpen = false;
 let hostLinked = false;
 let lastMask = -1;
@@ -120,10 +128,10 @@ document.addEventListener("touchstart", (e) => {
   if (e.touches.length > 1) e.preventDefault();
 }, { passive: false });
 document.addEventListener("touchmove", (e) => {
-  e.preventDefault();
+  if (!e.target.closest?.("#room-overlay")) e.preventDefault();
 }, { passive: false });
 document.addEventListener("touchend", (e) => {
-  if (!e.target.closest?.("#fs-btn")) e.preventDefault();
+  if (!e.target.closest?.("#fs-btn, #room-overlay")) e.preventDefault();
 }, { passive: false });
 document.addEventListener("dblclick", (e) => e.preventDefault(), { passive: false });
 
@@ -158,6 +166,9 @@ function refreshLanguage() {
   for (const el of document.querySelectorAll("[data-title-key]")) {
     el.setAttribute("aria-label", t(el.dataset.titleKey));
   }
+  if (roomTitle) roomTitle.textContent = t("padModalTitle");
+  if (roomHint) roomHint.textContent = t("padEnterCode");
+  if (roomSubmit) roomSubmit.textContent = t("padConnectBtn");
   applyModeUI();
   updateStatusUI();
 }
@@ -204,14 +215,20 @@ function computeMask() {
   return mask;
 }
 
+function sendBinary(bytes) {
+  if (rtc && rtc.readyState === 1) {
+    rtc.send(bytes);
+  } else if (ws && ws.readyState === 1) {
+    ws.send(bytes);
+  }
+}
+
 function flushState(force = false) {
   const mask = computeMask();
   if (!force && mask === lastMask && sprintDir === lastSprint) return;
   lastMask = mask;
   lastSprint = sprintDir;
-  if (ws && ws.readyState === 1) {
-    ws.send(encodePadState(mask, sprintDir));
-  }
+  sendBinary(encodePadState(mask, sprintDir));
 }
 
 function resetMoveVisuals() {
@@ -242,8 +259,48 @@ function triggerRumble(intensity) {
   }, heavy ? 170 : 95);
 }
 
-// ---------- WebSocket bridge connection ----------
-function connect() {
+function handleIncomingBinary(bytes) {
+  if (!bytes?.length) return;
+  const type = bytes[0];
+  if (type === MSG_STATUS && bytes.length >= 2) {
+    hostLinked = bytes[1] === 1;
+    updateStatusUI();
+  } else if (type === MSG_PONG && bytes.length >= 5) {
+    const sent = decodePingTime(bytes);
+    const rtt = Math.max(0, Math.round((performance.now() >>> 0) - sent));
+    if (rtt < 5000) pingPill.textContent = `${rtt} ms`;
+  } else if (type === MSG_RUMBLE && bytes.length >= 2) {
+    triggerRumble(bytes[1]);
+  }
+}
+
+// ---------- Transport: WebRTC P2P (`?r=CODE`) or Local LAN WebSocket (`npm run pad`) ----------
+function connectWebRtc(roomCode) {
+  const code = normalizeRoomCode(roomCode);
+  if (!code) return;
+  if (roomOverlay) roomOverlay.hidden = true;
+  rtc?.close();
+  wsOpen = true;
+  hostLinked = false;
+  updateStatusUI();
+  rtc = new PadRtcClient({
+    roomCode: code,
+    onOpen: () => {
+      wsOpen = true;
+      hostLinked = true;
+      updateStatusUI();
+      flushState(true);
+      sendPing();
+    },
+    onMessage: handleIncomingBinary,
+    onClose: () => {
+      hostLinked = false;
+      updateStatusUI();
+    },
+  });
+}
+
+function connectLanWs() {
   const proto = location.protocol === "https:" ? "wss" : "ws";
   ws = new WebSocket(`${proto}://${location.host}/ws?role=pad`);
   ws.binaryType = "arraybuffer";
@@ -256,26 +313,14 @@ function connect() {
   });
 
   ws.addEventListener("message", (ev) => {
-    if (!(ev.data instanceof ArrayBuffer)) return;
-    const bytes = new Uint8Array(ev.data);
-    const type = bytes[0];
-    if (type === MSG_STATUS && bytes.length >= 2) {
-      hostLinked = bytes[1] === 1;
-      updateStatusUI();
-    } else if (type === MSG_PONG && bytes.length >= 5) {
-      const sent = decodePingTime(bytes);
-      const rtt = Math.max(0, Math.round((performance.now() >>> 0) - sent));
-      if (rtt < 5000) pingPill.textContent = `${rtt} ms`;
-    } else if (type === MSG_RUMBLE && bytes.length >= 2) {
-      triggerRumble(bytes[1]);
-    }
+    if (ev.data instanceof ArrayBuffer) handleIncomingBinary(new Uint8Array(ev.data));
   });
 
   ws.addEventListener("close", () => {
     wsOpen = false;
     hostLinked = false;
     updateStatusUI();
-    setTimeout(connect, 1200);
+    setTimeout(connectLanWs, 1200);
   });
 
   ws.addEventListener("error", () => {
@@ -283,8 +328,36 @@ function connect() {
   });
 }
 
+function connect() {
+  const params = new URLSearchParams(location.search);
+  const urlRoom = normalizeRoomCode(params.get("r") || params.get("room") || "");
+  if (urlRoom) {
+    connectWebRtc(urlRoom);
+    return;
+  }
+  // Local LAN microservice (`npm run pad` on HTTP) connects directly over WebSocket
+  const isLocalHttp = location.protocol === "http:" && !location.hostname.endsWith("vercel.app") && !location.hostname.endsWith("github.io");
+  if (isLocalHttp) {
+    connectLanWs();
+    return;
+  }
+  // Direct HTTPS visit without QR code: prompt for the 6-char room code from the game screen
+  if (roomOverlay) roomOverlay.hidden = false;
+  updateStatusUI();
+}
+
+roomForm?.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const code = normalizeRoomCode(roomInput?.value || "");
+  if (!code) return;
+  const next = new URL(location.href);
+  next.searchParams.set("r", code);
+  history.replaceState(null, "", next.toString());
+  connectWebRtc(code);
+});
+
 function sendPing() {
-  if (ws && ws.readyState === 1) ws.send(encodePing(Math.round(performance.now())));
+  sendBinary(encodePing(Math.round(performance.now())));
 }
 setInterval(sendPing, 1500);
 

@@ -4,6 +4,7 @@ import { DIFFICULTY_IDS } from "../data/combat.js";
 import { LANGS, LANG_LABELS, getLang, t, chapterName, difficultyName } from "../core/i18n.js";
 import { textureManager } from "../core/TextureManager.js";
 import { sfx } from "../core/SoundManager.js";
+import { encodeQr } from "../core/qr.js";
 import { UIButton } from "./UIButton.js";
 
 const RANK_STYLE = {
@@ -32,6 +33,7 @@ function makeText(text, size, fill, weight = "700", opts = {}) {
       letterSpacing: opts.letterSpacing ?? 0.8,
       align: opts.align ?? "center",
       lineHeight: opts.lineHeight ?? Math.round(size * 1.38),
+      ...(opts.wordWrapWidth ? { wordWrap: true, wordWrapWidth: opts.wordWrapWidth } : {}),
     },
   });
 }
@@ -175,6 +177,101 @@ export class OverlayView extends Container {
     this.content.addChild(rightText);
   }
 
+  /** Renders an in-game scannable Retina QR code + room code for WebRTC phone gamepad pairing. */
+  addPadModal(cardX, cardY, cardW, cardH, padInfo, onClose) {
+    const hdr = makeText(`📱  ${t("padModalTitle")}`, 20, 0xffd98a, "900", { letterSpacing: 1.6 });
+    hdr.anchor.set(0.5, 0);
+    hdr.position.set(cardX + cardW / 2, cardY + 20);
+    this.content.addChild(hdr);
+
+    // Crisp vector QR box on the left
+    const qrBoxSize = 208;
+    const qrX = cardX + 36;
+    const qrY = cardY + 66;
+    const qrG = new Graphics();
+    qrG.roundRect(qrX - 6, qrY - 6, qrBoxSize + 12, qrBoxSize + 12, 14).fill({ color: 0xfffaf0 });
+    qrG.roundRect(qrX - 6, qrY - 6, qrBoxSize + 12, qrBoxSize + 12, 14).stroke({ width: 3, color: 0xffd98a });
+
+    if (padInfo?.pairUrl) {
+      try {
+        const matrix = encodeQr(padInfo.pairUrl);
+        const n = matrix.length;
+        const quiet = 2;
+        const cell = qrBoxSize / (n + quiet * 2);
+        for (let r = 0; r < n; r++) {
+          for (let c = 0; c < n; c++) {
+            if (matrix[r][c]) {
+              qrG.rect(qrX + (c + quiet) * cell, qrY + (r + quiet) * cell, cell + 0.15, cell + 0.15);
+            }
+          }
+        }
+        qrG.fill(0x120a1f);
+      } catch { /* fallback if URL somehow exceeds QR v5 */ }
+    }
+    this.content.addChild(qrG);
+
+    // Right column: instructions, big room code, live connection status
+    const colX = qrX + qrBoxSize + 28;
+    const colW = cardX + cardW - colX - 28;
+
+    const hint = makeText(t("padScanHint"), 12, 0xe8dff5, "700", {
+      align: "left", lineHeight: 19, letterSpacing: 0.2, wordWrapWidth: colW,
+    });
+    hint.position.set(colX, qrY + 2);
+    this.content.addChild(hint);
+
+    // Room code inset box
+    const codeY = qrY + 62;
+    const codeBox = new Graphics();
+    drawInsetTray(codeBox, colX, codeY, colW, 64);
+    this.content.addChild(codeBox);
+
+    const codeLbl = makeText(t("padRoomLabel"), 10, 0xb8a3d8, "800", { align: "left", letterSpacing: 1.4 });
+    codeLbl.position.set(colX + 14, codeY + 8);
+    const spacedCode = (padInfo?.roomCode || "------").split("").join(" ");
+    const codeTxt = makeText(spacedCode, 25, 0xffe14a, "900", { align: "left", letterSpacing: 2.5 });
+    codeTxt.position.set(colX + 14, codeY + 25);
+    this.content.addChild(codeLbl, codeTxt);
+
+    // Compact URL display beneath code
+    const shortUrl = (padInfo?.pairUrl || "").replace(/^https?:\/\//, "");
+    const urlTxt = makeText(shortUrl, 10.5, 0x9fd8ff, "600", { align: "left", letterSpacing: 0.2 });
+    urlTxt.position.set(colX + 2, codeY + 72);
+    this.content.addChild(urlTxt);
+
+    // Live connection status pill
+    const status = padInfo?.status ?? "waiting";
+    const statusMap = {
+      connected: { text: t("padStatusReady"), fill: 0x7ef3a8, bg: 0x133022, border: 0x45d47b },
+      connecting: { text: t("padStatusConnecting"), fill: 0xffd98a, bg: 0x332712, border: 0xe8a838 },
+      waiting: { text: t("padStatusWait"), fill: 0xdccff0, bg: 0x1e1432, border: 0x7557a8 },
+    };
+    const st = statusMap[status] ?? statusMap.waiting;
+    const stY = codeY + 98;
+    const stG = new Graphics();
+    stG.roundRect(colX, stY, colW, 38, 10).fill({ color: st.bg, alpha: 0.92 });
+    stG.roundRect(colX, stY, colW, 38, 10).stroke({ width: 1.5, color: st.border, alpha: 0.95 });
+    const stTxt = makeText(st.text, 12.5, st.fill, "900", { align: "center", letterSpacing: 0.8 });
+    stTxt.anchor.set(0.5);
+    stTxt.position.set(colX + colW / 2, stY + 19);
+    this.content.addChild(stG, stTxt);
+
+    // Close button
+    const closeBtn = new UIButton({
+      label: t("backBtn"),
+      x: cardX + cardW / 2 - 110,
+      y: cardY + cardH - 68,
+      width: 220,
+      height: 44,
+      variant: "primary",
+      fontSize: 15.5,
+      onClick: () => onClose?.(),
+    });
+    this.registerNav(closeBtn);
+    this.setFocusIndex(0);
+    this.content.addChild(closeBtn);
+  }
+
   addRunStatsTray(x, y, w, meta) {
     if (!meta?.grade) return 0;
     const trayH = 92;
@@ -310,6 +407,11 @@ export class OverlayView extends Container {
       return;
     }
 
+    if (opts.showPad && opts.padInfo) {
+      this.addPadModal(cardX, cardY, cardW, cardH, opts.padInfo, () => opts.onTogglePad?.(false));
+      return;
+    }
+
     // Davo portrait badge anchored left of Play CTA inside the card
     const davoTex = textureManager.textures.portraits?.davo;
     if (davoTex) {
@@ -338,6 +440,24 @@ export class OverlayView extends Container {
     });
     this.playBtn.setFocused(focusRow === 0);
     this.content.addChild(this.playBtn);
+
+    // Compact Phone Gamepad QR trigger balanced on the right side of Play
+    if (opts.onTogglePad) {
+      const linked = Boolean(opts.padInfo?.isPhoneConnected);
+      const padBtn = new UIButton({
+        label: linked ? t("padBtnLinked") : t("padBtn"),
+        x: cardX + cardW - 148,
+        y: cardY + 26,
+        width: 128,
+        height: 38,
+        radius: 10,
+        variant: "chip",
+        fontSize: 11.5,
+        active: linked,
+        onClick: () => opts.onTogglePad?.(true),
+      });
+      this.content.addChild(padBtn);
+    }
 
     // Row 1: Difficulty selector pills (Easy / Normal / Hard)
     const diffLabel = makeText(t("selectDifficulty"), 10.5, 0xb8a3d8, "800", { letterSpacing: 1.5 });
@@ -478,11 +598,33 @@ export class OverlayView extends Container {
     drawCard(g, cardX, cardY, cardW, cardH, 0xc9a0ff);
     this.content.addChild(g);
 
+    if (opts.showPad && opts.padInfo) {
+      this.addPadModal(cardX, cardY, cardW, cardH, opts.padInfo, () => opts.onTogglePad?.(false));
+      return;
+    }
+
     const title = makeText(t("paused"), 40, 0xffd98a, "900", { letterSpacing: 2.5 });
     title.anchor.set(0.5, 0);
     title.position.set(W / 2, cardY + 18);
     this.titleBig = title;
     this.content.addChild(title);
+
+    if (opts.onTogglePad) {
+      const linked = Boolean(opts.padInfo?.isPhoneConnected);
+      const padBtn = new UIButton({
+        label: linked ? t("padBtnLinked") : t("padBtn"),
+        x: cardX + cardW - 154,
+        y: cardY + 22,
+        width: 132,
+        height: 34,
+        radius: 9,
+        variant: "chip",
+        fontSize: 11.5,
+        active: linked,
+        onClick: () => opts.onTogglePad?.(true),
+      });
+      this.content.addChild(padBtn);
+    }
 
     // Main action buttons
     const btnY = cardY + 78;

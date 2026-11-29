@@ -5,7 +5,7 @@ A crisp, atmospheric browser-based 2D side-scrolling beat-'em-up set in Yerevan'
 
 ## Current Baseline (v0.2.0 — Refactor In Progress)
 - **Playable campaign:** 3 chapters / 9 waves across a calibrated **5040 px** 3-zone Kond Street (`GO →` camera ratchet, Gago → Mado → Sev Vacho) + Endless mode, dialogue cutscenes, 75 PNG textures (including `res: 2` Davo 78-frame/58-clip weapon-baked atlas, `res: 2` `thug1`/Gago 18-frame atlas, all 14 `res: 2` pickups/weapons, and `res: 2` street props), single-language `ՀԱՅ / РУС / ENG` UI, and WebAudio SFX + dhol-percussion BGM.
-- **Engineering foundation:** Pure simulation (`models/` + `CombatSystem`), seeded RNG, ESLint, **88 Node unit tests**, **71 Studio scenarios**, 3 deterministic golden traces, live Studio editors (Balance, Level, Items, Rig/Sockets, Recorder, Screens), and zero-dep LAN WebSocket phone gamepad bridge (`npm run pad`).
+- **Engineering foundation:** Pure simulation (`models/` + `CombatSystem`), seeded RNG, ESLint, **89 Node unit tests**, **71 Studio scenarios**, 3 deterministic golden traces, live Studio editors (Balance, Level, Items, Rig/Sockets, Recorder, Screens), and zero-dep Wireless Phone Gamepad (in-game QR WebRTC P2P on Vercel/GitHub Pages + local LAN `npm run pad`).
 
 ---
 
@@ -55,7 +55,7 @@ Goal: elevate replayability, combat clarity, and audio-visual polish.
 Goal: make Yerevan Hood playable everywhere and effortless to ship.
 
 - [x] Gamepad API support (`InputManager.pollGamepad` + `mapGamepadState`, standard layout, tested in Node).
-- [x] Wireless Phone Gamepad microservice (`npm run pad`, `scripts/pad_server.mjs`, `scripts/qr.mjs`, `pad/`, `src/core/padProtocol.js`, `src/core/RemoteGamepad.js`): desktop-only game browser + dedicated low-latency LAN binary WebSocket phone controller with floating sprint stick, localized `ՀԱՅ / РУС / ENG` buttons, QR pairing, Wake Lock, and hit rumble.
+- [x] Wireless Phone Gamepad (Zero-Server WebRTC P2P + Local LAN `npm run pad`): desktop-only game browser + dedicated full-landscape console phone controller (`pad/`, `src/core/padProtocol.js`, `src/core/padRtc.js`, `src/core/qr.js`, `src/core/RemoteGamepad.js`, `scripts/pad_server.mjs`) with in-game Title/Pause QR pairing right on Vercel & GitHub Pages, 50/50 D-pad/Stick + 4-button full-thumb chord diamond, always-landscape CSS rotation, Wake Lock, and hit rumble.
 - [ ] Connect Vercel auto-deploy from `main` + optional packaging for itch.io / Telegram Mini App.
 
 ---

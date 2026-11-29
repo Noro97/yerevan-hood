@@ -45,7 +45,9 @@ Then open the printed localhost URL. For the testing studio see [Development & t
 | R / Enter / T | Restart · Enter at victory = endless mode · T = return to title |
 | ← → / 1–3 (title) | Select unlocked chapter |
 
-**Gamepad & Wireless Phone Controller:** Plug-and-play **Gamepad API** support covering both combat and full menu navigation on Title, Pause, Game Over, and Victory screens (Left Stick / D-pad move & navigate, X punch/fire/confirm, B kick/back, A jump/confirm, Y throw, RB/RT roll, LB/LT super, Start pause, Select restart). The game runs strictly for desktop web browsers — to turn your phone into a dedicated **low-latency Wi-Fi wireless gamepad** for your Mac/PC browser, run `npm run pad`, scan the printed QR code (or open `http://127.0.0.1:8125/pair`), and play over local Wi-Fi with ~2–5 ms binary WebSocket input.
+**Gamepad & Wireless Phone Controller:** Plug-and-play **Gamepad API** support covering both combat and full menu navigation on Title, Pause, Game Over, and Victory screens (Left Stick / D-pad move & navigate, X punch/fire/confirm, B kick/back, A jump/confirm, Y throw, RB/RT roll, LB/LT super, Start pause, Select restart). The game runs strictly for desktop web browsers, and turns any phone into a dedicated **low-latency wireless landscape console gamepad** in two ways:
+- **Zero-setup Online QR Pairing (works directly on [yerevan-hood.vercel.app](https://yerevan-hood.vercel.app) & GitHub Pages):** Click **`📱 PHONE PAD`** (or press **`P`**) on the Title or Pause screen, scan the in-game QR code with your phone camera, and play immediately over a direct **WebRTC P2P DataChannel** (`ordered: true, maxRetransmits: 0`, ~3–8 ms on local Wi-Fi — no terminal or backend required).
+- **Local LAN Microservice (offline/dev):** Run `npm run pad`, scan `http://127.0.0.1:8125/pair`, and play over local Wi-Fi with ~2–5 ms binary WebSocket input.
 
 Items are picked up by walking over them. Landing hits charges the gold super meter.
 

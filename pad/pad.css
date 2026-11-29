@@ -460,3 +460,67 @@ body.rumble-heavy .pad-stage {
   background: #d98a26;
   color: #fff;
 }
+
+/* ---------- Manual Room Code Overlay (HTTPS direct visit without QR) ---------- */
+.room-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  background: rgba(10, 6, 20, 0.88);
+  backdrop-filter: blur(6px);
+}
+.room-overlay[hidden] {
+  display: none;
+}
+.room-card {
+  width: min(340px, 84%);
+  padding: 20px 22px;
+  border-radius: 16px;
+  background: #1a112b;
+  border: 2px solid #7557a8;
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.7);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-align: center;
+}
+.room-card h2 {
+  margin: 0;
+  font-size: 16px;
+  letter-spacing: 1.5px;
+  color: #ffd98a;
+}
+.room-card p {
+  margin: 0;
+  font-size: 12px;
+  color: #d6c5ee;
+  line-height: 1.35;
+}
+.room-card input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1.5px solid #ffd98a;
+  background: #0d0717;
+  color: #ffe14a;
+  font: 900 20px/1.2 ui-monospace, SFMono-Regular, monospace;
+  letter-spacing: 4px;
+  text-align: center;
+  text-transform: uppercase;
+  user-select: text;
+  -webkit-user-select: text;
+  touch-action: manipulation;
+}
+.room-card button {
+  padding: 11px 16px;
+  border-radius: 10px;
+  border: 1.5px solid #ffe49c;
+  background: linear-gradient(180deg, #e59830, #c26d18);
+  color: #fff;
+  font: 900 13px/1 system-ui, sans-serif;
+  letter-spacing: 1.2px;
+  touch-action: manipulation;
+}

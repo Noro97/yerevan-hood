@@ -7,6 +7,7 @@ import {
 } from "../../src/core/padProtocol.js";
 import { InputManager } from "../../src/core/InputManager.js";
 import { encodeQr, renderQrSvg, renderQrTerminal } from "../../scripts/qr.mjs";
+import { generateRoomCode, normalizeRoomCode, buildPadUrl, signalTopicFor } from "../../src/core/padRtc.js";
 import { startPadServer } from "../../scripts/pad_server.mjs";
 
 function nextMessage(ws, timeoutMs = 2000) {
@@ -131,4 +132,24 @@ test("pad_server relays binary state from phone to Mac host, echoes ping, relays
 
   host.close();
   await srv.close();
+});
+
+test("padRtc builds clean room codes, signaling topics, and scannable QR URLs for Vercel and GitHub Pages", () => {
+  const code = generateRoomCode(6);
+  assert.equal(code.length, 6);
+  assert.match(code, /^[A-Z0-9]{6}$/);
+  assert.equal(normalizeRoomCode(" k7m-4p2 "), "K7M4P2");
+  assert.equal(normalizeRoomCode("ab"), "");
+  assert.equal(signalTopicFor("K7M4P2"), "yerevan-hood-pad-v1-k7m4p2");
+
+  const vercelUrl = buildPadUrl("K7M4P2", "https://yerevan-hood.vercel.app/");
+  assert.equal(vercelUrl, "https://yerevan-hood.vercel.app/pad/?r=K7M4P2");
+  assert.equal(encodeQr(vercelUrl).length, 29, "Vercel pad URL fits QR Version 3 (29x29)");
+
+  const ghUrl = buildPadUrl("K7M4P2", "https://noro97.github.io/yerevan-hood/");
+  assert.equal(ghUrl, "https://noro97.github.io/yerevan-hood/pad/?r=K7M4P2");
+  assert.equal(encodeQr(ghUrl).length, 29, "GitHub Pages pad URL fits QR Version 3 (29x29)");
+
+  const previewUrl = buildPadUrl("K7M4P2", "https://yerevan-hood-7ml8epiyf-noro97s-projects.vercel.app/");
+  assert.ok(encodeQr(previewUrl).length >= 33, "Long Vercel preview URL encodes cleanly in QR V4/V5");
 });

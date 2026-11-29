@@ -69,6 +69,9 @@ export class GameplayScene extends Scene {
     this.popupLayer = null;
     this.throws = [];   // Weapons in flight
     this.paused = false;
+    this.showPadModal = false;
+    this.offPad = null;
+    this.wasPadConnected = false;
     this.skipHold = 0;
     this.walkDustTimer = 0;
     this.afterimageTimer = 0;
@@ -148,6 +151,14 @@ export class GameplayScene extends Scene {
       else if (this.game.mode === "gameover") this.renderGameOverOverlay(true);
       else if (this.game.mode === "victory") this.renderVictoryOverlay(true);
     });
+    this.wasPadConnected = Boolean(app.remotePad?.isPhoneConnected);
+    this.offPad = app.remotePad?.onChange((info) => {
+      if (info.isPhoneConnected && !this.wasPadConnected) {
+        try { sfx.unlock(); sfx.coin(); } catch { /* ignore */ }
+      }
+      this.wasPadConnected = Boolean(info.isPhoneConnected);
+      if (this.paused) this.renderPauseOverlay(true);
+    }) ?? null;
     document.addEventListener("visibilitychange", this.onVisibility);
 
     if (this.studio) this.startStudio();
@@ -157,6 +168,8 @@ export class GameplayScene extends Scene {
   onExit() {
     this.offLang?.();
     this.offLang = null;
+    this.offPad?.();
+    this.offPad = null;
     document.removeEventListener("visibilitychange", this.onVisibility);
     if (!this.studio) sfx.stopMusic();
     this.particles?.destroy();
@@ -166,6 +179,8 @@ export class GameplayScene extends Scene {
   renderPauseOverlay(preserveFocus = false) {
     this.overlay.showPause(sfx.muted, sfx.musicMuted, {
       focusIndex: preserveFocus ? this.overlay.focusIndex : 0,
+      showPad: this.showPadModal,
+      padInfo: this.app?.remotePad?.getPairInfo() ?? null,
       onResume: () => this.resume(),
       onRestart: () => {
         this.resume();
@@ -176,6 +191,13 @@ export class GameplayScene extends Scene {
       onToggleMute: () => this.toggleMute(),
       onToggleMusic: () => this.toggleMusic(),
       onChangeLang: (code) => setLang(code),
+      onTogglePad: this.app?.remotePad
+        ? (open) => {
+          this.showPadModal = Boolean(open);
+          if (this.showPadModal) this.app.remotePad.startP2P();
+          this.renderPauseOverlay(false);
+        }
+        : null,
     });
   }
 
@@ -183,6 +205,7 @@ export class GameplayScene extends Scene {
   pause() {
     if (this.paused || !["playing", "banner", "dialogue"].includes(this.game.mode)) return;
     this.paused = true;
+    this.showPadModal = false;
     this.playerModel?.resetSprint();
     sfx.setMusicPaused(true);
     this.renderPauseOverlay();
@@ -190,6 +213,7 @@ export class GameplayScene extends Scene {
 
   resume() {
     this.paused = false;
+    this.showPadModal = false;
     sfx.setMusicPaused(false);
     this.overlay.hide();
   }
@@ -806,10 +830,29 @@ export class GameplayScene extends Scene {
     if (input.isPressed("KeyM")) this.toggleMute();
     if (input.isPressed("KeyB")) this.toggleMusic();
     if (input.isPressed("Escape")) {
-      if (this.paused) this.resume();
-      else this.pause();
+      if (this.paused && this.showPadModal) {
+        this.showPadModal = false;
+        this.renderPauseOverlay(false);
+      } else if (this.paused) {
+        this.resume();
+      } else {
+        this.pause();
+      }
     }
     if (this.paused) {
+      if (this.showPadModal) {
+        if (input.isPressed("Enter", "Space", "KeyJ", "KeyZ", "KeyK", "KeyP")) {
+          this.showPadModal = false;
+          this.renderPauseOverlay(false);
+        }
+        return;
+      }
+      if (input.isPressed("KeyP") && this.app?.remotePad) {
+        this.showPadModal = true;
+        this.app.remotePad.startP2P();
+        this.renderPauseOverlay(false);
+        return;
+      }
       if (input.isPressed("ArrowLeft", "KeyA", "ArrowUp", "KeyW")) this.overlay.moveFocus(-1);
       else if (input.isPressed("ArrowRight", "KeyD", "ArrowDown", "KeyS")) this.overlay.moveFocus(1);
       else if (input.isPressed("Enter", "Space", "KeyJ", "KeyZ")) this.overlay.activateFocused();
