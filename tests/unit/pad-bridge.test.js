@@ -7,7 +7,7 @@ import {
 } from "../../src/core/padProtocol.js";
 import { InputManager } from "../../src/core/InputManager.js";
 import { encodeQr, renderQrSvg, renderQrTerminal } from "../../scripts/qr.mjs";
-import { generateRoomCode, normalizeRoomCode, buildPadUrl, signalTopicFor } from "../../src/core/padRtc.js";
+import { generateRoomCode, normalizeRoomCode, buildPadUrl, signalTopicFor, extractRoomFromQr } from "../../src/core/padRtc.js";
 import { startPadServer } from "../../scripts/pad_server.mjs";
 
 function nextMessage(ws, timeoutMs = 2000) {
@@ -152,4 +152,11 @@ test("padRtc builds clean room codes, signaling topics, and scannable QR URLs fo
 
   const previewUrl = buildPadUrl("K7M4P2", "https://yerevan-hood-7ml8epiyf-noro97s-projects.vercel.app/");
   assert.ok(encodeQr(previewUrl).length >= 33, "Long Vercel preview URL encodes cleanly in QR V4/V5");
+
+  // In-app camera QR payload parser
+  assert.deepEqual(extractRoomFromQr(vercelUrl), { mode: "webrtc", roomCode: "K7M4P2", url: vercelUrl });
+  assert.deepEqual(extractRoomFromQr(ghUrl), { mode: "webrtc", roomCode: "K7M4P2", url: ghUrl });
+  assert.deepEqual(extractRoomFromQr("k7m 4p2"), { mode: "webrtc", roomCode: "K7M4P2" });
+  assert.deepEqual(extractRoomFromQr("http://192.168.10.29:8125/pad/"), { mode: "lan", url: "http://192.168.10.29:8125/pad/" });
+  assert.equal(extractRoomFromQr("https://example.com/unrelated"), null);
 });

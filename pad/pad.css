@@ -505,6 +505,98 @@ body.rumble-heavy .pad-stage {
   font-family: ui-monospace, SFMono-Regular, monospace;
   color: #9fd8ff;
 }
+.qr-chip {
+  color: #ffe14a;
+  border-color: #a67c32;
+}
+.scan-btn {
+  padding: 12px 16px;
+  border-radius: 11px;
+  border: 1.5px solid #9fd8ff;
+  background: linear-gradient(180deg, #2e6db0, #1f4b80) !important;
+  color: #fff;
+  font: 900 13px/1 system-ui, sans-serif;
+  letter-spacing: 1px;
+  touch-action: manipulation;
+}
+.room-or {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 1.2px;
+  color: #9f8bb8;
+  margin-top: 2px;
+}
+
+/* ---------- Full-Screen In-App Camera QR Scanner (unrotated native phone orientation) ---------- */
+.qr-scanner {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: #080510;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.qr-scanner[hidden] {
+  display: none;
+}
+.qr-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.qr-hud {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  background: radial-gradient(circle at center, transparent 115px, rgba(8, 5, 16, 0.72) 150px);
+}
+.qr-close {
+  position: absolute;
+  top: max(16px, env(safe-area-inset-top));
+  right: max(16px, env(safe-area-inset-right));
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(255, 217, 138, 0.75);
+  background: rgba(18, 11, 32, 0.85);
+  color: #ffd98a;
+  font: 900 18px/1 system-ui, sans-serif;
+  touch-action: manipulation;
+}
+.qr-reticle {
+  width: min(230px, 64vw, 64vh);
+  height: min(230px, 64vw, 64vh);
+  border-radius: 22px;
+  border: 3.5px solid #ffd98a;
+  box-shadow: 0 0 0 2px rgba(18, 11, 32, 0.6), 0 0 28px rgba(255, 217, 138, 0.45);
+  transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s;
+}
+.qr-reticle.found {
+  border-color: #53e28a;
+  box-shadow: 0 0 36px rgba(83, 226, 138, 0.9);
+  transform: scale(1.04);
+}
+.qr-status {
+  max-width: min(320px, 84vw);
+  padding: 9px 16px;
+  border-radius: 12px;
+  background: rgba(14, 9, 25, 0.86);
+  border: 1px solid #6b5292;
+  color: #f6ecff;
+  font: 800 12.5px/1.35 system-ui, sans-serif;
+  letter-spacing: 0.6px;
+  text-align: center;
+}
 .room-card h2 {
   margin: 0;
   font-size: 16px;
@@ -533,7 +625,7 @@ body.rumble-heavy .pad-stage {
   -webkit-user-select: text;
   touch-action: manipulation;
 }
-.room-card button {
+.room-card button[type="submit"] {
   padding: 11px 16px;
   border-radius: 10px;
   border: 1.5px solid #ffe49c;

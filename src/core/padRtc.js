@@ -38,6 +38,33 @@ export function normalizeRoomCode(raw = "") {
   return clean.length >= 4 ? clean : "";
 }
 
+/**
+ * Extracts a pairing target from a scanned QR code payload (in-game WebRTC URL, raw 6-char room code,
+ * or local LAN `npm run pad` URL). Pure JS so it runs in both browser and Node unit tests.
+ */
+export function extractRoomFromQr(raw = "") {
+  const text = String(raw || "").trim();
+  if (!text) return null;
+  if (/^https?:\/\//i.test(text)) {
+    try {
+      const u = new URL(text);
+      const param = normalizeRoomCode(u.searchParams.get("r") || u.searchParams.get("room") || "");
+      if (param) return { mode: "webrtc", roomCode: param, url: u.toString() };
+      if (u.protocol === "http:" && (u.pathname === "/" || u.pathname.startsWith("/pad"))) {
+        return { mode: "lan", url: u.toString() };
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
+  const direct = normalizeRoomCode(text);
+  if (direct && direct.length <= 8 && /^[A-Z0-9\s-]+$/i.test(text)) {
+    return { mode: "webrtc", roomCode: direct };
+  }
+  return null;
+}
+
 /** Builds the scannable `/pad/?r=CODE` URL relative to the current game page (Vercel, GitHub Pages, or localhost). */
 export function buildPadUrl(roomCode, baseHref = globalThis.location?.href ?? "https://yerevan-hood.vercel.app/") {
   const url = new URL("./pad/", baseHref);

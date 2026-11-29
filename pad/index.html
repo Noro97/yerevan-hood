@@ -23,6 +23,8 @@
       <form id="room-form" class="room-card" autocomplete="off">
         <button type="button" id="room-close" class="room-close" aria-label="Close" hidden>✕</button>
         <h2 id="room-title">PHONE GAMEPAD</h2>
+        <button type="button" id="room-scan-btn" class="scan-btn">📷 SCAN QR CODE</button>
+        <div id="room-or" class="room-or">OR ENTER CODE MANUALLY</div>
         <p id="room-hint">Enter the 6-character code from the game screen</p>
         <input id="room-input" type="text" maxlength="10" inputmode="text" autocapitalize="characters" spellcheck="false" placeholder="K7M4P2" required />
         <button type="submit" id="room-submit">CONNECT</button>
@@ -98,11 +100,22 @@
 
     <!-- Compact bottom-center utility pill -->
     <footer class="bottom-pill">
+      <button type="button" id="qr-btn" class="mini-btn qr-chip" hidden>📷 QR</button>
       <button type="button" id="room-btn" class="mini-btn room-chip" hidden>#------</button>
       <button type="button" id="mode-btn" class="mini-btn"></button>
       <button type="button" id="lang-btn" class="mini-btn">ՀԱՅ</button>
       <button type="button" id="fs-btn" class="mini-btn" aria-label="Fullscreen">⛶</button>
     </footer>
+  </div>
+
+  <!-- Full-screen In-App Camera QR Scanner (outside #pad-stage so camera matches physical phone orientation!) -->
+  <div id="qr-scanner" class="qr-scanner" hidden>
+    <video id="qr-video" class="qr-video" playsinline muted autoplay></video>
+    <div class="qr-hud">
+      <button type="button" id="qr-close" class="qr-close" aria-label="Close">✕</button>
+      <div id="qr-reticle" class="qr-reticle"></div>
+      <div id="qr-status" class="qr-status"></div>
+    </div>
   </div>
 
   <script type="module" src="./pad.js"></script>

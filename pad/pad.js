@@ -3,10 +3,11 @@ import {
   encodePadState, encodePing, decodePingTime,
 } from "../src/core/padProtocol.js";
 import { LANGS, LANG_LABELS, getLang, setLang, onLangChange, t } from "../src/core/i18n.js";
-import { PadRtcClient, normalizeRoomCode } from "../src/core/padRtc.js";
+import { PadRtcClient, normalizeRoomCode, extractRoomFromQr } from "../src/core/padRtc.js";
 
 const MODE_KEY = "yerevan_hood_pad_mode_v1";
 const LAST_ROOM_KEY = "yerevan_hood_pad_last_room_v1";
+const JSQR_CDN_URL = "https://cdn.jsdelivr.net/npm/jsqr@1.4.0/+esm";
 
 const connPill = document.getElementById("conn-pill");
 const connText = document.getElementById("conn-text");
@@ -25,10 +26,18 @@ const roomOverlay = document.getElementById("room-overlay");
 const roomForm = document.getElementById("room-form");
 const roomClose = document.getElementById("room-close");
 const roomTitle = document.getElementById("room-title");
+const roomScanBtn = document.getElementById("room-scan-btn");
+const roomOr = document.getElementById("room-or");
 const roomHint = document.getElementById("room-hint");
 const roomInput = document.getElementById("room-input");
 const roomSubmit = document.getElementById("room-submit");
+const qrBtn = document.getElementById("qr-btn");
 const roomBtn = document.getElementById("room-btn");
+const qrScanner = document.getElementById("qr-scanner");
+const qrVideo = document.getElementById("qr-video");
+const qrClose = document.getElementById("qr-close");
+const qrReticle = document.getElementById("qr-reticle");
+const qrStatus = document.getElementById("qr-status");
 
 const portraitQuery = window.matchMedia?.("(orientation: portrait)");
 function isCssRotatedLandscape() {
@@ -132,10 +141,10 @@ document.addEventListener("touchstart", (e) => {
   if (e.touches.length > 1) e.preventDefault();
 }, { passive: false });
 document.addEventListener("touchmove", (e) => {
-  if (!e.target.closest?.("#room-overlay")) e.preventDefault();
+  if (!e.target.closest?.("#room-overlay, #qr-scanner")) e.preventDefault();
 }, { passive: false });
 document.addEventListener("touchend", (e) => {
-  if (!e.target.closest?.("#fs-btn, #room-overlay")) e.preventDefault();
+  if (!e.target.closest?.("#fs-btn, #qr-btn, #room-overlay, #qr-scanner")) e.preventDefault();
 }, { passive: false });
 document.addEventListener("dblclick", (e) => e.preventDefault(), { passive: false });
 
@@ -171,6 +180,8 @@ function refreshLanguage() {
     el.setAttribute("aria-label", t(el.dataset.titleKey));
   }
   if (roomTitle) roomTitle.textContent = t("padModalTitle");
+  if (roomScanBtn) roomScanBtn.textContent = t("padScanQrBtn");
+  if (roomOr) roomOr.textContent = t("padOrCode");
   if (roomHint) roomHint.textContent = t("padEnterCode");
   if (roomSubmit) roomSubmit.textContent = t("padConnectBtn");
   applyModeUI();
@@ -302,6 +313,7 @@ function connectWebRtc(roomCode) {
     roomBtn.textContent = `#${code}`;
     roomBtn.hidden = false;
   }
+  if (qrBtn) qrBtn.hidden = false;
   if (roomOverlay) roomOverlay.hidden = true;
   rtc?.close();
   wsOpen = true;
@@ -392,6 +404,148 @@ roomBtn?.addEventListener("pointerdown", (e) => {
   e.preventDefault();
   vibrate(10);
   openRoomPicker();
+});
+
+// ---------- In-App Camera QR Scanner (works inside iPhone Home Screen PWA with zero Safari redirect!) ----------
+let qrStream = null;
+let qrScanTimer = null;
+let qrCanvas = null;
+let qrCtx = null;
+let nativeDetector = null;
+let jsQrFn = null;
+let qrScanning = false;
+
+async function ensureQrDecoder() {
+  if (nativeDetector || jsQrFn) return;
+  if (typeof window.BarcodeDetector === "function") {
+    try {
+      const fmts = await window.BarcodeDetector.getSupportedFormats?.();
+      if (!fmts || fmts.includes("qr_code")) {
+        nativeDetector = new window.BarcodeDetector({ formats: ["qr_code"] });
+        return;
+      }
+    } catch { /* fallback to jsQR */ }
+  }
+  const mod = await import(JSQR_CDN_URL);
+  jsQrFn = mod.default ?? mod;
+}
+
+function stopQrScanner() {
+  qrScanning = false;
+  clearInterval(qrScanTimer);
+  qrScanTimer = null;
+  if (qrStream) {
+    for (const track of qrStream.getTracks()) track.stop();
+    qrStream = null;
+  }
+  if (qrVideo) qrVideo.srcObject = null;
+  if (qrReticle) qrReticle.classList.remove("found");
+  if (qrScanner) qrScanner.hidden = true;
+}
+
+function handleScannedQr(rawText) {
+  const parsed = extractRoomFromQr(rawText);
+  if (!parsed) return false;
+  if (parsed.mode === "webrtc" && parsed.roomCode) {
+    qrReticle?.classList.add("found");
+    vibrate([20, 30, 30]);
+    const code = parsed.roomCode;
+    setTimeout(() => {
+      stopQrScanner();
+      connectWebRtc(code);
+    }, 180);
+    return true;
+  }
+  if (parsed.mode === "lan" && parsed.url) {
+    if (location.protocol === "http:") {
+      stopQrScanner();
+      location.href = parsed.url;
+      return true;
+    }
+    if (qrStatus) qrStatus.textContent = t("padQrUseGameQr");
+  }
+  return false;
+}
+
+async function scanQrFrame() {
+  if (!qrScanning || !qrVideo || qrVideo.readyState < 2 || !qrVideo.videoWidth) return;
+  try {
+    if (nativeDetector) {
+      const hits = await nativeDetector.detect(qrVideo);
+      for (const hit of hits) {
+        if (hit?.rawValue && handleScannedQr(hit.rawValue)) return;
+      }
+      return;
+    }
+    if (!jsQrFn) return;
+    const vw = qrVideo.videoWidth;
+    const vh = qrVideo.videoHeight;
+    const crop = Math.min(vw, vh);
+    const sx = Math.floor((vw - crop) / 2);
+    const sy = Math.floor((vh - crop) / 2);
+    const size = 320;
+    if (!qrCanvas) {
+      qrCanvas = document.createElement("canvas");
+      qrCanvas.width = size;
+      qrCanvas.height = size;
+      qrCtx = qrCanvas.getContext("2d", { willReadFrequently: true });
+    }
+    qrCtx.drawImage(qrVideo, sx, sy, crop, crop, 0, 0, size, size);
+    const img = qrCtx.getImageData(0, 0, size, size);
+    const decoded = jsQrFn(img.data, size, size, { inversionAttempts: "attemptBoth" });
+    if (decoded?.data) handleScannedQr(decoded.data);
+  } catch { /* ignore transient camera frame errors */ }
+}
+
+async function startQrScanner() {
+  releaseAll();
+  if (!qrScanner) return;
+  qrScanner.hidden = false;
+  qrReticle?.classList.remove("found");
+  if (qrStatus) qrStatus.textContent = t("padQrTitle");
+
+  if (!navigator.mediaDevices?.getUserMedia) {
+    if (qrStatus) qrStatus.textContent = location.protocol === "https:" ? t("padQrNoCam") : t("padQrNeedHttps");
+    return;
+  }
+
+  try {
+    const [, stream] = await Promise.all([
+      ensureQrDecoder(),
+      navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: false,
+      }),
+    ]);
+    if (qrScanner.hidden) {
+      for (const track of stream.getTracks()) track.stop();
+      return;
+    }
+    qrStream = stream;
+    qrVideo.srcObject = stream;
+    await qrVideo.play();
+    qrScanning = true;
+    qrScanTimer = setInterval(scanQrFrame, 140);
+  } catch {
+    if (qrStatus) qrStatus.textContent = t("padQrNoCam");
+  }
+}
+
+roomScanBtn?.addEventListener("click", (e) => {
+  e.preventDefault();
+  vibrate(10);
+  startQrScanner();
+});
+
+qrBtn?.addEventListener("click", (e) => {
+  e.preventDefault();
+  vibrate(10);
+  startQrScanner();
+});
+
+qrClose?.addEventListener("click", (e) => {
+  e.preventDefault();
+  stopQrScanner();
 });
 
 function sendPing() {
@@ -639,8 +793,12 @@ fsBtn.addEventListener("click", async (e) => {
 });
 
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden) releaseAll();
-  else requestWakeLock();
+  if (document.hidden) {
+    stopQrScanner();
+    releaseAll();
+  } else {
+    requestWakeLock();
+  }
 });
 window.addEventListener("blur", releaseAll);
 document.addEventListener("contextmenu", (e) => e.preventDefault());
