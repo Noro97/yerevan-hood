@@ -55,4 +55,9 @@ export default {
     { id: "bin_2", type: "bin", x: 3032, y: 390, scale: 0.88 },
     { id: "bin_3", type: "bin", x: 4115, y: 390, scale: 0.88 },
   ],
+  hydrants: [
+    { id: "hydrant_1", x: 1345, y: 394 },
+    { id: "hydrant_2", x: 2785, y: 394 },
+    { id: "hydrant_3", x: 3760, y: 394 },
+  ],
 };

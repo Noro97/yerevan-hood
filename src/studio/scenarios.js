@@ -1580,4 +1580,33 @@ export const SCENARIOS = [
       t.ok((s.memo.hudText ?? "").length > 0, "training yard HUD hint displayed");
     },
   },
+  {
+    id: "env.hydrant-water-jet-and-rain",
+    group: "Flow",
+    title: "Punching a curb fire hydrant erupts a cyan water jet blasting enemies in Chapter 2 Night Rain",
+    frames: 36,
+    setup(s) {
+      s.scene.setChapterMood(2);
+      const hyd = s.scene.hydrants.find((h) => h.id === "hydrant_2") ?? s.scene.hydrants[0];
+      s.memo.hyd = hyd;
+      s.scene.game.camX = Math.max(0, hyd.x - 420);
+      s.setPlayer({ x: hyd.x - 36, y: 400, facing: 1 });
+      s.memo.victim = s.dummy(hyd.x + 34, { y: 408, hp: 100 });
+    },
+    input: [{ at: 2, press: ["KeyJ"] }],
+    onFrame(s, f) {
+      if (f === 18) {
+        const node = s.scene.bg.hydrantNodes.get(s.memo.hyd.id);
+        s.memo.geyserVisible = Boolean(node?.geyser?.visible);
+        s.memo.rainVisible = Boolean(s.scene.bg.rainLayer?.visible);
+        s.memo.rainAlpha = s.scene.bg.rainAlpha;
+      }
+    },
+    check(t, s) {
+      t.equal(s.memo.hyd.burst, true, "curb fire hydrant popped open");
+      t.ok(s.memo.geyserVisible, "cyan water geyser graphic rendered");
+      t.ok(s.memo.victim.hp < 100, "pressurized water jet damaged nearby enemy");
+      t.ok(s.memo.rainVisible && s.memo.rainAlpha > 0.2, "Yerevan Night rain layer faded in");
+    },
+  },
 ];

@@ -24,7 +24,7 @@ import { HUDView } from "../views/HUDView.js";
 import { DialogueView } from "../views/DialogueView.js";
 import { OverlayView } from "../views/OverlayView.js";
 import { CombatSystem } from "../systems/CombatSystem.js";
-import { getPropObstacles, getMangalZones, resolvePropCollisions } from "../systems/obstacles.js";
+import { getPropObstacles, getMangalZones, getHydrantZones, resolvePropCollisions } from "../systems/obstacles.js";
 import { PopupLayer } from "../views/PopupLayer.js";
 
 const ADVANCE_KEYS = ["Space", "Enter", "KeyJ", "KeyZ", "KeyK"];
@@ -65,6 +65,7 @@ export class GameplayScene extends Scene {
     this.enemies = [];
     this.crates = [];
     this.bins = [];
+    this.hydrants = [];
     this.pickups = [];
     this.bullets = [];
 
@@ -103,10 +104,14 @@ export class GameplayScene extends Scene {
         if (name === "super") {
           sfx.voiceSuper();
           this.bg?.triggerSkyFlash(0xffe878, 0.58, 24);
+          this.bg?.triggerCatSpook?.(this.playerModel?.x ?? 0);
         } else if (name === "comboFinisher") {
           sfx.voiceKiai(1.0);
+          this.bg?.triggerCatSpook?.(this.playerModel?.x ?? 0);
+        } else if (name === "gunshot" || name === "binKick") {
+          this.bg?.triggerCatSpook?.(this.playerModel?.x ?? 0);
         }
-        if (name === "heavyHit" || name === "comboFinisher" || name === "grabThrow" || name === "bowling" || name === "binKick" || name === "sizzle" || name === "gunshot" || name === "hurt") {
+        if (name === "heavyHit" || name === "comboFinisher" || name === "grabThrow" || name === "bowling" || name === "binKick" || name === "sizzle" || name === "waterJet" || name === "gunshot" || name === "hurt") {
           this.app?.remotePad?.rumble(1);
         } else if (name === "ko" || name === "koSlowMo" || name === "super" || name === "enrageRoar" || name === "parry") {
           this.app?.remotePad?.rumble(2);
@@ -117,6 +122,7 @@ export class GameplayScene extends Scene {
         if (this.bg?.triggerPropHit(propId, dir)) sfx.carAlarm();
       },
       mangalFlare: () => this.bg?.triggerMangalFlare?.(),
+      hydrantBurst: (_id, x) => this.bg?.triggerCatSpook?.(x),
     });
   }
 
@@ -146,6 +152,7 @@ export class GameplayScene extends Scene {
     );
     this.addChild(this.worldOverlay);
     this.addChild(this.bg.fore); // out-of-focus foreground strip
+    this.addChild(this.bg.rainLayer); // diagonal Yerevan Night rain streaks
 
     this.grade = new ColorMatrixFilter();
     this.world.filters = [this.grade];
@@ -318,6 +325,8 @@ export class GameplayScene extends Scene {
 
     this.bg.buildProps(this.actors);
     this.syncBinsFromLevel();
+    this.hydrants = getHydrantZones(level.hydrants);
+    this.bg.buildHydrants(this.actors, this.hydrants);
     // Fresh particle pool (old one died with the actors layer)
     this.particles = new ParticleSystem(this.actors);
     this.popupLayer = new PopupLayer(this.fxTop ?? this.actors);
@@ -1540,9 +1549,11 @@ export class GameplayScene extends Scene {
 
         for (const c of this.crates) c.update(simDt);
         this.combat.updateBins(simDt);
+        this.combat.updateHydrants(simDt);
         this.combat.updateBullets(simDt);
         this.combat.updateThrows(simDt);
         this.particles.update(simDt);
+        this.bg.syncHydrants(this.hydrants);
 
         if (this.game.comboTimer > 0) this.game.comboTimer -= simDt;
         else {

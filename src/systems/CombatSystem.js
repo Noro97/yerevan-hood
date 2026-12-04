@@ -1,6 +1,6 @@
 import {
   ATTACKS, WEAPONS, GRAB, COMBAT_DEPTH_BAND, PROJECTILE_DEPTH_BAND, HIT, KNOCKDOWN, COMBO_WINDOW,
-  SCORE, STYLE, PARRY, PERKS, PERK_IDS, BIN, MANGAL, SUPER, BULLET, THROW, LOOT_TABLE, DROPS, PICKUP_EFFECTS,
+  SCORE, STYLE, PARRY, PERKS, PERK_IDS, BIN, MANGAL, HYDRANT, SUPER, BULLET, THROW, LOOT_TABLE, DROPS, PICKUP_EFFECTS,
   BOSS_SPECIAL, BOSS_PHASE2, getDifficulty, getHero,
 } from "../data/combat.js";
 import { BulletModel } from "../models/BulletModel.js";
@@ -323,6 +323,13 @@ export class CombatSystem {
           stopped = true;
         }
       }
+      if (!stopped && fromPlayer) {
+        const hyd = this.findSweptTarget(this.world.hydrants ?? [], prevX, th.x, th.gy, 18, (h) => !h.burst);
+        if (hyd) {
+          this.triggerHydrant(hyd, th.owner ?? playerModel);
+          stopped = true;
+        }
+      }
       if (!stopped) {
         const obs = findSweptPropHit(prevX, th.x, th.gy, 6, this.getObstacles());
         if (obs) {
@@ -445,6 +452,14 @@ export class CombatSystem {
         const bin = this.findSweptTarget(this.world.bins ?? [], b.prevX, b.x, b.gy, BULLET.cratePad, (bn) => !bn.removed);
         if (bin) {
           this.kickBin(bin, Math.sign(b.vx) || 1, null, playerModel, 0.7);
+          dead = true;
+          b.removed = true;
+        }
+      }
+      if (!dead && b.fromPlayer) {
+        const hyd = this.findSweptTarget(this.world.hydrants ?? [], b.prevX, b.x, b.gy, 18, (h) => !h.burst);
+        if (hyd) {
+          this.triggerHydrant(hyd, b.owner ?? playerModel);
           dead = true;
           b.removed = true;
         }
@@ -895,8 +910,9 @@ export class CombatSystem {
       }
       const crateHit = atk.isPlayer && this.hitCratesInReach(atk, hit);
       const binHit = atk.isPlayer && this.hitBinsInReach(atk, hit);
+      const hydrantHit = atk.isPlayer && this.hitHydrantsInReach(atk, hit);
 
-      if (landed || crateHit || binHit) atk.hitDone = true;
+      if (landed || crateHit || binHit || hydrantHit) atk.hitDone = true;
       if (landed && atk.isPlayer && hit.weapon) this.wearWeapon(atk, hit.weapon, landed);
     }
     this.resolveBowlingHits();
@@ -1251,5 +1267,75 @@ export class CombatSystem {
     }
     if (killed) this.onKill(enemy);
     return true;
+  }
+
+  /** Pops any intact Kond curb fire hydrant within melee reach. */
+  hitHydrantsInReach(atk, hit) {
+    const hydrants = this.world.hydrants;
+    if (!hydrants?.length || atk.z > HIT.crateMaxZ * atk.scaleF) return false;
+    let any = false;
+    for (const h of hydrants) {
+      if (h.burst) continue;
+      if (Math.abs(h.y - atk.y) > HYDRANT.triggerDepth * atk.scaleF) continue;
+      const dx = (h.x - atk.x) * atk.facing;
+      if (dx < -18 || dx > hit.range + HYDRANT.triggerDistX * atk.scaleF) continue;
+      this.triggerHydrant(h, atk);
+      any = true;
+    }
+    return any;
+  }
+
+  /** Pops a Kond curb fire hydrant cap and launches a pressurized cyan water geyser. */
+  triggerHydrant(h, attacker = null) {
+    if (!h || h.burst) return false;
+    h.burst = true;
+    h.timer = HYDRANT.duration;
+    h.hitTick = 0;
+    h.owner = attacker ?? this.world.playerModel;
+    this.game.shake = Math.max(this.game.shake ?? 0, 7);
+    this.world.hitstop = Math.max(this.world.hitstop ?? 0, HIT.hitstopPunch);
+    this.fx.spark(h.x, h.y - 26, true, 0x7ef3ff);
+    this.fx.particles("ring", h.x, h.y, { color: 0x62e6ff, scale: 2.0, life: 16, flat: true });
+    this.fx.popup(h.x, h.y - 78, tr("hydrantGeyser"), 0x7ef3ff, 17);
+    this.fx.sound("waterJet");
+    this.fx.hydrantBurst?.(h.id, h.x);
+    this.emit({ type: "hydrant", action: "burst", id: h.id, x: h.x, y: h.y, attacker: h.owner });
+    return true;
+  }
+
+  /** Advances active hydrant water jets, blasting & knocking down nearby enemies across the curb lane. */
+  updateHydrants(dt) {
+    const hydrants = this.world.hydrants;
+    if (!hydrants?.length) return;
+    const { enemies, playerModel } = this.world;
+    for (const h of hydrants) {
+      if (!h.burst || h.timer <= 0) continue;
+      h.timer = Math.max(0, h.timer - dt);
+      h.hitTick -= dt;
+      if (h.hitTick > 0) continue;
+      h.hitTick = HYDRANT.hitInterval;
+
+      for (const e of enemies) {
+        if (!e.vulnerable || e.z > 42 * e.scaleF) continue;
+        if (Math.abs(e.x - h.x) > HYDRANT.radiusX * e.scaleF) continue;
+        if (e.y > h.y + HYDRANT.depthBand) continue;
+        const dir = e.x >= h.x ? 1 : -1;
+        const owner = h.owner ?? playerModel;
+        const dmg = HYDRANT.dmg;
+        const kd = !(e.boss && rng.next() < KNOCKDOWN.bossResist);
+        const killed = e.applyHit(dmg, dir, HYDRANT.kb, kd);
+        e.vz = Math.max(e.vz, 4.6);
+        e.z = Math.max(e.z, 0.01);
+        this.recordDamage(e, dmg);
+        this.addSuper(SUPER.gainPunch, owner);
+        this.bumpCombo();
+        this.addScore(HYDRANT.score);
+        this.fx.spark(e.x, e.y - 38 * e.scaleF, true, 0x7ef3ff);
+        this.fx.popup(e.x, e.y - 76 * e.scaleF, `-${dmg}`, 0x7ef3ff, 16);
+        this.fx.particles("puff", e.x, e.y - 32 * e.scaleF);
+        this.emit({ type: "hydrant", action: "hit", id: h.id, target: e, attacker: owner, dmg, knockdown: kd, killed });
+        if (killed) this.onKill(e);
+      }
+    }
   }
 }

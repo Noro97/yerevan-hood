@@ -9,8 +9,14 @@ const TILED_WORLD_LAYERS = new Set(["street", "fences", "cables"]);
 const CHAPTER_LAMP_ALPHA = { 1: 0.94, 2: 1.28, 3: 0.84 };
 const BIRD_COUNT = 5;
 const STAR_COUNT = 42;
+const RAIN_COUNT = 68;
+const SPLASH_COUNT = 24;
 const SMOKE_WISPS_PER_STALL = 12;
 const MOTHS_PER_LAMP = 3;
+const ALLEY_CAT_SPOTS = [
+  { x: 695, y: 374, facing: -1 },
+  { x: 3960, y: 375, facing: 1 },
+];
 const LIGHTMAP_DIV = 4; // 1/4 res world lightmap (1260×135), bilinearly upscaled smoothly across 5040×540
 const LAMP_BULB_Y = -178; // Measured sodium-vapor cobra-head lens center relative to anchor (res:2 190px lamp)
 
@@ -92,6 +98,58 @@ function makeSkyFlash() {
   g.alpha = 0;
   g.visible = false;
   return g;
+}
+
+/** Crisp Kond curb cast-iron red fire hydrant sprite (body + detachable brass cap + live geyser graphics). */
+function makeHydrantNode() {
+  const root = new Container();
+  const body = new Graphics();
+  // Soft sidewalk contact shadow
+  body.ellipse(0, 2, 16, 4.5).fill({ color: 0x0c0714, alpha: 0.42 });
+  // Cast-iron bolted base flange
+  body.roundRect(-11, -5, 22, 6, 2).fill(0x5a181e);
+  body.roundRect(-9, -28, 18, 24, 3).fill(0xb92c34);
+  // Specular highlight & weathered dark shade
+  body.rect(-7, -27, 4, 21).fill({ color: 0xe25b58, alpha: 0.72 });
+  body.rect(4, -27, 4, 21).fill({ color: 0x6b141a, alpha: 0.65 });
+  // Side brass hose nozzles
+  body.roundRect(-14, -22, 5, 7, 2).fill(0xd6a64c);
+  body.roundRect(9, -22, 5, 7, 2).fill(0xb88636);
+  // Center front steamer cap
+  body.circle(0, -18, 4.5).fill(0x881b22);
+  body.circle(0, -18, 2.8).fill(0xdcb05c);
+  // Upper collar
+  body.roundRect(-11, -30, 22, 4, 2).fill(0x982028);
+
+  const cap = new Graphics();
+  cap.moveTo(-9, -30).quadraticCurveTo(0, -40, 9, -30).closePath().fill(0xc9353c);
+  cap.roundRect(-2.5, -40, 5, 4, 1).fill(0xe4be6a);
+
+  const geyser = new Graphics();
+  geyser.visible = false;
+  root.addChild(body, cap, geyser);
+  return { root, cap, geyser };
+}
+
+/** Sleek silhouetted Kond alley cat perched on courtyard walls with amber night eyes & swaying tail. */
+function makeAlleyCatNode() {
+  const root = new Container();
+  const body = new Graphics();
+  // Sitting silhouette
+  body.ellipse(0, -9, 7.5, 9).fill(0x140d1d);
+  body.circle(0, -20, 5.5).fill(0x140d1d);
+  // Pointy ears
+  body.poly([-5, -23, -3.5, -30, -0.5, -24.5]).fill(0x140d1d);
+  body.poly([5, -23, 3.5, -30, 0.5, -24.5]).fill(0x140d1d);
+  // Warm amber eyes (stand out subtly at dusk & night)
+  body.circle(-2, -20.5, 1.15).fill(0xffcf5a);
+  body.circle(2, -20.5, 1.15).fill(0xffcf5a);
+
+  const tail = new Graphics();
+  tail.moveTo(0, 0).bezierCurveTo(9, -2, 13, -12, 8, -19).stroke({ width: 2.4, color: 0x140d1d, cap: "round" });
+  tail.position.set(5, -4);
+  root.addChild(tail, body);
+  return { root, tail };
 }
 
 // Measured lit window patches in anchor-relative coords [dx, dy, w, h, color]
@@ -321,7 +379,9 @@ export class BackgroundView {
     this.wetAsphaltLayer = new Container();
     this.wetAsphaltLayer.alpha = 0;
     this.wetReflections = [];
+    this.rainSplashLayer = new Graphics();
     this.fences = new TilingSprite({ texture: tex.fences, width: WORLD_W, height: tex.fences.height });
+    this.alleyCatLayer = new Container();
     this.groundShadow = new Graphics();
     this.buildingLayer = new Container();
     this.nightWindowLayer = new Container();
@@ -329,9 +389,49 @@ export class BackgroundView {
     this.smokeLayer = new Container();
     this.cables = new TilingSprite({ texture: tex.cables, width: WORLD_W, height: tex.cables.height });
     this.scenery.addChild(
-      this.street, this.wetAsphaltLayer, this.fences, this.groundShadow,
+      this.street, this.wetAsphaltLayer, this.rainSplashLayer, this.fences, this.alleyCatLayer, this.groundShadow,
       this.buildingLayer, this.nightWindowLayer, this.smokeLayer, this.cables,
     );
+
+    // Pooled Yerevan Night Rain streaks (screen-space, zero per-frame allocations)
+    this.rainLayer = new Graphics();
+    this.rainLayer.visible = false;
+    this.rainAlpha = 0;
+    this.rainThunderTimer = 260 + Math.random() * 240;
+    this.rainDrops = Array.from({ length: RAIN_COUNT }, () => ({
+      x: Math.random() * (W + 120) - 40,
+      y: Math.random() * H,
+      len: 14 + Math.random() * 14,
+      speed: 11.5 + Math.random() * 5.5,
+      alpha: 0.22 + Math.random() * 0.28,
+    }));
+    this.rainSplashes = Array.from({ length: SPLASH_COUNT }, () => ({
+      x: Math.random() * W,
+      y: 406 + Math.random() * 120,
+      age: Math.random() * 22,
+      maxAge: 16 + Math.random() * 12,
+    }));
+
+    // Perched Kond alley cats on courtyard fences (purely cosmetic, spook on heavy combat)
+    this.alleyCats = ALLEY_CAT_SPOTS.map((spot) => {
+      const node = makeAlleyCatNode();
+      node.root.position.set(spot.x, spot.y);
+      node.root.scale.x = spot.facing;
+      this.alleyCatLayer.addChild(node.root);
+      return {
+        ...node,
+        homeX: spot.x,
+        homeY: spot.y,
+        x: spot.x,
+        y: spot.y,
+        vx: 0,
+        vy: 0,
+        state: "idle", // "idle" | "flee" | "away"
+        timer: 0,
+        phase: Math.random() * Math.PI * 2,
+      };
+    });
+    this.hydrantNodes = new Map();
 
     // Post-world lighting layers (mounted above world+actors by GameplayScene so multiply
     // composites onto the opaque main framebuffer without transparent-sky filter artifacts)
@@ -745,6 +845,88 @@ export class BackgroundView {
     this.grillFlareTimer = Math.max(this.grillFlareTimer, duration);
   }
 
+  /** Spooks any nearby perched Kond alley cat so it leaps off the wall and scurries away. */
+  triggerCatSpook(worldX) {
+    for (const c of this.alleyCats) {
+      if (c.state !== "idle") continue;
+      if (Math.abs(c.x - worldX) > 290) continue;
+      c.state = "flee";
+      const dir = c.x >= worldX ? 1 : -1;
+      c.vx = dir * (4.1 + Math.random() * 1.1);
+      c.vy = -4.6;
+      c.root.scale.x = dir;
+      c.timer = 75;
+    }
+  }
+
+  /** Builds cast-iron curb fire hydrant display nodes inside the y-sorted actors layer. */
+  buildHydrants(actors, hydrants = this.level.hydrants ?? []) {
+    for (const node of this.hydrantNodes.values()) {
+      if (!node.root.destroyed) node.root.destroy({ children: true });
+    }
+    this.hydrantNodes.clear();
+    if (!actors || !hydrants?.length) return;
+    for (const h of hydrants) {
+      const node = makeHydrantNode();
+      node.root.position.set(h.x, h.y);
+      node.root.zIndex = h.y;
+      actors.addChild(node.root);
+      this.hydrantNodes.set(h.id, node);
+    }
+  }
+
+  /** Read-only view sync for curb fire hydrants: updates popped cap and pressurized cyan water geyser. */
+  syncHydrants(hydrants) {
+    if (!hydrants?.length) return;
+    for (const h of hydrants) {
+      const node = this.hydrantNodes.get(h.id);
+      if (!node || node.root.destroyed) continue;
+      node.root.position.set(h.x, h.y);
+      node.root.zIndex = h.y;
+      node.cap.visible = !h.burst;
+      const g = node.geyser;
+      if (h.burst && h.timer > 0) {
+        g.visible = true;
+        g.clear();
+        const t = this.animTime;
+        const fade = Math.min(1, h.timer / 24);
+        const jetH = (118 + Math.sin(t * 0.55) * 14) * fade;
+        const sway = Math.sin(t * 0.42) * 5;
+        // Splashing sidewalk water puddle
+        g.ellipse(0, 6, 52 * fade, 14 * fade).fill({ color: 0x5ce1ff, alpha: 0.22 * fade });
+        g.ellipse(0, 5, 30 * fade, 8 * fade).fill({ color: 0xd8fbff, alpha: 0.34 * fade });
+        // Outer pressurized cyan water column with soft curved fountain crest
+        g.moveTo(-5, -28)
+          .quadraticCurveTo(-12 + sway * 0.4, -28 - jetH * 0.55, -20 + sway, -28 - jetH * 0.92)
+          .quadraticCurveTo(sway, -28 - jetH * 1.12, 20 + sway, -28 - jetH * 0.92)
+          .quadraticCurveTo(12 + sway * 0.4, -28 - jetH * 0.55, 5, -28)
+          .closePath()
+          .fill({ color: 0x5ce1ff, alpha: 0.52 * fade });
+        // Bright white pressurized inner jet core
+        g.moveTo(-2.5, -29)
+          .quadraticCurveTo(-5 + sway * 0.3, -29 - jetH * 0.5, -8 + sway, -29 - jetH * 0.88)
+          .quadraticCurveTo(sway, -29 - jetH * 1.03, 8 + sway, -29 - jetH * 0.88)
+          .quadraticCurveTo(5 + sway * 0.3, -29 - jetH * 0.5, 2.5, -29)
+          .closePath()
+          .fill({ color: 0xe8fdff, alpha: 0.82 * fade });
+        // Billowing white foam crown puffs at the peak of the geyser
+        const crownY = -28 - jetH * 0.96;
+        g.circle(sway, crownY, 15 * fade).fill({ color: 0xe4fcff, alpha: 0.55 * fade });
+        g.circle(sway - 14, crownY + 5, 11 * fade).fill({ color: 0x9ef4ff, alpha: 0.48 * fade });
+        g.circle(sway + 14, crownY + 5, 11 * fade).fill({ color: 0x9ef4ff, alpha: 0.48 * fade });
+        // Arcing side spray droplets cascading down onto the pavement
+        for (let i = -3; i <= 3; i++) {
+          const dropPhase = (t * 0.19 + (i + 4) * 0.29) % 1;
+          const dx = i * 11 + i * dropPhase * 22 + sway * 0.4;
+          const dy = crownY + dropPhase * dropPhase * (jetH + 24);
+          g.circle(dx, dy, 1.8 + (1 - dropPhase) * 2.4).fill({ color: 0xdafbff, alpha: (1 - dropPhase) * 0.82 * fade });
+        }
+      } else {
+        g.visible = false;
+      }
+    }
+  }
+
   /** Triggers a dramatic atmospheric sky flash (boss arrival, enrage, or Lightning Super). */
   triggerSkyFlash(color = 0xffe49c, strength = 0.52, duration = 26) {
     if (!this.skyFlash || this.skyFlash.destroyed) return;
@@ -856,6 +1038,87 @@ export class BackgroundView {
         const ripple = 0.88 + 0.12 * Math.sin(this.animTime * 0.055 + r.phase);
         r.sp.alpha = r.baseAlpha * ripple;
         r.sp.scale.x = r.baseScaleX * (0.97 + 0.03 * Math.sin(this.animTime * 0.04 + r.phase * 1.3));
+      }
+    }
+
+    // Yerevan Night Rain streaks, asphalt splash rings & distant sheet lightning (Chapter 2 Night)
+    const targetRain = chapter === 2 ? 1 : 0;
+    this.rainAlpha += (targetRain - this.rainAlpha) * Math.min(1, 0.06 * dt);
+    if (this.rainAlpha > 0.02 && !this.rainLayer.destroyed) {
+      this.rainLayer.visible = true;
+      this.rainLayer.clear();
+      const windX = -2.8;
+      for (const d of this.rainDrops) {
+        d.x += windX * dt;
+        d.y += d.speed * dt;
+        if (d.y > H + 20 || d.x < -60) {
+          d.x = Math.random() * (W + 140);
+          d.y = -20 - Math.random() * 40;
+        }
+        const dx = windX * (d.len / d.speed);
+        this.rainLayer
+          .moveTo(d.x, d.y)
+          .lineTo(d.x + dx, d.y + d.len)
+          .stroke({ width: 1.15, color: 0xc2d8ff, alpha: d.alpha * this.rainAlpha });
+      }
+      this.rainSplashLayer.visible = true;
+      this.rainSplashLayer.clear();
+      for (const sp of this.rainSplashes) {
+        sp.age += dt;
+        if (sp.age >= sp.maxAge) {
+          sp.age = 0;
+          sp.x = this.camX + Math.random() * W;
+          sp.y = 406 + Math.random() * 120;
+        }
+        const p = sp.age / sp.maxAge;
+        const rx = 2.5 + p * 8.5;
+        const ry = 0.9 + p * 2.6;
+        const a = (1 - p) * 0.34 * this.rainAlpha;
+        this.rainSplashLayer.ellipse(sp.x, sp.y, rx, ry).stroke({ width: 1, color: 0xd0e6ff, alpha: a });
+      }
+      if (this.rainAlpha > 0.72) {
+        this.rainThunderTimer -= dt;
+        if (this.rainThunderTimer <= 0) {
+          this.rainThunderTimer = 380 + Math.random() * 340;
+          this.triggerSkyFlash(0xc4dcff, 0.24, 15);
+        }
+      }
+    } else {
+      if (!this.rainLayer.destroyed) this.rainLayer.visible = false;
+      if (!this.rainSplashLayer.destroyed) this.rainSplashLayer.visible = false;
+    }
+
+    // Kond alley cats perched on walls (idle tail sway + leap-and-scurry when combat erupts nearby)
+    for (const c of this.alleyCats) {
+      if (c.root.destroyed) continue;
+      if (c.state === "idle") {
+        c.root.visible = true;
+        c.root.alpha = 1;
+        c.root.position.set(c.homeX, c.homeY + Math.sin(this.animTime * 0.06 + c.phase) * 0.5);
+        c.tail.rotation = Math.sin(this.animTime * 0.08 + c.phase) * 0.22;
+      } else if (c.state === "flee") {
+        c.x += c.vx * dt;
+        c.vy += 0.32 * dt;
+        c.y = Math.min(c.homeY + 12, c.y + c.vy * dt);
+        c.timer -= dt;
+        c.root.position.set(c.x, c.y);
+        c.tail.rotation = -0.45 + Math.sin(this.animTime * 0.6) * 0.2;
+        c.root.alpha = Math.max(0, Math.min(1, c.timer / 24));
+        if (c.timer <= 0) {
+          c.state = "away";
+          c.timer = 900;
+          c.root.visible = false;
+        }
+      } else {
+        c.timer -= dt;
+        if (c.timer <= 0) {
+          c.state = "idle";
+          c.x = c.homeX;
+          c.y = c.homeY;
+          c.vx = 0;
+          c.vy = 0;
+          c.root.visible = true;
+        }
       }
     }
 

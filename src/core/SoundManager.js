@@ -262,19 +262,39 @@ export class SoundManager {
     src.connect(filter).connect(gain).connect(this.master);
     src.start();
     lfo.start();
-    this.ambienceNodes = { src, filter, lfo, lfoGain, gain };
+
+    // Gentle high-passed rain patter bed (fades in smoothly during Chapter 2 Kond Night rain)
+    const rainSrc = a.createBufferSource();
+    rainSrc.buffer = this.ambienceBuf;
+    rainSrc.loop = true;
+    rainSrc.playbackRate.value = 1.65;
+    const rainHp = a.createBiquadFilter();
+    rainHp.type = "highpass";
+    rainHp.frequency.value = 2400;
+    const rainLp = a.createBiquadFilter();
+    rainLp.type = "lowpass";
+    rainLp.frequency.value = 6200;
+    const rainGain = a.createGain();
+    rainGain.gain.value = 0.0001;
+    rainSrc.connect(rainHp).connect(rainLp).connect(rainGain).connect(this.master);
+    rainSrc.start();
+
+    this.ambienceNodes = { src, filter, lfo, lfoGain, gain, rainSrc, rainGain };
   }
 
   syncAmbienceGain() {
     if (!this.ambienceNodes || !this.ctx) return;
     const ch = this.ambienceChapter;
     const targetFreq = ch === 3 ? 460 : (ch === 2 ? 290 : 360);
-    const targetGain = (!this.ambienceActive || this.muted || this.musicPaused)
-      ? 0.0001
-      : (ch === 3 ? 0.032 : (ch === 2 ? 0.018 : 0.022));
+    const active = this.ambienceActive && !this.muted && !this.musicPaused;
+    const targetGain = !active ? 0.0001 : (ch === 3 ? 0.032 : (ch === 2 ? 0.018 : 0.022));
+    const targetRain = (active && ch === 2) ? 0.028 : 0.0001;
     const now = this.ctx.currentTime;
     this.ambienceNodes.filter.frequency.setTargetAtTime(targetFreq, now, 0.25);
     this.ambienceNodes.gain.gain.setTargetAtTime(targetGain, now, 0.18);
+    if (this.ambienceNodes.rainGain) {
+      this.ambienceNodes.rainGain.gain.setTargetAtTime(targetRain, now, 0.35);
+    }
   }
 
   /** Starts or switches procedural chapter or boss groove (`1|2|3|"boss"|"bossEnraged"`). */
@@ -808,6 +828,37 @@ export class SoundManager {
     ratios.forEach((r, i) => {
       this.blip(base * r, base * r * 1.02, 0.13, "triangle", 0.12, this.master, now + i * 0.045);
     });
+  }
+
+  /** Pressurized fire hydrant cap pop + surging cyan water geyser spray. */
+  waterJet() {
+    const a = this.liveCtx();
+    if (!a) return;
+    const now = a.currentTime;
+    // Metallic cap snap
+    this.blip(320, 1080, 0.07, "triangle", 0.2, this.master, now);
+    this.blip(680, 140, 0.09, "sine", 0.18, this.master, now + 0.02);
+    // Filtered pressurized water roar
+    const dur = 0.65;
+    const len = Math.floor(a.sampleRate * dur);
+    const buf = a.createBuffer(1, len, a.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+    const src = a.createBufferSource();
+    src.buffer = buf;
+    const bp = a.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.Q.value = 1.4;
+    bp.frequency.setValueAtTime(1100, now);
+    bp.frequency.exponentialRampToValueAtTime(2600, now + 0.16);
+    bp.frequency.exponentialRampToValueAtTime(1450, now + dur);
+    const env = a.createGain();
+    env.gain.setValueAtTime(0.0001, now);
+    env.gain.linearRampToValueAtTime(0.24, now + 0.04);
+    env.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    src.connect(bp).connect(env).connect(this.master);
+    src.start(now);
+    src.stop(now + dur + 0.02);
   }
 }
 

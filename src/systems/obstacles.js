@@ -29,6 +29,20 @@ export function getMangalZones(buildings) {
   return out;
 }
 
+/** Derives world-space interactive Kond curb fire hydrants from level.hydrants. */
+export function getHydrantZones(hydrants) {
+  if (!Array.isArray(hydrants) || hydrants.length === 0) return [];
+  return hydrants.map((h, i) => ({
+    id: h.id ?? `hydrant_${i + 1}`,
+    x: h.x,
+    y: h.y,
+    burst: false,
+    timer: 0,
+    hitTick: 0,
+    owner: null,
+  }));
+}
+
 /** Derives world-space solid obstacle AABBs dynamically from level.props. */
 export function getPropObstacles(props) {
   if (!Array.isArray(props) || props.length === 0) return [];

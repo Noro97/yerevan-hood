@@ -253,6 +253,19 @@ export const MANGAL = {
   shawarmaDropChance: 0.35,
 };
 
+// Interactive Kond curb fire hydrants: punch/shoot to pop the cap and erupt a pressurized water jet.
+export const HYDRANT = {
+  dmg: 14,
+  kb: 8.5,
+  radiusX: 74,
+  depthBand: 58,
+  duration: 105,
+  hitInterval: 22,
+  score: 180,
+  triggerDistX: 46,
+  triggerDepth: 34,
+};
+
 // Between-chapter Kond Corner upgrades (choose 1 of 3 free; spend coins for an optional 2nd pick).
 export const PERK_IDS = ["ironFist", "craftsman", "spark", "parryMaster", "alleyRunner", "ironBelly"];
 
@@ -332,7 +345,7 @@ export function getHero(id = "davo") {
 
 const TABLES = {
   ATTACKS, AIR_KICK, WEAPONS, RUN, GRAB, HIT, KNOCKDOWN, SCORE, STYLE, PARRY, BIN, SUPER, BULLET, THROW,
-  LOOT_TABLE, DROPS, PICKUP_EFFECTS, RECOIL, TELEGRAPH, BOSS_SPECIAL, BOSS_PHASE2, MANGAL, PERKS, AI, DIFFICULTIES, HEROES,
+  LOOT_TABLE, DROPS, PICKUP_EFFECTS, RECOIL, TELEGRAPH, BOSS_SPECIAL, BOSS_PHASE2, MANGAL, HYDRANT, PERKS, AI, DIFFICULTIES, HEROES,
 };
 
 const SCALARS = {
