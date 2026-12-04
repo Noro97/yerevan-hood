@@ -1362,4 +1362,63 @@ export const SCENARIOS = [
       t.equal(s.memo.b3?.x, s.memo.x3, "bin_3 stayed anchored in Zone 3");
     },
   },
+  {
+    id: "ui.hud2-buffs-combo-portrait",
+    group: "UI",
+    title: "HUD 2.0 renders active buff timer pills, combo decay bar, reactive portrait hurt FX, and wounded enemy HP bars",
+    frames: 16,
+    setup(s) {
+      s.memo.enemy = s.dummy(345, { hp: 100 });
+      s.scene.game.buffs.speed = 300;
+      s.scene.game.buffs.rage = 240;
+      s.scene.game.combo = 5;
+      s.scene.game.comboTimer = 90;
+    },
+    onFrame(s, f) {
+      if (f === 3) {
+        s.memo.enemy.applyHit(40, 1, 6, true);
+        s.player.applyHit(15, -1, 4, false);
+      }
+      if (f === 5) {
+        s.memo.portraitHurt = s.scene.hud.portraitHurt;
+        s.memo.enemyBarVisible = s.scene.enemyViews.get(s.memo.enemy)?.hpBar?.visible ?? false;
+        s.memo.speedVis = s.scene.hud.speedPill.root.visible;
+        s.memo.rageVis = s.scene.hud.ragePill.root.visible;
+        s.memo.rageX = s.scene.hud.ragePill.root.x;
+        s.memo.speedX = s.scene.hud.speedPill.root.x;
+        s.memo.comboBarVis = s.scene.hud.comboBar.visible;
+      }
+    },
+    check(t, s) {
+      t.ok(s.memo.portraitHurt > 0, "Davo portrait triggered hurt reaction");
+      t.ok(s.memo.enemyBarVisible, "wounded knocked-down enemy keeps HP bar visible");
+      t.ok(s.memo.speedVis && s.memo.rageVis, "both Tan and Cognac buff pills rendered");
+      t.atLeast(s.memo.rageX, s.memo.speedX + 100, "buff pills laid out without overlap");
+      t.ok(s.memo.comboBarVis, "combo decay bar visible under active combo");
+    },
+  },
+  {
+    id: "fx.night-lightmap",
+    group: "UI",
+    title: "Chapter 2 deep night builds a multiplicative lightmap that dims shadows and illuminates pools under lamps",
+    frames: 6,
+    setup(s) {
+      s.scene.setChapterMood(2);
+    },
+    check(t, s) {
+      const bg = s.scene.bg;
+      t.equal(bg.chapter, 2, "BackgroundView switched to Chapter 2 Night");
+      t.equal(bg.lightmap.blendMode, "multiply", "lightmap uses multiply blend mode");
+      t.ok(bg.starLayer.alpha > 0.5, "night sky stars enabled in Chapter 2");
+      t.atLeast(bg.lampGlows.length, 10, "all calibrated streetlamp glows mounted");
+      const ctx = bg.lightmapCtx;
+      if (ctx) {
+        // Sample pixel directly under lamp_2 (x=852, y=440) vs dark alley midpoint (x=575, y=440)
+        const lit = ctx.getImageData(Math.round(852 / 4), Math.round(440 / 4), 1, 1).data;
+        const dim = ctx.getImageData(Math.round(575 / 4), Math.round(440 / 4), 1, 1).data;
+        t.atLeast(lit[0], 210, "under-lamp red channel restores near-normal brightness");
+        t.atMost(dim[0], 95, "between-lamps shadow stays genuinely dim at night");
+      }
+    },
+  },
 ];

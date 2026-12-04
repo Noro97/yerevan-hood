@@ -2,7 +2,6 @@ import { Assets, Rectangle, Sprite, Texture } from "pixi.js";
 import { CHARACTERS, PORTRAITS, LAYERS } from "./Constants.js";
 
 const MANIFEST_URL = "./assets/textures/manifest.json";
-const BODY_PARTS = ["arm", "leg", "torso", "head"];
 const SINGLES = ["characters/shadow", "objects/crate", "objects/bullet", "pickups/pickup_shadow"];
 
 /** Keys under `prefix/` in manifest order, without the prefix. */
@@ -12,7 +11,7 @@ class TextureManager {
   constructor() {
     this.textures = {
       sky: null, far: null, mid: null, street: null, fore: null, fences: null, cables: null,
-      buildings: [], props: {}, characters: {}, sprites: {}, shadow: null, crate: null,
+      buildings: [], props: {}, sprites: {}, shadow: null, crate: null,
       pickups: {}, pickupShadow: null, weapons: {}, bullet: null, portraits: {},
     };
     this.manifest = null;
@@ -46,7 +45,6 @@ class TextureManager {
       const tex = await Assets.load(info.res ? { src: url, data: { resolution: info.res } } : url);
       tex.defaultAnchor = { x: info.anchorX, y: info.anchorY };
       tex.pad = info.pad ?? 0;
-      if (info.sockets) tex.sockets = info.sockets;
       if (info.content) tex.content = info.content;
       return [key, tex];
     }));
@@ -55,11 +53,7 @@ class TextureManager {
 
     const required = [
       ...LAYERS.map((l) => `environment/${l}`),
-      ...CHARACTERS.flatMap((p) => (
-        `sprites/${p}` in this.manifest
-          ? [`sprites/${p}`]
-          : BODY_PARTS.map((part) => `characters/${p}_${part}`)
-      )),
+      ...CHARACTERS.map((p) => `sprites/${p}`),
       ...PORTRAITS.map((f) => `portraits/${f}`),
       ...SINGLES,
     ];
@@ -72,14 +66,6 @@ class TextureManager {
       .sort((a, b) => Number(a.split("_")[1]) - Number(b.split("_")[1]))
       .map((name) => texMap[`buildings/${name}`]);
     t.props = Object.fromEntries(namesUnder(keys, "props").map((n) => [n, texMap[`props/${n}`]]));
-
-    // Legacy 4-part rigs (only for characters whose parts exist in the manifest)
-    t.characters = {};
-    for (const p of CHARACTERS) {
-      if (BODY_PARTS.every((part) => `characters/${p}_${part}` in texMap)) {
-        t.characters[p] = Object.fromEntries(BODY_PARTS.map((part) => [part, texMap[`characters/${p}_${part}`]]));
-      }
-    }
 
     // Single-atlas character sprite sheets (pre-sliced once in logical units via Texture({ source, frame }))
     t.sprites = {};

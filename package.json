@@ -11,7 +11,7 @@
     "test:e2e": "node tests/e2e/run.mjs",
     "check": "npm run lint && npm test && npm run test:e2e",
     "assets:audit": "node scripts/audit_assets.mjs",
-    "assets:slice": ".venv/bin/python scripts/slice_all_characters.py",
+    "assets:slice": ".venv/bin/python scripts/slice_spritesheet.py",
     "assets:measure": ".venv/bin/python scripts/measure_items.py",
     "studio": "node scripts/studio_server.mjs",
     "pad": "node scripts/pad_server.mjs"

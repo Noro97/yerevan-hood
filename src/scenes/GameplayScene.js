@@ -71,6 +71,8 @@ export class GameplayScene extends Scene {
     this.throws = [];   // Weapons in flight
     this.paused = false;
     this.showPadModal = false;
+    this.nightOverride = false;
+    this.lightingChapter = 1;
     this.offPad = null;
     this.wasPadConnected = false;
     this.skipHold = 0;
@@ -117,6 +119,18 @@ export class GameplayScene extends Scene {
     this.actors.sortableChildren = true;
     this.world.addChild(this.bg.scenery, this.actors);
     this.addChild(this.world);
+
+    // Post-world lighting overlay synced to camera/shake/zoom so multiply lightmap
+    // composites onto the opaque main framebuffer while glowing windows, lamp cones,
+    // and combat popups remain crisp above nocturnal shadows.
+    this.worldOverlay = new Container();
+    this.fxTop = new Container();
+    this.worldOverlay.addChild(
+      this.bg.lightmap,
+      this.bg.lampGlowLayer,
+      this.fxTop,
+    );
+    this.addChild(this.worldOverlay);
     this.addChild(this.bg.fore); // out-of-focus foreground strip
 
     this.grade = new ColorMatrixFilter();
@@ -139,6 +153,8 @@ export class GameplayScene extends Scene {
     this.hud = new HUDView({
       showPauseButton: !this.studio,
       onPause: () => this.pause(),
+      onToggleFullscreen: !this.studio ? () => this.app?.toggleFullscreen?.() : null,
+      isFullscreen: () => Boolean(this.app?.isFullscreen),
     });
     this.dialogue = new DialogueView(W, H);
     this.overlay = new OverlayView();
@@ -180,6 +196,7 @@ export class GameplayScene extends Scene {
       sfx.stopAmbience();
     }
     this.particles?.destroy();
+    this.bg?.destroy();
     super.onExit();
   }
 
@@ -227,6 +244,8 @@ export class GameplayScene extends Scene {
   resume() {
     this.paused = false;
     this.showPadModal = false;
+    this.nightOverride = false;
+    this.lightingChapter = 1;
     sfx.setMusicPaused(false);
     this.overlay.hide();
   }
@@ -257,6 +276,9 @@ export class GameplayScene extends Scene {
     for (const e of this.enemies) e.releaseGrab(0);
     this.particles?.destroy();
     this.actors.removeChildren().forEach((c) => c.destroy({ children: true, texture: false }));
+    this.fxTop?.removeChildren().forEach((c) => {
+      if (!c.destroyed) c.destroy({ children: true, texture: false });
+    });
     
     this.enemies = [];
     this.enemyViews.clear();
@@ -275,7 +297,7 @@ export class GameplayScene extends Scene {
     this.syncBinsFromLevel();
     // Fresh particle pool (old one died with the actors layer)
     this.particles = new ParticleSystem(this.actors);
-    this.popupLayer = new PopupLayer(this.actors);
+    this.popupLayer = new PopupLayer(this.fxTop ?? this.actors);
   }
 
   /** Rebuilds interactive Kond street trash bins from `level.props` (shared with Studio LevelPanel). */
@@ -762,28 +784,37 @@ export class GameplayScene extends Scene {
     this.world.pivot.set(this.game.camX + W / 2, 420);
     this.world.position.set(W / 2 + ox, 420 + oy);
     this.world.scale.set(zoom);
+    if (this.worldOverlay) {
+      this.worldOverlay.pivot.set(this.game.camX + W / 2, 420);
+      this.worldOverlay.position.set(W / 2 + ox, 420 + oy);
+      this.worldOverlay.scale.set(zoom);
+    }
 
     this.bg.updateCamera(this.game.camX);
   }
 
+  toggleNightMode() {
+    this.nightOverride = !this.nightOverride;
+    const ch = chapterOf(Math.min(this.game.wave || 1, 9));
+    this.setChapterMood(ch);
+  }
+
   setChapterMood(ch) {
-    if (!this.studio) sfx.startAmbience(ch);
+    const effectiveCh = this.nightOverride ? 2 : ch;
+    this.lightingChapter = effectiveCh;
+    if (!this.studio) sfx.startAmbience(effectiveCh);
+    this.bg?.setChapter(effectiveCh);
     this.grade.reset();
-    if (ch === 2) {
-      this.moodTint.tint = 0x101a4a;
-      this.moodTint.alpha = 0.22;
-      // night: desaturated, slightly darker
-      this.grade.saturate(-0.22, true);
-      this.grade.brightness(0.94, true);
-    } else if (ch === 3) {
-      this.moodTint.tint = 0xff8c42;
-      this.moodTint.alpha = 0.1;
-      // dawn: punchy and golden
-      this.grade.saturate(0.15, true);
-      this.grade.brightness(1.05, true);
+    this.moodTint.alpha = 0;
+    if (effectiveCh === 2) {
+      // Deep night: multiplicative lightmap dims shadows while carved lamp pools stay bright & normal
+      this.grade.saturate(-0.12, true);
+    } else if (effectiveCh === 3) {
+      this.moodTint.tint = 0xff9854;
+      this.moodTint.alpha = 0.04;
+      this.grade.saturate(0.08, true);
     } else {
-      this.moodTint.alpha = 0;
-      this.grade.saturate(0.05, true);
+      this.grade.saturate(0.04, true);
     }
   }
 
@@ -907,6 +938,8 @@ export class GameplayScene extends Scene {
     const input = this.app.input;
     if (input.isPressed("KeyM")) this.toggleMute();
     if (input.isPressed("KeyB")) this.toggleMusic();
+    if (!this.studio && input.isPressed("KeyF")) this.app?.toggleFullscreen?.();
+    if (!this.studio && input.isPressed("KeyN")) this.toggleNightMode();
     if (input.isPressed("Escape")) {
       if (this.paused && this.showPadModal) {
         this.showPadModal = false;
@@ -1167,7 +1200,7 @@ export class GameplayScene extends Scene {
           // warm pool of light when standing near a street lamp
           let nearest = 1e9;
           for (const lx of this.bg.lampXs) nearest = Math.min(nearest, Math.abs(f.x - lx));
-          f.lampGlow = Math.max(0, 1 - nearest / 150);
+          f.lampGlow = Math.max(0, 1 - nearest / 185);
           // landing dust (jumps, knockdowns, deaths from height) — one-shot per landing
           if (f.landedBurst) {
             f.landedBurst = false;
@@ -1270,8 +1303,9 @@ export class GameplayScene extends Scene {
 
     this.updateCamera(dt);
     const activeChapter = chapterOf(Math.min(this.game.wave || 1, 9));
-    this.bg.update(dt, activeChapter);
-    this.particles.updateAmbient(dt, this.game.camX, activeChapter);
+    const litChapter = this.lightingChapter ?? activeChapter;
+    this.bg.update(dt, litChapter);
+    this.particles.updateAmbient(dt, this.game.camX, litChapter);
     let leftOff = 0, rightOff = 0;
     if (this.game.mode === "playing") {
       for (const e of this.enemies) {

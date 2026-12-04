@@ -7,20 +7,20 @@ description: >-
 
 # Asset Pipeline — Yerevan Hood
 
-All 72 game textures live under `assets/textures/` and are indexed by `assets/textures/manifest.json`.
+All 52 game textures live under `assets/textures/` and are indexed by `assets/textures/manifest.json`.
 
 ## 1. Registration & Naming Rules
 - Keep filenames lowercase and exact-case (Linux deploys on GitHub Pages and Vercel fail on case mismatches).
 - Preserve registration rules documented in `scratch_prompt_sheet.md` (or future `docs/art-prompts.md`):
   - **Buildings:** ground contact line 20 px above bottom edge, left column 20 px from left.
-  - **Character parts (`art/characters/src/`):** sliced at 4× resolution (`res: 4`) with measured sockets (`hipL`, `hipR`, `shoulderL`, `shoulderR`, `neck`) written to `manifest.json`.
+  - **Character sprite atlases (`assets/textures/sprites/*.png`):** all 7 characters (`player`, `thug1`, `thug2`, `thug3`, `gunner`, `shielder`, `boss`) use `res: 2` packed sprite-sheet atlases sliced via `scripts/slice_spritesheet.py`, with per-clip frames, anchors, `bakedWeapon` flags, and hand/tip/muzzle sockets stored in `manifest.json`.
   - **Weapons & pickups:** opaque bounds measured by PCA (`length`, `bottom`, `centerX`) so `src/data/items.js` sizes floor and in-hand items identically.
 
 ## 2. Pipeline Commands
 Run from repo root (Python venv is at `.venv/`):
-- **Slice character sheets & recompute rig sockets:**
+- **Slice a character sprite-sheet spec & update `manifest.json`:**
   ```sh
-  npm run assets:slice
+  npm run assets:slice -- path/to/spec.json --preview scratch/preview.png
   ```
 - **Measure pickup/weapon/crate PCA metrics into `manifest.json`:**
   ```sh

@@ -79,6 +79,28 @@ export class GameApp {
     });
   }
 
+  /** True when the browser or PWA window is currently in DOM fullscreen mode. */
+  get isFullscreen() {
+    if (typeof document === "undefined") return false;
+    return Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+  }
+
+  /** Toggles borderless fullscreen cleanly across Chromium, Safari, and standalone PWA windows. */
+  async toggleFullscreen() {
+    if (typeof document === "undefined") return false;
+    try {
+      if (this.isFullscreen) {
+        await (document.exitFullscreen?.() ?? document.webkitExitFullscreen?.());
+      } else {
+        const el = document.documentElement;
+        await (el.requestFullscreen?.() ?? el.webkitRequestFullscreen?.());
+      }
+      return this.isFullscreen;
+    } catch {
+      return this.isFullscreen;
+    }
+  }
+
   /**
    * Switches to the initial scene.
    * @param {Scene} scene - The scene to start the application with.

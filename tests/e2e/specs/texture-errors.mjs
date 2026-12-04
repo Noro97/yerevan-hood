@@ -4,7 +4,7 @@ export const name = "texture loading: a missing file is named on the loading scr
 
 export async function run({ browser, baseUrl }) {
   const page = await browser.newPage();
-  const blocked = ["characters/thug2_arm.png", "pickups/medal.png"];
+  const blocked = ["sprites/thug2.png", "pickups/medal.png"];
   await page.setRequestInterception(true);
   page.on("request", (req) => {
     if (blocked.some((b) => req.url().endsWith(b))) req.respond({ status: 404, body: "" });
@@ -20,7 +20,7 @@ export async function run({ browser, baseUrl }) {
   await page.close();
 
   assert.match(state.message, /Missing or broken textures \(2\)/);
-  for (const key of ["characters/thug2_arm", "pickups/medal"]) assert.ok(state.message.includes(key), `names ${key}`);
+  for (const key of ["sprites/thug2", "pickups/medal"]) assert.ok(state.message.includes(key), `names ${key}`);
   assert.equal(state.started, false, "the game does not start half-loaded");
   return state.message;
 }

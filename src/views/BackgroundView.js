@@ -1,21 +1,70 @@
-import { Container, Graphics, Sprite, TilingSprite } from "pixi.js";
-import { LAYERS, PARALLAX, W, WORLD_W } from "../core/Constants.js";
+import { Container, Graphics, Sprite, Texture, TilingSprite } from "pixi.js";
+import { H, LAYERS, PARALLAX, W, WORLD_W } from "../core/Constants.js";
 import { textureManager } from "../core/TextureManager.js";
 import level from "../data/level.js";
 
 export { LAYERS };
 
 const TILED_WORLD_LAYERS = new Set(["street", "fences", "cables"]);
-const CHAPTER_LAMP_ALPHA = { 1: 0.95, 2: 1.32, 3: 0.72 };
+const CHAPTER_LAMP_ALPHA = { 1: 0.94, 2: 1.28, 3: 0.84 };
 const BIRD_COUNT = 5;
+const STAR_COUNT = 42;
 const SMOKE_WISPS_PER_STALL = 12;
 const MOTHS_PER_LAMP = 3;
+const LIGHTMAP_DIV = 4; // 1/4 res world lightmap (1260×135), bilinearly upscaled smoothly across 5040×540
+const LAMP_BULB_Y = -178; // Measured sodium-vapor cobra-head lens center relative to anchor (res:2 190px lamp)
+
+// Per-chapter ambient shadow & sky grading:
+// Multiply lightmap dims everything outside lamp cones; carved warm-white radial pools restore
+// full normal clarity directly underneath each glowing streetlamp.
+export const CHAPTER_LIGHTING = {
+  1: { // Late Kond Dusk — moody twilight shadows with bright warm pools under lamps
+    skyTop: "rgb(142, 128, 168)",
+    ambient: "rgb(140, 132, 166)",
+    lampStrength: 0.92,
+    windowSpill: 0.14,
+    skyTint: 0xf4e4f8,
+    farTint: 0xebd9f0,
+    midTint: 0xdfd0ea,
+    starAlpha: 0,
+  },
+  2: { // Deep Kond Night — genuinely dim nocturnal street & buildings, full clarity ONLY under lamps
+    skyTop: "rgb(34, 42, 78)",
+    ambient: "rgb(48, 56, 98)",
+    lampStrength: 1.0,
+    windowSpill: 0.34,
+    skyTint: 0x3f4c86,
+    farTint: 0x3c4880,
+    midTint: 0x364276,
+    starAlpha: 0.92,
+  },
+  3: { // Pre-Dawn Gorge — cool blue-violet twilight with golden horizon & glowing streetlamps
+    skyTop: "rgb(116, 112, 150)",
+    ambient: "rgb(104, 108, 144)",
+    lampStrength: 0.94,
+    windowSpill: 0.08,
+    skyTint: 0xdccce4,
+    farTint: 0xc8bed8,
+    midTint: 0xb2accb,
+    starAlpha: 0.24,
+  },
+};
 
 function makeBirdGraphic() {
   const g = new Graphics();
   // Stylized distant swallow/pigeon silhouette (wing flap animated via scale.y -> zero re-tessellation)
   g.moveTo(-9, 2.5).quadraticCurveTo(-4.5, -5.5, 0, -1).quadraticCurveTo(4.5, -5.5, 9, 2.5)
     .stroke({ width: 2.1, color: 0x160d22, cap: "round" });
+  return g;
+}
+
+function makeStarGraphic(radius) {
+  const g = new Graphics();
+  g.circle(0, 0, radius).fill(0xfff6dc);
+  if (radius >= 1.35) {
+    g.circle(0, 0, radius * 2.1).fill({ color: 0xffe8b0, alpha: 0.22 });
+  }
+  g.blendMode = "add";
   return g;
 }
 
@@ -28,8 +77,8 @@ function makeSmokeWisp() {
 
 function makeGrillGlow() {
   const g = new Graphics();
-  g.ellipse(0, 0, 26, 22).fill({ color: 0xff9b3a, alpha: 0.14 });
-  g.ellipse(0, 2, 14, 14).fill({ color: 0xffcc68, alpha: 0.22 });
+  g.ellipse(0, 0, 26, 22).fill({ color: 0xff9b3a, alpha: 0.16 });
+  g.ellipse(0, 2, 14, 14).fill({ color: 0xffcc68, alpha: 0.26 });
   g.blendMode = "add";
   return g;
 }
@@ -69,22 +118,75 @@ const NIGHT_WINDOWS = {
   8: [[36, -162, 38, 36, 0xffc660], [138, -162, 104, 40, 0xffd27a], [184, -78, 36, 56, 0xffbe52]],
 };
 
-function makeLampGlow() {
-  const g = new Graphics();
-  // Soft multi-layer feathered volumetric glow around the hanging lantern at (0, -133)
-  g.circle(0, -133, 34).fill({ color: 0xffc864, alpha: 0.06 });
-  g.circle(0, -133, 22).fill({ color: 0xffd682, alpha: 0.11 });
-  g.circle(0, -133, 12).fill({ color: 0xfff0be, alpha: 0.22 });
-  // Feathered nested light cones (zero harsh geometric spotlight edges)
-  g.poly([-14, -124, 14, -124, 86, 44, -86, 44]).fill({ color: 0xffc660, alpha: 0.025 });
-  g.poly([-10, -124, 10, -124, 62, 42, -62, 42]).fill({ color: 0xffcf70, alpha: 0.032 });
-  g.poly([-6, -124, 6, -124, 38, 38, -38, 38]).fill({ color: 0xffe096, alpha: 0.032 });
-  // Feathered warm asphalt light pool
-  g.ellipse(0, 38, 82, 20).fill({ color: 0xffc660, alpha: 0.035 });
-  g.ellipse(0, 38, 56, 14).fill({ color: 0xffd27a, alpha: 0.05 });
-  g.ellipse(0, 38, 32, 8).fill({ color: 0xffe4a0, alpha: 0.05 });
-  g.blendMode = "add";
-  return g;
+// Shared silky-smooth volumetric lantern bloom + ground pool texture (zero stepped rings!)
+function createLampGlowTexture() {
+  if (typeof document === "undefined") return Texture.EMPTY;
+  const cw = 260;
+  const ch = 340;
+  const canvas = document.createElement("canvas");
+  canvas.width = cw;
+  canvas.height = ch;
+  const ctx = canvas.getContext("2d");
+  const cx = cw / 2;
+  const bulbY = 64; // maps to LAMP_BULB_Y (-178) in local lamp coords
+  const groundY = bulbY + 218; // maps to y = +40 in local lamp coords
+
+  ctx.globalCompositeOperation = "lighter";
+
+  // 1. Soft atmospheric volumetric haze cone beneath cobra-head lamp (Gaussian-blurred edges -> zero hard lines)
+  ctx.save();
+  ctx.filter = "blur(10px)";
+  ctx.beginPath();
+  ctx.moveTo(cx - 12, bulbY + 4);
+  ctx.lineTo(cx + 12, bulbY + 4);
+  ctx.lineTo(cx + 108, groundY + 12);
+  ctx.lineTo(cx - 108, groundY + 12);
+  ctx.closePath();
+  const coneGrad = ctx.createRadialGradient(cx, bulbY + 6, 6, cx, bulbY + 115, 195);
+  coneGrad.addColorStop(0, "rgba(255, 224, 145, 0.14)");
+  coneGrad.addColorStop(0.45, "rgba(255, 198, 96, 0.065)");
+  coneGrad.addColorStop(0.8, "rgba(255, 180, 74, 0.02)");
+  coneGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
+  ctx.fillStyle = coneGrad;
+  ctx.fill();
+  ctx.restore();
+
+  // 2. Silky exponential bloom around the warm sodium-vapor glass lens
+  const halo = ctx.createRadialGradient(cx, bulbY, 1, cx, bulbY, 58);
+  halo.addColorStop(0, "rgba(255, 246, 206, 0.54)");
+  halo.addColorStop(0.18, "rgba(255, 220, 132, 0.32)");
+  halo.addColorStop(0.42, "rgba(255, 188, 84, 0.14)");
+  halo.addColorStop(0.72, "rgba(255, 165, 58, 0.04)");
+  halo.addColorStop(1, "rgba(0, 0, 0, 0)");
+  ctx.fillStyle = halo;
+  ctx.beginPath();
+  ctx.arc(cx, bulbY, 58, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 3. Soft warm asphalt light pool right underneath the lamp (zero concentric rings!)
+  ctx.save();
+  ctx.translate(cx, groundY);
+  ctx.scale(1, 0.26);
+  const pool = ctx.createRadialGradient(0, 0, 4, 0, 0, 108);
+  pool.addColorStop(0, "rgba(255, 228, 152, 0.22)");
+  pool.addColorStop(0.42, "rgba(255, 200, 106, 0.11)");
+  pool.addColorStop(0.76, "rgba(255, 182, 82, 0.032)");
+  pool.addColorStop(1, "rgba(0, 0, 0, 0)");
+  ctx.fillStyle = pool;
+  ctx.beginPath();
+  ctx.arc(0, 0, 108, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  return Texture.from(canvas);
+}
+
+function makeLampGlow(tex) {
+  const sp = new Sprite(tex);
+  // Anchor so canvas (cw/2, bulbY=64) lands directly at local (0, LAMP_BULB_Y=-178)
+  sp.anchor.set(0.5, (64 - LAMP_BULB_Y) / 340);
+  sp.blendMode = "add";
+  return sp;
 }
 
 function makeCarLights() {
@@ -112,8 +214,10 @@ function makeCarLights() {
 
 /**
  * The street, built from src/data/level.js. Sky / far / mid scroll with parallax; street, fences,
- * buildings, night window glows, lamp light cones and cables are world scenery; props are y-sorted
- * with the fighters in the scene's actors layer; fore is drawn in front of everything.
+ * buildings, smoke and cables are world scenery; props are y-sorted with fighters in the actors
+ * layer; `lightmap` (multiply), `nightWindowLayer` (add), and `lampGlowLayer` (add) render above
+ * the world so nocturnal shadows dim buildings, props, and fighters while streetlamp pools restore
+ * crisp normal brightness underneath each lantern.
  */
 export class BackgroundView {
   constructor() {
@@ -124,6 +228,20 @@ export class BackgroundView {
     this.far = new Sprite(tex.far);
     this.skyFx = new Container();
     this.mid = new Sprite(tex.mid);
+
+    this.starLayer = new Container();
+    this.starLayer.alpha = 0;
+    this.stars = [];
+    for (let i = 0; i < STAR_COUNT; i++) {
+      const r = i % 7 === 0 ? 1.45 : (i % 3 === 0 ? 1.1 : 0.8);
+      const g = makeStarGraphic(r);
+      const sx = ((i * 197 + 43) % (W - 24)) + 12;
+      const sy = 14 + ((i * 73 + 19) % 178);
+      g.position.set(sx, sy);
+      this.starLayer.addChild(g);
+      this.stars.push({ g, phase: Math.random() * Math.PI * 2, rate: 0.04 + Math.random() * 0.06 });
+    }
+    this.skyFx.addChild(this.starLayer);
 
     this.skyFlash = makeSkyFlash();
     this.skyFlashTimer = 0;
@@ -155,12 +273,20 @@ export class BackgroundView {
     this.nightWindowLayer = new Container();
     this.nightWindowLayer.alpha = 0;
     this.smokeLayer = new Container();
-    this.lampGlowLayer = new Container();
     this.cables = new TilingSprite({ texture: tex.cables, width: WORLD_W, height: tex.cables.height });
     this.scenery.addChild(
       this.street, this.fences, this.groundShadow,
-      this.buildingLayer, this.nightWindowLayer, this.smokeLayer, this.lampGlowLayer, this.cables,
+      this.buildingLayer, this.nightWindowLayer, this.smokeLayer, this.cables,
     );
+
+    // Post-world lighting layers (mounted above world+actors by GameplayScene so multiply
+    // composites onto the opaque main framebuffer without transparent-sky filter artifacts)
+    this.lightmapCanvas = null;
+    this.lightmapCtx = null;
+    this.lightmapTexture = null;
+    this.lightmap = this.createLightmapSprite();
+    this.lampGlowTexture = createLampGlowTexture();
+    this.lampGlowLayer = new Container();
 
     this.fore = new TilingSprite({ texture: tex.fore, width: W, height: tex.fore.height });
 
@@ -173,11 +299,158 @@ export class BackgroundView {
     this.lampMoths = [];
     this.actorsRef = null;
     this.skipInteractiveBins = true;
+    this.chapter = 1;
     this.camX = 0;
     this.animTime = 0;
 
     this.applyLayers();
     this.buildBuildings();
+    this.setChapter(1);
+  }
+
+  createLightmapSprite() {
+    const worldW = this.level.worldWidth ?? WORLD_W;
+    if (typeof document === "undefined") {
+      const dummy = new Container();
+      dummy.visible = false;
+      return dummy;
+    }
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.ceil(worldW / LIGHTMAP_DIV);
+    canvas.height = Math.ceil(H / LIGHTMAP_DIV);
+    this.lightmapCanvas = canvas;
+    this.lightmapCtx = canvas.getContext("2d");
+    this.lightmapTexture = Texture.from(canvas);
+    const sprite = new Sprite(this.lightmapTexture);
+    sprite.width = worldW;
+    sprite.height = H;
+    sprite.blendMode = "multiply";
+    return sprite;
+  }
+
+  /**
+   * Re-paints the 1/4-res multiplicative world lightmap for the active chapter and lamp positions.
+   * Outside lamp cones the map holds the cool ambient shadow color; under every streetlamp soft
+   * radial warm-white light pools lift buildings, street, props, and fighters back to normal clarity.
+   */
+  rebuildLightmap(chapter = this.chapter) {
+    const ctx = this.lightmapCtx;
+    const canvas = this.lightmapCanvas;
+    if (!ctx || !canvas || !this.lightmapTexture) return;
+
+    const worldW = this.level.worldWidth ?? WORLD_W;
+    const targetW = Math.ceil(worldW / LIGHTMAP_DIV);
+    const targetH = Math.ceil(H / LIGHTMAP_DIV);
+    if (canvas.width !== targetW || canvas.height !== targetH) {
+      canvas.width = targetW;
+      canvas.height = targetH;
+      this.lightmap.width = worldW;
+      this.lightmap.height = H;
+    }
+
+    const preset = CHAPTER_LIGHTING[chapter] ?? CHAPTER_LIGHTING[1];
+    ctx.globalCompositeOperation = "source-over";
+    const bgGrad = ctx.createLinearGradient(0, 0, 0, targetH);
+    bgGrad.addColorStop(0, preset.skyTop);
+    bgGrad.addColorStop(0.32, preset.ambient);
+    bgGrad.addColorStop(1, preset.ambient);
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, targetW, targetH);
+
+    // Additive warm-white light pools on the lightmap lift pixels smoothly up toward (255, 250, 236) = normal clarity
+    ctx.globalCompositeOperation = "lighter";
+    const s = 1 / LIGHTMAP_DIV;
+    const lamps = this.level.props.filter((p) => p.type === "lamp");
+    const str = preset.lampStrength;
+
+    for (const lamp of lamps) {
+      const sc = lamp.scale ?? 1.5;
+      const lx = lamp.x * s;
+      const bulbY = (lamp.y + LAMP_BULB_Y * sc) * s;
+      const poolY = (lamp.y + 44) * s;
+
+      // 1. Upper lantern dome: illuminates surrounding building walls, balconies, and lamppost
+      const domeR = 112 * sc * s;
+      const gDome = ctx.createRadialGradient(lx, bulbY, domeR * 0.06, lx, bulbY, domeR);
+      gDome.addColorStop(0, `rgba(255, 246, 218, ${(0.96 * str).toFixed(3)})`);
+      gDome.addColorStop(0.4, `rgba(225, 208, 174, ${(0.58 * str).toFixed(3)})`);
+      gDome.addColorStop(0.75, `rgba(120, 110, 90, ${(0.18 * str).toFixed(3)})`);
+      gDome.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = gDome;
+      ctx.beginPath();
+      ctx.arc(lx, bulbY, domeR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 2. Focused downward street & fighter pool: normal clarity right under the lamp, deep dim shadows between lamps
+      const poolRx = 132 * sc * s;
+      const poolRy = 130 * s;
+      ctx.save();
+      ctx.translate(lx, poolY);
+      ctx.scale(1, poolRy / poolRx);
+      const gPool = ctx.createRadialGradient(0, 0, poolRx * 0.06, 0, 0, poolRx);
+      gPool.addColorStop(0, `rgba(255, 248, 224, ${(0.98 * str).toFixed(3)})`);
+      gPool.addColorStop(0.42, `rgba(232, 216, 184, ${(0.64 * str).toFixed(3)})`);
+      gPool.addColorStop(0.75, `rgba(125, 114, 92, ${(0.18 * str).toFixed(3)})`);
+      gPool.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = gPool;
+      ctx.beginPath();
+      ctx.arc(0, 0, poolRx, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // 3. Localized warm window glow & subtle storefront spill onto buildings at night
+    if (preset.windowSpill > 0) {
+      for (const b of this.level.buildings) {
+        if (!b.visible) continue;
+        const rects = NIGHT_WINDOWS[b.texture % 10];
+        if (rects) {
+          for (const [rx, ry, rw, rh, col] of rects) {
+            const wx = (b.x + (rx + rw * 0.5) * b.scaleX) * s;
+            const wy = (b.y + (ry + rh * 0.5) * b.scaleY) * s;
+            const wr = Math.max(rw * b.scaleX, rh * b.scaleY) * 0.85 * s;
+            const rCol = (col >> 16) & 255;
+            const gCol = (col >> 8) & 255;
+            const bCol = col & 255;
+            const wg = ctx.createRadialGradient(wx, wy, wr * 0.15, wx, wy, wr);
+            wg.addColorStop(0, `rgba(${rCol}, ${gCol}, ${bCol}, ${(preset.windowSpill * 1.45).toFixed(3)})`);
+            wg.addColorStop(0.55, `rgba(${rCol}, ${gCol}, ${bCol}, ${(preset.windowSpill * 0.55).toFixed(3)})`);
+            wg.addColorStop(1, "rgba(0, 0, 0, 0)");
+            ctx.fillStyle = wg;
+            ctx.beginPath();
+            ctx.arc(wx, wy, wr, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+    }
+
+    ctx.globalCompositeOperation = "source-over";
+    this.lightmapTexture.source.update();
+  }
+
+  /** Applies per-chapter sky tint, starfield visibility, and multiplicative night lightmap. */
+  setChapter(chapter = 1) {
+    this.chapter = chapter;
+    const preset = CHAPTER_LIGHTING[chapter] ?? CHAPTER_LIGHTING[1];
+    this.sky.tint = preset.skyTint;
+    this.far.tint = preset.farTint;
+    this.mid.tint = preset.midTint;
+    this.starLayer.alpha = preset.starAlpha;
+    this.rebuildLightmap(chapter);
+  }
+
+  destroy() {
+    if (this.lightmapTexture && !this.lightmapTexture.destroyed) {
+      this.lightmapTexture.destroy(true);
+      this.lightmapTexture = null;
+    }
+    if (this.lampGlowTexture && this.lampGlowTexture !== Texture.EMPTY && !this.lampGlowTexture.destroyed) {
+      this.lampGlowTexture.destroy(true);
+      this.lampGlowTexture = null;
+    }
+    this.lightmapCanvas = null;
+    this.lightmapCtx = null;
   }
 
   applyLayers() {
@@ -235,8 +508,8 @@ export class BackgroundView {
       if (b.visible && rects) {
         const g = new Graphics();
         for (const [rx, ry, rw, rh, col] of rects) {
-          g.roundRect(rx - 5, ry - 5, rw + 10, rh + 10, 7).fill({ color: col, alpha: 0.045 });
-          g.roundRect(rx + 1, ry + 1, Math.max(4, rw - 2), Math.max(4, rh - 2), 2).fill({ color: col, alpha: 0.16 });
+          g.roundRect(rx - 5, ry - 5, rw + 10, rh + 10, 7).fill({ color: col, alpha: 0.06 });
+          g.roundRect(rx + 1, ry + 1, Math.max(4, rw - 2), Math.max(4, rh - 2), 2).fill({ color: col, alpha: 0.22 });
         }
         g.position.set(b.x, b.y);
         g.scale.set(b.scaleX, b.scaleY);
@@ -295,7 +568,7 @@ export class BackgroundView {
       let glow = null;
       let carLights = null;
       if (cfg.type === "lamp") {
-        glow = makeLampGlow();
+        glow = makeLampGlow(this.lampGlowTexture);
         this.lampGlowLayer.addChild(glow);
         this.lampGlows.push(glow);
         for (let m = 0; m < MOTHS_PER_LAMP; m++) {
@@ -322,10 +595,11 @@ export class BackgroundView {
         id: cfg.id, type: cfg.type, x: cfg.x, y: cfg.y,
         shake: 0, hitDir: 1, alarmTimer: 0,
       };
-      this.placeProp(prop);
+      this.placeProp(prop, false);
       return prop;
     });
     this.updateLamps();
+    this.rebuildLightmap(this.chapter);
   }
 
   /** Lamp positions for the fighters' warm lamp glow; refreshed whenever props move. */
@@ -333,7 +607,7 @@ export class BackgroundView {
     this.lampXs = this.propsList.filter((p) => p.type === "lamp").map((p) => p.x);
   }
 
-  placeProp(prop) {
+  placeProp(prop, refreshLight = true) {
     const { cfg, sprite, glow, carLights } = prop;
     Object.assign(prop, { x: cfg.x, y: cfg.y, type: cfg.type });
     sprite.position.set(cfg.x, cfg.y);
@@ -349,7 +623,10 @@ export class BackgroundView {
       carLights.scale.set(cfg.scale);
       carLights.zIndex = cfg.y + 0.5;
     }
-    this.updateLamps();
+    if (refreshLight) {
+      this.updateLamps();
+      if (cfg.type === "lamp") this.rebuildLightmap(this.chapter);
+    }
   }
 
   /** Triggers suspension rock and headlight/taillight alarm flashes on a hit parked car. */
@@ -373,24 +650,32 @@ export class BackgroundView {
     this.skyFlash.alpha = this.skyFlashPeak;
   }
 
-  /** Gentle chapter-aware street-lamp glow, moths, mangal smoke, birds, sky flash, and Lada alarm. */
-  update(dt, chapter = 1) {
+  /** Gentle chapter-aware street-lamp glow, stars, moths, mangal smoke, birds, sky flash, and Lada alarm. */
+  update(dt, chapter = this.chapter) {
     this.animTime += dt;
-    const base = CHAPTER_LAMP_ALPHA[chapter] ?? 0.95;
+    const base = CHAPTER_LAMP_ALPHA[chapter] ?? 0.94;
     for (let i = 0; i < this.lampGlows.length; i++) {
       const g = this.lampGlows[i];
       if (!g.destroyed) {
-        g.alpha = base * (0.92 + 0.08 * Math.sin(this.animTime * 0.045 + i * 1.7));
+        g.alpha = base * (0.93 + 0.07 * Math.sin(this.animTime * 0.045 + i * 1.7));
+      }
+    }
+
+    // Subtle twinkling stars in the upper night sky
+    if (this.starLayer.alpha > 0.01) {
+      for (const st of this.stars) {
+        if (st.g.destroyed) continue;
+        st.g.alpha = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(this.animTime * st.rate + st.phase));
       }
     }
 
     // Nocturnal moths orbiting hanging street lanterns (brightest in Chapter 2 Night & Chapter 3 Gorge)
-    const mothVis = chapter === 2 ? 0.85 : (chapter === 3 ? 0.62 : 0.35);
+    const mothVis = chapter === 2 ? 0.92 : (chapter === 3 ? 0.65 : 0.38);
     for (const m of this.lampMoths) {
       if (m.g.destroyed) continue;
       const t = this.animTime;
       const cx = m.propCfg.x;
-      const cy = m.propCfg.y - 133 * m.propCfg.scale;
+      const cy = m.propCfg.y + LAMP_BULB_Y * m.propCfg.scale;
       m.g.position.set(
         cx + Math.sin(t * m.fx + m.phase) * m.rx,
         cy + Math.cos(t * m.fy + m.phase * 1.3) * m.ry,
@@ -403,7 +688,7 @@ export class BackgroundView {
     const smokeAlphaMul = chapter === 2 ? 0.68 : 0.52;
     for (const gl of this.grillGlows) {
       if (!gl.g.destroyed) {
-        const chMul = chapter === 2 ? 1.25 : 0.85;
+        const chMul = chapter === 2 ? 1.35 : 0.85;
         gl.g.alpha = chMul * (0.78 + 0.22 * Math.sin(this.animTime * 0.14 + gl.phase));
       }
     }
@@ -421,7 +706,7 @@ export class BackgroundView {
     }
 
     // Distant twilight/dawn bird flock gliding behind Kond roofs (fades gently at deep night)
-    const birdAlpha = chapter === 2 ? 0.1 : (chapter === 3 ? 0.65 : 0.82);
+    const birdAlpha = chapter === 2 ? 0.08 : (chapter === 3 ? 0.65 : 0.82);
     for (const b of this.birds) {
       if (b.g.destroyed) continue;
       b.x += b.speed * dt;
@@ -451,8 +736,8 @@ export class BackgroundView {
     }
 
     // Warm glowing windows fade in smoothly during Chapter 2 (Night) with subtle home life breathe
-    const targetWinAlpha = chapter === 2 ? (0.83 + 0.05 * Math.sin(this.animTime * 0.03)) : (chapter === 1 ? 0.16 : 0.0);
-    const ease = Math.min(1, 0.08 * dt);
+    const targetWinAlpha = chapter === 2 ? (0.94 + 0.06 * Math.sin(this.animTime * 0.03)) : (chapter === 1 ? 0.24 : 0.08);
+    const ease = Math.min(1, 0.1 * dt);
     this.nightWindowLayer.alpha += (targetWinAlpha - this.nightWindowLayer.alpha) * ease;
 
     // Parked Lada suspension shake and blinking alarm headlights
@@ -485,6 +770,7 @@ export class BackgroundView {
     this.applyLayers();
     this.buildBuildings();
     if (this.actorsRef && !this.actorsRef.destroyed) this.buildProps(this.actorsRef);
+    else this.rebuildLightmap(this.chapter);
   }
 
   updateCamera(camX) {

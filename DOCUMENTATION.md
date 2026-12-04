@@ -49,6 +49,8 @@ Each chapter shifts the lighting mood (dusk → night → dawn).
 | Esc | Pause / resume (the game also pauses when the tab is hidden) |
 | M | Sound on / off (remembered) |
 | B | Music (BGM) on / off (remembered) |
+| N | Toggle Deep Kond Night lighting override (`GameplayScene.toggleNightMode`; Chapter 2 enables Night automatically) |
+| F | Borderless fullscreen toggle (`GameApp.toggleFullscreen`, also `⛶` button in HUD) |
 | J / Space / Enter | Advance dialogue — **hold** to skip the whole conversation |
 | R / Enter / T | Restart after game over · Enter on victory → Endless mode · T → Title screen |
 | ← → / 1–3 (title) | Select unlocked chapter (progress & top-5 high scores saved in `localStorage`) |
@@ -99,12 +101,12 @@ weapon loses one use per swing however many enemies it hits.
   floating damage numbers that stack instead of overlapping.
 
 ### 3.2 Health & damage
-- Davo's HP bar and the top **boss health bar** (which animates an arcade left-to-right intro
-  charge whenever a new boss enters) both show a `dt`-independent trailing **ghost bar** behind
-  recent damage; Davo's HUD also displays a cached `res: 2` icon for the held weapon alongside
+- Davo's HP bar, **wounded non-boss enemies'** overhead mini HP bars (`FighterView.hpBar`, tracking airborne `z` and staying visible through knockdowns), and the top **boss health bar** (which animates an arcade left-to-right intro
+  charge whenever a new boss enters) all show a `dt`-independent trailing **ghost bar** behind
+  recent damage; Davo's HUD also renders a **reactive framed portrait** (hurt micro-shudder + red flash, pulsing golden 100% Super aura, and orange `RAGE` / cyan `TAN` buff rims), **visual Tan/Cognac buff timer pills** with draining bars, a **combo decay timer bar** beneath the popping combo counter, a cached `res: 2` icon for the held weapon alongside
   durability/ammo (pulsing red/gold with a dry `weaponLow` audio click on the final charge/round),
   a live speedrun clock (`M:SS.d`) in **Boss Rush** mode (`Gago → Mado → Sev Vacho` with per-difficulty
-  best times in `progress.js`), and a contextual grab-clinch prompt while holding an enemy.
+  best times in `progress.js`), a clickable `⛶` fullscreen button (`F`), and a contextual grab-clinch prompt while holding an enemy.
 - **Mercy invulnerability** after being hit and after getting up — prevents gang
   stun-locks. `FighterModel.vulnerable` gates all damage.
 - **Bosses** show a large named health bar at the top of the screen and **enrage at
@@ -223,32 +225,33 @@ A lightweight 2.5D model on `FighterModel`:
     card and clickable pause button (`❚❚`, top-right).
 
 ### 3.8 Rendering pipeline & VFX
-- **Dual-mode characters (`FighterView` + `sheetClip.js`):**
-  - **Sprite-sheet atlas mode (`sprites/<char>.png`, `res: 2`):** Pre-sliced once at load
-    time in logical units (`TextureManager`). Davo (`sprites/player.png`, `2030×1910 px`)
-    ships with **78 unique frames / 58 clips** covering 18 unarmed clips plus **40
-    weapon-baked clips** (`idle`, `walk`, `run`, `punch`, `hook`, `kick`, `blitz`, `jump`,
-    `airKick`, `hurt`, plus `pistol_shoot` muzzle/smoke and `lid_block` for all 4 weapons),
-    and `thug1` / Grappler / Boss ԳԱԳՈ (`sprites/thug1.png`, `1932×588 px`) ships with
-    **18 unique frames / 9 clips** (`idle`, `walk`, `punch`, `kick`, `charge`, `hurt`,
-    `kdAir`, `down`, `rise`), generated from single-row strips via
-    `scripts/slice_spritesheet.py` (analytical `#FF00FF` chroma-key + despill + geodesic
-    connected-component split). Baked clips hide the overlay `weaponSprite` automatically;
-    Studio's Rig panel supports per-frame hand socket overrides saved to
-    `src/data/tuning/sockets.js`.
-  - **Legacy fallback (`src/views/legacyRig.js`):** Unconverted enemies still render via
-    the 4-part modular rig until Phase 5 sprite sheets complete.
+- **Universal `res: 2` character sprite-sheet atlases (`FighterView` + `sheetClip.js`):**
+  All 7 playable/enemy characters render from single pre-sliced `res: 2` PNG atlases (`sprites/<char>.png`, sliced once in logical units by `TextureManager` with zero legacy 4-part rig fallback):
+  - **Davo (`sprites/player.png`, `2030×1910 px`):** **78 unique frames / 58 clips** covering 18 unarmed clips plus **40 weapon-baked clips** (`idle`, `walk`, `run`, `punch`, `hook`, `kick`, `blitz`, `jump`, `airKick`, `hurt`, plus `pistol_shoot` muzzle/smoke and `lid_block` for all 4 weapons).
+  - **Thug 1 / Grappler / Boss ԳԱԳՈ (`sprites/thug1.png`, `1932×588 px`):** **18 unique frames / 9 clips**.
+  - **Thug 2 (`sprites/thug2.png`, `1916×430 px`):** **17 unique frames / 9 clips**.
+  - **Thug 3 / Boss ՄԱԴՈ (`sprites/thug3.png`, `1988×584 px`):** **17 unique frames / 10 clips** (including `sweep` & `throw`).
+  - **Gunner (`sprites/gunner.png`, `1996×374 px`):** **15 unique frames / 8 clips** (Makarov pistol & muzzle-flash recoil baked into every clip via `bakedWeapon: true`).
+  - **Shielder (`sprites/shielder.png`, `1864×590 px`):** **16 unique frames / 9 clips** (galvanized trash-can lid baked into every clip including `block` brace).
+  - **Boss ՍԵՎ ՎԱՉՈ (`sprites/boss.png`, `1918×442 px`):** **16 unique frames / 9 clips** (Makarov pistol, muzzle flash/smoke recoil, and `charge` shoulder rush baked into every clip).
+  Generated from single-row strips via `scripts/slice_spritesheet.py` (analytical `#FF00FF` chroma-key + despill + geodesic connected-component split). Clips flagged `bakedWeapon: true` automatically hide the overlay `weaponSprite`; Studio's Rig panel supports per-frame hand socket overrides saved to `src/data/tuning/sockets.js`.
 - **High-res `res: 2` items, pickups & street props:** All 10 pickups, 4 weapon sprites,
-  `props/lada` (VAZ-2106 with translucent windows), `props/bin`, and `objects/crate` render
+  `props/lamp` (post-Soviet Yerevan cobra-head sodium streetlamp), `props/lada` (VAZ-2106 with translucent windows), `props/bin`, and `objects/crate` render
   at `res: 2` with logical-unit metrics (`scripts/measure_items.py`), subtle
   shared-`GraphicsContext` additive floor halos (hidden while thrown), and matching
   floor/in-hand sizing (`src/data/items.js`).
-- **Street**: sky / far / mid layers scroll with parallax (`0.18 / 0.40`), street / fences /
+- **Street & True Night Lightmap:** sky / far / mid layers scroll with parallax (`0.18 / 0.40`), street / fences /
   cables / fore tile seamlessly via PixiJS v8 `TilingSprite`; buildings anchor to their
   measured `solidBottom` foundation line over a soft ambient-occlusion contact shadow
-  (`groundShadow`); warm additive **night window glows** (`nightWindowLayer`) fade in
-  during Chapter 2 (Night), and **street-lamp light cones** live in `lampGlowLayer`
-  (chapter-mood modulated and synced live when dragging props in Studio).
+  (`groundShadow`); warm additive **night window glows** (`nightWindowLayer`) live behind `actors`
+  and fade in during Chapter 2 (Night). **11 calibrated streetlamps** (`scale: 1.52`, aligned to
+  building seams) power a 1/4-res **multiplicative world lightmap** (`BackgroundView.lightmap`,
+  `blendMode: "multiply"`, mounted inside `GameplayScene.worldOverlay` above `world` so it
+  composites cleanly onto the opaque framebuffer without filter-buffer artifacts): buildings,
+  props, crates, bins, street, and fighters dim in ambient twilight/night shadows while soft
+  radial lamp pools restore full normal clarity directly underneath every lantern, topped by
+  Gaussian-feathered additive **street-lamp glow cones** (`lampGlowLayer`) and twinkling upper-sky
+  stars (`starLayer`) synced live when dragging props in Studio.
 - **Pooled VFX (`ParticleSystem`):** Unit-tinted particles (zero per-spawn re-tessellation),
   dust, wood debris, glass shards, KO bursts, impact puffs, expanding shockwave rings,
   bouncing brass pistol casings, sheet-mode afterimages (`blitz`, `roll`, `super`), and
@@ -337,7 +340,7 @@ synchronously for tests and the studio.
 ### 4.3 State machine (FighterModel.state)
 `idle / walk / run → grab / grabbed | telegraph → attack (punch, hook, kick, blitz, charge, sweep) | recoil (shoot, throw) | roll → hurt → down → rise → dead`.
 Models hold all logic; `FighterView` reads state, timers and `z` to select sprite-atlas
-clips (or pose the legacy rig) — rendering never mutates game state.
+clips — rendering never mutates game state.
 
 ### 4.4 Mode flow (GameModel.mode)
 `title → dialogue → banner → playing → (gameover | victory)`, with dialogue and banner
@@ -355,7 +358,7 @@ interludes between waves and around bosses. Pause is a separate flag on the scen
 | `src/data/items.js` · `tuning/items.js` | item size table (real metres × readability) and its saved changes |
 | `src/data/level.js` | street layout: floor, layers, buildings, props |
 | `src/core/Constants.js` | stage and world size, texture registries (`LAYERS`, `CHARACTERS`, `PORTRAITS`), story script, chapter titles |
-| `assets/textures/manifest.json` | every texture: file, anchor, resolution, rig sockets, item measurements |
+| `assets/textures/manifest.json` | every texture: file, anchor, resolution, sprite clips & hand sockets, item measurements |
 
 ---
 

@@ -58,15 +58,13 @@ export async function run({ browser, baseUrl }) {
     out.snippetReplay = st.runner.runSync(snippet).pass;
     out.snippetSteps = snippet.input.length;
 
-    // rig: a kick pose switches to the active kick frame / extends the leg forward
+    // rig: a kick pose switches to the active kick frame
     st.rig.open();
     st.rig.setPlaying(false);
     st.rig.setPose("kick");
     st.rig.setFrame(12);
     const pv = st.scene.playerView;
-    out.kickActive = pv.mode === "sheet"
-      ? (pv.activeClip === "kick" && pv.activeFrameIdx > 0)
-      : (pv.frontLeg.rotation < -1);
+    out.kickActive = pv.activeClip === "kick" && pv.activeFrameIdx > 0;
     out.rigFighters = st.rig.models.length;
     return out;
   });

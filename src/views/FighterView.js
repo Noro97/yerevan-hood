@@ -4,7 +4,6 @@ import { ATTACKS, RECOIL, WEAPONS, HIT, SUPER } from "../data/combat.js";
 import { ITEMS, handLength } from "../data/items.js";
 import socketOverrides from "../data/tuning/sockets.js";
 import { textureManager } from "../core/TextureManager.js";
-import { buildLegacyRig, layoutLegacyRig, poseLegacyRig } from "./legacyRig.js";
 import { ATTACK_FALLBACKS, resolveSheetClip, phaseFrameIndex, recoilFrameIndex, isClipWeaponBaked } from "./sheetClip.js";
 
 function createSprite(tex) {
@@ -23,7 +22,6 @@ export class FighterView extends Container {
     this.baseScale = scale;
     this.scaleF = scale * CHAR_SCALE;
     this.currentWeaponKind = null;
-    this.mode = "legacy"; // "sheet" | "legacy"
     this.atlas = null;
     this.activeClip = "idle";
     this.activeFrameIdx = 0;
@@ -43,16 +41,18 @@ export class FighterView extends Container {
     this.weaponSprite = new Sprite();
     this.weaponSprite.visible = false;
     this.weaponItem = null;
-    this.tintables = [];
-    this.legacyParts = null;
+    this.tintables = [this.sprite];
 
     this.initVisualMode(paletteKey);
 
     this.hpBar = null;
+    this.hpGhost = 1;
+    this.drawnGhost = -1;
     if (!isPlayer) {
       this.hpBar = new Container();
       const bg = new Graphics();
-      bg.roundRect(-19, 0, 38, 5, 2).fill({ color: 0x000000, alpha: 0.55 });
+      bg.roundRect(-22, 0, 44, 6, 3).fill({ color: 0x0a0612, alpha: 0.78 });
+      bg.roundRect(-22, 0, 44, 6, 3).stroke({ width: 1, color: 0x2b1d42, alpha: 0.95 });
       this.hpFg = new Graphics();
       this.hpBar.addChild(bg, this.hpFg);
       this.hpBar.y = -148 * this.scaleF;
@@ -94,32 +94,17 @@ export class FighterView extends Container {
     }
   }
 
-  /** Selects sprite-sheet atlas mode when available, else falls back cleanly to legacy 4-part rig. */
+  /** Binds the character's res:2 sprite-sheet atlas and weapon overlay layer. */
   initVisualMode(paletteKey) {
     this.body.removeChildren();
     this.body.pivot.set(0, 0);
     this.body.rotation = 0;
 
-    const atlas = textureManager.textures.sprites?.[paletteKey] ?? null;
-    if (atlas) {
-      this.mode = "sheet";
-      this.atlas = atlas;
-      this.sprite.visible = true;
-      this.body.addChild(this.sprite, this.weaponSprite);
-      this.tintables = [this.sprite];
-      this.applySheetFrame("idle", 0);
-    } else {
-      this.mode = "legacy";
-      this.atlas = null;
-      const charTex = textureManager.textures.characters[paletteKey] || textureManager.textures.characters.thug1;
-      if (!this.legacyParts) buildLegacyRig(this, charTex);
-      else {
-        this.body.addChild(...this.legacyParts);
-        layoutLegacyRig(this, charTex);
-      }
-      this.body.addChild(this.weaponSprite);
-      this.tintables = this.legacyParts;
-    }
+    this.atlas = textureManager.textures.sprites?.[paletteKey] ?? textureManager.textures.sprites.thug1;
+    this.sprite.visible = true;
+    this.body.addChild(this.sprite, this.weaponSprite);
+    this.tintables = [this.sprite];
+    this.applySheetFrame("idle", 0);
     if (this.heldWeapon) this.setWeaponGraphic(this.heldWeapon);
   }
 
@@ -159,51 +144,57 @@ export class FighterView extends Container {
   hasVisibleWeapon() {
     if (!this.heldWeapon) return false;
     if (this.weaponSprite.visible) return true;
-    return this.mode === "sheet" && isClipWeaponBaked(this.atlas?.clips, this.activeClip);
+    return isClipWeaponBaked(this.atlas?.clips, this.activeClip);
   }
 
-  /** Mode-agnostic pivot points in actors-layer space for Studio's Rig pivots overlay. */
+  /** Pivot and socket points in actors-layer space for Studio's Rig pivots overlay. */
   getPivotPoints(targetLayer) {
-    if (this.mode === "sheet") {
-      const pts = [targetLayer.toLocal(this.sprite.getGlobalPosition())];
-      const hand = this.resolveHandSocket(this.activeClip, this.activeFrameIdx, this.activeFrameMeta);
-      if (hand) {
-        pts.push(targetLayer.toLocal(this.body.toGlobal({ x: hand[0], y: hand[1] })));
-      }
-      const tip = this.activeFrameMeta?.tip ?? this.activeFrameMeta?.muzzle;
-      if (tip) {
-        pts.push(targetLayer.toLocal(this.body.toGlobal({ x: tip[0], y: tip[1] })));
-      }
-      return pts;
+    const pts = [targetLayer.toLocal(this.sprite.getGlobalPosition())];
+    const hand = this.resolveHandSocket(this.activeClip, this.activeFrameIdx, this.activeFrameMeta);
+    if (hand) {
+      pts.push(targetLayer.toLocal(this.body.toGlobal({ x: hand[0], y: hand[1] })));
     }
-    return [this.head, this.torso, this.frontArm, this.backArm, this.frontLeg, this.backLeg]
-      .filter(Boolean)
-      .map((part) => targetLayer.toLocal(part.getGlobalPosition()));
+    const tip = this.activeFrameMeta?.tip ?? this.activeFrameMeta?.muzzle;
+    if (tip) {
+      pts.push(targetLayer.toLocal(this.body.toGlobal({ x: tip[0], y: tip[1] })));
+    }
+    return pts;
   }
 
-  /** Mode-agnostic leading punch reach X in world coordinates (used by melee.punch-reach). */
+  /** Leading punch reach X in world coordinates (used by melee.punch-reach). */
   getPunchTipWorldX(world, facing = 1) {
-    const obj = this.mode === "sheet" ? this.sprite : this.frontArm;
-    const b = obj.getBounds();
+    const b = this.sprite.getBounds();
     const edge = facing >= 0 ? { x: b.maxX, y: (b.minY + b.maxY) / 2 } : { x: b.minX, y: (b.minY + b.maxY) / 2 };
     return world.toLocal(edge).x;
   }
 
-  redrawEnemyHp(hp, maxHp) {
-    if (!this.hpFg || (hp === this.drawnHp && maxHp === this.drawnMaxHp)) return;
+  redrawEnemyHp(hp, maxHp, dt = 1) {
+    if (!this.hpFg) return;
+    const r = maxHp > 0 ? Math.max(0, Math.min(1, hp / maxHp)) : 0;
+    const rate = r > this.hpGhost ? 0.5 : 0.08;
+    this.hpGhost += (r - this.hpGhost) * (1 - Math.pow(1 - rate, Math.max(0, dt)));
+    if (Math.abs(this.hpGhost - r) < 0.003) this.hpGhost = r;
+    const gSnap = Math.round(this.hpGhost * 100);
+    if (hp === this.drawnHp && maxHp === this.drawnMaxHp && gSnap === this.drawnGhost) return;
     this.drawnHp = hp;
     this.drawnMaxHp = maxHp;
-    const r = Math.max(hp, 0) / maxHp;
+    this.drawnGhost = gSnap;
     this.hpFg.clear();
+    if (this.hpGhost > r + 0.005) {
+      this.hpFg.roundRect(-20, 1.2, 40 * this.hpGhost, 3.6, 1.8).fill({ color: 0xfff0c0, alpha: 0.62 });
+    }
     if (r > 0) {
-      this.hpFg.roundRect(-18, 1, 36 * r, 3, 1.5).fill(r > 0.5 ? 0x7ec850 : 0xe65040);
+      const bw = 40 * r;
+      const fill = r > 0.55 ? 0x7ec850 : r > 0.25 ? 0xf2b84b : 0xe65040;
+      this.hpFg.roundRect(-20, 1.2, bw, 3.6, 1.8).fill(fill);
+      if (bw > 3) {
+        this.hpFg.roundRect(-19.5, 1.3, bw - 1, 1.2, 0.8).fill({ color: 0xffffff, alpha: 0.24 });
+      }
     }
   }
 
   setPalette(paletteKey) {
-    const hasSheet = Boolean(textureManager.textures.sprites?.[paletteKey]);
-    const hasLegacy = Boolean(textureManager.textures.characters?.[paletteKey]);
-    if (!hasSheet && !hasLegacy) return;
+    if (!textureManager.textures.sprites?.[paletteKey]) return;
     this.paletteKey = paletteKey;
     this.initVisualMode(paletteKey);
   }
@@ -454,8 +445,8 @@ export class FighterView extends Container {
     if (model.enraged) {
       baseTint = Math.sin(model.t * 0.2) > 0 ? 0xff9a8a : 0xffd0c0;
     } else if (model.lampGlow > 0) {
-      const k = Math.min(1, model.lampGlow) * 0.45;
-      const r = 0xff, gr = Math.round(0xff - 0x26 * k), b = Math.round(0xff - 0x60 * k);
+      const k = Math.min(1, model.lampGlow) * 0.22;
+      const r = 0xff, gr = Math.round(0xff - 0x20 * k), b = Math.round(0xff - 0x52 * k);
       baseTint = (r << 16) | (gr << 8) | b;
     }
     const parryTint = model.isParrying?.() ? 0xa8f4ff : null;
@@ -491,14 +482,16 @@ export class FighterView extends Container {
     }
 
     if (this.hpBar) {
-      const showBar = !model.boss && model.vulnerable && model.hp < model.maxHp;
+      const showBar = !model.boss && model.alive && model.hp < model.maxHp;
       this.hpBar.visible = showBar;
       if (showBar) {
-        this.redrawEnemyHp(model.hp, model.maxHp);
+        this.hpBar.y = -148 * this.scaleF - model.z;
+        this.redrawEnemyHp(model.hp, model.maxHp, dt);
+      } else if (model.hp >= model.maxHp) {
+        this.hpGhost = 1;
       }
     }
 
-    if (this.mode === "sheet") this.poseSheet(model);
-    else poseLegacyRig(this, model);
+    this.poseSheet(model);
   }
 }

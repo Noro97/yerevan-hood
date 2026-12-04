@@ -151,6 +151,10 @@ export class TitleScene extends Scene {
 
   handleKey(code) {
     if (IGNORED_KEYS.has(code)) return;
+    if (code === "KeyF") {
+      this.app?.toggleFullscreen?.();
+      return;
+    }
     if (this.showPad) {
       if (code === "Escape" || code === "Enter" || code === "Space" || code === "KeyP" || code === "KeyK" || code === "KeyJ") {
         this.showPad = false;
@@ -264,6 +268,7 @@ export class TitleScene extends Scene {
     if (this.app?.input) {
       this.app.input.onAnyKeyPress = null;
     }
+    this.bg?.destroy();
     super.onExit();
   }
 

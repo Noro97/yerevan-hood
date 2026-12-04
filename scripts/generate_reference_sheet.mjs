@@ -232,101 +232,52 @@ for (let i = 0; i < charKeys.length; i++) {
   const cx = PAD + i * (cColW + 14);
   const cy = curY;
 
-  const head = manifest[`characters/${c.id}_head`];
-  const torso = manifest[`characters/${c.id}_torso`];
-  const arm = manifest[`characters/${c.id}_arm`];
-  const leg = manifest[`characters/${c.id}_leg`];
-
-  const headB64 = getBase64(head.png);
-  const torsoB64 = getBase64(torso.png);
-  const armB64 = getBase64(arm.png);
-  const legB64 = getBase64(leg.png);
+  const sprite = manifest[`sprites/${c.id}`];
+  const spriteB64 = getBase64(sprite.png);
   const shadowB64 = getBase64("assets/textures/characters/shadow.png");
+  const idleFrame = sprite.clips.idle.frames[0];
+  const clipNames = Object.keys(sprite.clips);
+  const uniqueFrames = new Set(
+    Object.values(sprite.clips).flatMap((cl) => cl.frames.map((f) => `${f.x},${f.y},${f.w},${f.h}`)),
+  ).size;
+  const clipId = `char-idle-clip-${c.id}`;
+  const previewScale = Math.min(140 / idleFrame.h, (cColW - 60) / idleFrame.w);
 
   svg += `
   <g transform="translate(${cx}, ${cy})">
     <rect width="${cColW}" height="${cRowH}" rx="8" fill="#181524" stroke="#2a243a" stroke-width="1.5"/>
-    
+
     <!-- Header -->
     <rect width="${cColW}" height="42" rx="8" fill="#201a2e"/>
     <rect y="38" width="${cColW}" height="4" fill="${c.tint}"/>
     <text x="14" y="26" fill="${c.tint}" font-size="14" class="title" font-weight="900">${escapeXml(c.name)}</text>
 
-    <!-- Assembled Preview -->
+    <!-- Idle Sprite Preview -->
     <g transform="translate(12, 54)">
       <rect width="${cColW - 24}" height="175" rx="6" fill="url(#checker)" stroke="#38304c" stroke-width="1"/>
-      <text x="10" y="18" fill="#a49eb5" font-size="11" class="mono" font-weight="700">ASSEMBLED RIG PREVIEW</text>
-      
-      <!-- Center assembled character -->
-      <g transform="translate(${(cColW - 24) / 2}, 152) scale(1.02)">
-        <!-- Shadow -->
+      <text x="10" y="18" fill="#a49eb5" font-size="11" class="mono" font-weight="700">IDLE FRAME (RES:${sprite.res ?? 1} ATLAS)</text>
+      <defs>
+        <clipPath id="${clipId}">
+          <rect x="${idleFrame.x}" y="${idleFrame.y}" width="${idleFrame.w}" height="${idleFrame.h}"/>
+        </clipPath>
+      </defs>
+      <g transform="translate(${(cColW - 24) / 2}, 158)">
         <image href="${shadowB64}" x="-26" y="-10" width="52" height="20" opacity="0.6"/>
-        <!-- Back Arm (Horizontally Flipped) -->
-        <g transform="translate(-10, -98) scale(-1, 1) rotate(12)">
-          <image href="${armB64}" x="${-arm.width / 2}" y="${-arm.height * arm.anchorY}" width="${arm.width}" height="${arm.height}"/>
+        <g transform="scale(${previewScale}) translate(${-(idleFrame.x + idleFrame.w * idleFrame.ax)}, ${-(idleFrame.y + idleFrame.h * idleFrame.ay)})" clip-path="url(#${clipId})">
+          <image href="${spriteB64}" x="0" y="0" width="${sprite.width}" height="${sprite.height}"/>
         </g>
-        <!-- Back Leg (Horizontally Flipped) -->
-        <g transform="translate(-6, -38) scale(-1, 1)">
-          <image href="${legB64}" x="${-leg.width / 2}" y="${-leg.height * leg.anchorY}" width="${leg.width}" height="${leg.height}"/>
-        </g>
-        <!-- Front Leg -->
-        <g transform="translate(6, -38)">
-          <image href="${legB64}" x="${-leg.width / 2}" y="${-leg.height * leg.anchorY}" width="${leg.width}" height="${leg.height}"/>
-        </g>
-        <!-- Head (Snug under Torso Collar, No Neck) -->
-        <image href="${headB64}" x="${-head.width / 2}" y="${-99 - head.height * head.anchorY}" width="${head.width}" height="${head.height}"/>
-        <!-- Front Arm -->
-        <g transform="translate(10, -98) rotate(-12)">
-          <image href="${armB64}" x="${-arm.width / 2}" y="${-arm.height * arm.anchorY}" width="${arm.width}" height="${arm.height}"/>
-        </g>
-        <!-- Torso (Renders on Top of Head, Arms, and Legs) -->
-        <image href="${torsoB64}" x="${-torso.width / 2}" y="${-38 - torso.height}" width="${torso.width}" height="${torso.height}"/>
       </g>
     </g>
 
-    <!-- Individual Modular Parts Grid -->
+    <!-- Sprite Atlas Overview & Clip List -->
     <g transform="translate(12, 240)">
-      <text x="2" y="10" fill="#d8c8e8" font-size="12" class="mono" font-weight="700">MODULAR TEXTURE PARTS (4)</text>
-
-      <!-- Head Part -->
-      <g transform="translate(0, 20)">
-        <rect width="${(cColW - 32) / 2}" height="135" rx="5" fill="#1c1828" stroke="#2d263f" stroke-width="1"/>
-        <rect x="10" y="10" width="${(cColW - 32) / 2 - 20}" height="70" rx="4" fill="url(#checker)"/>
-        <image href="${headB64}" x="${((cColW - 32) / 2 - head.width * 1.5) / 2}" y="${10 + (70 - head.height * 1.5) / 2}" width="${head.width * 1.5}" height="${head.height * 1.5}"/>
-        <text x="10" y="98" fill="#ffffff" font-size="12" class="title">HEAD</text>
-        <text x="10" y="112" fill="#8e86a0" font-size="10" class="mono">${head.width}×${head.height}px</text>
-        <text x="10" y="125" fill="#6f6a80" font-size="9" class="mono">anc: (${head.anchorX}, ${head.anchorY})</text>
-      </g>
-
-      <!-- Torso Part -->
-      <g transform="translate(${(cColW - 32) / 2 + 8}, 20)">
-        <rect width="${(cColW - 32) / 2}" height="135" rx="5" fill="#1c1828" stroke="#2d263f" stroke-width="1"/>
-        <rect x="10" y="10" width="${(cColW - 32) / 2 - 20}" height="70" rx="4" fill="url(#checker)"/>
-        <image href="${torsoB64}" x="${((cColW - 32) / 2 - torso.width * 1.5) / 2}" y="${10 + (70 - torso.height * 1.5) / 2}" width="${torso.width * 1.5}" height="${torso.height * 1.5}"/>
-        <text x="10" y="98" fill="#ffffff" font-size="12" class="title">TORSO</text>
-        <text x="10" y="112" fill="#8e86a0" font-size="10" class="mono">${torso.width}×${torso.height}px</text>
-        <text x="10" y="125" fill="#6f6a80" font-size="9" class="mono">anc: (${torso.anchorX}, ${torso.anchorY})</text>
-      </g>
-
-      <!-- Arm Part -->
-      <g transform="translate(0, 163)">
-        <rect width="${(cColW - 32) / 2}" height="135" rx="5" fill="#1c1828" stroke="#2d263f" stroke-width="1"/>
-        <rect x="10" y="10" width="${(cColW - 32) / 2 - 20}" height="70" rx="4" fill="url(#checker)"/>
-        <image href="${armB64}" x="${((cColW - 32) / 2 - arm.width * 1.5) / 2}" y="${10 + (70 - arm.height * 1.5) / 2}" width="${arm.width * 1.5}" height="${arm.height * 1.5}"/>
-        <text x="10" y="98" fill="#ffffff" font-size="12" class="title">ARM</text>
-        <text x="10" y="112" fill="#8e86a0" font-size="10" class="mono">${arm.width}×${arm.height}px</text>
-        <text x="10" y="125" fill="#6f6a80" font-size="9" class="mono">anc: (${arm.anchorX}, ${arm.anchorY})</text>
-      </g>
-
-      <!-- Leg Part -->
-      <g transform="translate(${(cColW - 32) / 2 + 8}, 163)">
-        <rect width="${(cColW - 32) / 2}" height="135" rx="5" fill="#1c1828" stroke="#2d263f" stroke-width="1"/>
-        <rect x="10" y="10" width="${(cColW - 32) / 2 - 20}" height="70" rx="4" fill="url(#checker)"/>
-        <image href="${legB64}" x="${((cColW - 32) / 2 - leg.width * 1.5) / 2}" y="${10 + (70 - leg.height * 1.5) / 2}" width="${leg.width * 1.5}" height="${leg.height * 1.5}"/>
-        <text x="10" y="98" fill="#ffffff" font-size="12" class="title">LEG</text>
-        <text x="10" y="112" fill="#8e86a0" font-size="10" class="mono">${leg.width}×${leg.height}px</text>
-        <text x="10" y="125" fill="#6f6a80" font-size="9" class="mono">anc: (${leg.anchorX}, ${leg.anchorY})</text>
-      </g>
+      <text x="2" y="10" fill="#d8c8e8" font-size="12" class="mono" font-weight="700">ATLAS · ${uniqueFrames} FRAMES / ${clipNames.length} CLIPS</text>
+      <rect y="20" width="${cColW - 24}" height="175" rx="5" fill="#1c1828" stroke="#2d263f" stroke-width="1"/>
+      <rect x="8" y="28" width="${cColW - 40}" height="159" rx="4" fill="url(#checker)"/>
+      <image href="${spriteB64}" x="8" y="28" width="${cColW - 40}" height="159" preserveAspectRatio="xMidYMid meet"/>
+      <text x="4" y="216" fill="#ffffff" font-size="11" class="mono">${sprite.width * (sprite.res ?? 1)}×${sprite.height * (sprite.res ?? 1)}px (res:${sprite.res ?? 1})</text>
+      <text x="4" y="234" fill="#8e86a0" font-size="10" class="mono">${escapeXml(c.role)}</text>
+      <text x="4" y="254" fill="#a49eb5" font-size="9.5" class="mono">${escapeXml(clipNames.slice(0, 6).join(", "))}${clipNames.length > 6 ? `, +${clipNames.length - 6}` : ""}</text>
     </g>
   </g>
   `;

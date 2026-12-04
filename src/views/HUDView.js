@@ -1,6 +1,6 @@
 import { Container, Graphics, Sprite, Text } from "pixi.js";
 import { W, H, ARM_FONT } from "../core/Constants.js";
-import { STYLE } from "../data/combat.js";
+import { COMBO_WINDOW, PICKUP_EFFECTS, STYLE, SUPER } from "../data/combat.js";
 import { formatSpeedrunTime } from "../models/GameModel.js";
 import { t, weaponLabel, bossLabel, difficultyName } from "../core/i18n.js";
 import { textureManager } from "../core/TextureManager.js";
@@ -20,8 +20,39 @@ function makeText(text, size, fill, weight = "700", letterSpacing = 0.8) {
   });
 }
 
+function makeBuffPill(kind, borderColor, textColor, width) {
+  const root = new Container();
+  root.visible = false;
+
+  const bg = new Graphics();
+  bg.roundRect(0, 0, width, 24, 7).fill({ color: 0x130c21, alpha: 0.82 });
+  bg.roundRect(0, 0, width, 24, 7).stroke({ width: 1.4, color: borderColor, alpha: 0.9 });
+  bg.roundRect(5, 18.5, width - 10, 3.2, 1.5).fill({ color: 0x07040d, alpha: 0.85 });
+  root.addChild(bg);
+
+  const tex = textureManager.textures.pickups?.[kind];
+  let textX = 8;
+  if (tex) {
+    const icon = new Sprite(tex);
+    icon.anchor.set(0.5);
+    icon.scale.set(Math.min(14 / tex.width, 14 / tex.height));
+    icon.position.set(13, 10);
+    root.addChild(icon);
+    textX = 24;
+  }
+
+  const label = makeText("", 10.5, textColor, "800", 0.45);
+  label.position.set(textX, 3.5);
+  root.addChild(label);
+
+  const bar = new Graphics();
+  root.addChild(bar);
+
+  return { root, label, bar, width, borderColor };
+}
+
 export class HUDView extends Container {
-  constructor({ onPause = null, showPauseButton = false } = {}) {
+  constructor({ onPause = null, showPauseButton = false, onToggleFullscreen = null, isFullscreen = null } = {}) {
     super();
 
     // Top-left sleek Kond glass player card
@@ -30,15 +61,19 @@ export class HUDView extends Container {
     this.playerCard.roundRect(12, 10, 286, 92, 12).stroke({ width: 1.5, color: 0x6b5292, alpha: 0.9 });
     this.playerCard.roundRect(22, 11, 266, 2, 1).fill({ color: 0xffd98a, alpha: 0.7 });
 
-    // Davo framed portrait inside player card
+    // Davo reactive framed portrait inside player card (hurt shudder + Super/Buff aura rim)
+    this.portraitGroup = new Container();
+    this.portraitGroup.position.set(20, 19);
     this.portraitFrame = new Graphics();
-    this.portraitFrame.roundRect(20, 19, 46, 46, 9).fill({ color: 0x201534 });
-    this.portraitFrame.roundRect(20, 19, 46, 46, 9).stroke({ width: 2, color: 0xffd98a });
+    this.portraitFrame.roundRect(0, 0, 46, 46, 9).fill({ color: 0x201534 });
+    this.portraitFrame.roundRect(0, 0, 46, 46, 9).stroke({ width: 2, color: 0xffd98a });
     this.portraitSprite = new Sprite(textureManager.textures.portraits?.davo);
     this.portraitSprite.anchor.set(0, 0);
-    this.portraitSprite.position.set(23, 22);
+    this.portraitSprite.position.set(3, 3);
     this.portraitSprite.width = 40;
     this.portraitSprite.height = 40;
+    this.portraitGlow = new Graphics();
+    this.portraitGroup.addChild(this.portraitFrame, this.portraitSprite, this.portraitGlow);
 
     this.hudName = makeText(t("playerName"), 15, 0xffd98a, "900", 1.2);
     this.hudName.position.set(74, 15);
@@ -64,11 +99,16 @@ export class HUDView extends Container {
     this.hudWeapon = makeText("", 12, 0xf0dbb0, "700", 0.4);
     this.hudWeapon.position.set(22, 75);
 
+    // Visual active buff timer pills (Tan speed + Cognac 2× rage) beneath the player card
+    this.speedPill = makeBuffPill("tan", 0x7ef3ff, 0x9fe8ff, 116);
+    this.ragePill = makeBuffPill("cognac", 0xff9a44, 0xffd28a, 146);
     this.hudBuffs = makeText("", 12.5, 0x9fd8ff, "800", 0.5);
     this.hudBuffs.position.set(16, 108);
+    this.hudBuffs.visible = false;
 
-    // Top-right sleek score & wave card + optional clickable pause button
-    const scoreCardX = showPauseButton ? W - 222 : W - 180;
+    // Top-right sleek score & wave card + optional clickable Fullscreen & Pause buttons
+    const hasFsBtn = Boolean(showPauseButton && onToggleFullscreen);
+    const scoreCardX = showPauseButton ? (hasFsBtn ? W - 262 : W - 222) : W - 180;
     this.scoreCard = new Graphics();
     this.scoreCard.roundRect(scoreCardX, 10, 168, 54, 12).fill({ color: 0x130c21, alpha: 0.76 });
     this.scoreCard.roundRect(scoreCardX, 10, 168, 54, 12).stroke({ width: 1.5, color: 0x6b5292, alpha: 0.9 });
@@ -82,6 +122,23 @@ export class HUDView extends Container {
     this.hudWave = makeText("", 12.5, 0xd4b6ff, "800", 1);
     this.hudWave.anchor.set(1, 0);
     this.hudWave.position.set(scoreRight, 41);
+
+    this.fsBtn = null;
+    this.isFullscreenFn = isFullscreen;
+    this.lastFsState = false;
+    if (hasFsBtn) {
+      this.fsBtn = new UIButton({
+        label: "⛶",
+        x: W - 86,
+        y: 12,
+        width: 34,
+        height: 34,
+        radius: 9,
+        variant: "icon",
+        fontSize: 15,
+        onClick: onToggleFullscreen,
+      });
+    }
 
     this.pauseBtn = null;
     if (showPauseButton && onPause) {
@@ -118,14 +175,17 @@ export class HUDView extends Container {
     this.edgeRight.position.set(W - 12, H / 2);
     this.edgeRight.visible = false;
 
-    this.hudCombo = makeText("", 26, 0xffb347, "900");
+    // Top-center combo banner + draining combo window bar (cleanly above Boss HP bar)
+    this.hudCombo = makeText("", 24, 0xffb347, "900");
     this.hudCombo.anchor.set(0.5);
-    this.hudCombo.position.set(W / 2, 70);
+    this.hudCombo.position.set(W / 2, 34);
     this.hudCombo.visible = false;
+    this.comboBar = new Graphics();
+    this.comboBar.visible = false;
 
     this.hudObjective = makeText("", 16, 0xffe14a, "900");
     this.hudObjective.anchor.set(0.5);
-    this.hudObjective.position.set(W / 2, 124);
+    this.hudObjective.position.set(W / 2, 122);
     this.hudObjective.visible = false;
 
     this.hudGo = makeText(t("goPrompt"), 28, 0xffe14a, "900", 1.5);
@@ -138,25 +198,29 @@ export class HUDView extends Container {
     this.hudGrab.position.set(W / 2, H - 28);
     this.hudGrab.visible = false;
 
-    this.hudHint = makeText(t("controlsHint"), 9.8, 0xbbaecc, "500", 0.25);
+    this.hudHint = makeText(t("controlsHint"), 9.3, 0xbbaecc, "500", 0.2);
     this.hudHint.anchor.set(0.5, 1);
     this.hudHint.position.set(W / 2, H - 7);
 
     this.bossName = makeText("", 13.5, 0xff7a6a, "900", 1.2);
     this.bossName.anchor.set(0.5);
-    this.bossName.position.set(W / 2, 90);
+    this.bossName.position.set(W / 2, 84);
     this.bossName.visible = false;
     this.bossBarBg = new Graphics();
-    this.bossBarBg.roundRect(W / 2 - 160, 102, 320, 11, 5).fill({ color: 0x0a0612, alpha: 0.78 });
-    this.bossBarBg.roundRect(W / 2 - 160, 102, 320, 11, 5).stroke({ width: 1.5, color: 0xff6a5e });
+    this.bossBarBg.roundRect(W / 2 - 160, 96, 320, 11, 5).fill({ color: 0x0a0612, alpha: 0.78 });
+    this.bossBarBg.roundRect(W / 2 - 160, 96, 320, 11, 5).stroke({ width: 1.5, color: 0xff6a5e });
     this.bossBarBg.visible = false;
     this.bossBarFg = new Graphics();
 
-    // Ghost bar states: trail behind real HP to visualize burst damage
+    // Ghost bar & reactive UI animation states (all purely visual, dt-scaled)
     this.ghost = 1;
     this.bossGhost = 1;
     this.bossIntro = 1;
     this.lastBossId = null;
+    this.prevPlayerHp = null;
+    this.portraitHurt = 0;
+    this.lastCombo = 0;
+    this.comboPop = 0;
     this.tick = 0;
 
     this.banner = makeText("", 44, 0xffd98a, "900", 1.5);
@@ -171,8 +235,7 @@ export class HUDView extends Container {
 
     this.addChild(
       this.playerCard,
-      this.portraitFrame,
-      this.portraitSprite,
+      this.portraitGroup,
       this.hudName,
       this.hudBarBg,
       this.hudBarFg,
@@ -181,6 +244,8 @@ export class HUDView extends Container {
       this.superLabel,
       this.hudWeaponIcon,
       this.hudWeapon,
+      this.speedPill.root,
+      this.ragePill.root,
       this.hudBuffs,
       this.scoreCard,
       this.hudScore,
@@ -190,6 +255,7 @@ export class HUDView extends Container {
       this.edgeLeft,
       this.edgeRight,
       this.hudCombo,
+      this.comboBar,
       this.hudObjective,
       this.hudGo,
       this.hudGrab,
@@ -200,6 +266,7 @@ export class HUDView extends Container {
       this.bossBarBg,
       this.bossBarFg,
     );
+    if (this.fsBtn) this.addChild(this.fsBtn);
     if (this.pauseBtn) this.addChild(this.pauseBtn);
   }
 
@@ -212,6 +279,67 @@ export class HUDView extends Container {
     this.hudGo.text = t("goPrompt");
     this.hudGrab.text = t("grabPrompt");
     this.hudHint.text = t("controlsHint");
+  }
+
+  updateBuffPill(pill, remaining, maxDuration, text, x) {
+    if (remaining > 0) {
+      pill.root.visible = true;
+      pill.root.position.set(x, 108);
+      pill.label.text = text;
+      const ratio = Math.max(0, Math.min(1, remaining / Math.max(1, maxDuration)));
+      const innerW = (pill.width - 10) * ratio;
+      const urgent = remaining <= 120 && Math.sin(this.tick * 0.36) > 0;
+      pill.bar.clear();
+      if (innerW > 0.5) {
+        pill.bar.roundRect(5, 18.5, innerW, 3.2, 1.5).fill(urgent ? 0xfff3c0 : pill.borderColor);
+      }
+      return x + pill.width + 8;
+    }
+    pill.root.visible = false;
+    return x;
+  }
+
+  updatePortraitFx(playerModel, gameModel, sup, dt) {
+    if (playerModel) {
+      if (this.prevPlayerHp !== null && playerModel.hp < this.prevPlayerHp) {
+        this.portraitHurt = 14;
+      }
+      this.prevPlayerHp = playerModel.hp;
+    } else {
+      this.prevPlayerHp = null;
+    }
+    if (this.portraitHurt > 0) {
+      this.portraitHurt = Math.max(0, this.portraitHurt - dt);
+    }
+
+    this.portraitGlow.clear();
+    if (this.portraitHurt > 0) {
+      const k = this.portraitHurt / 14;
+      this.portraitGroup.position.set(
+        20 + Math.sin(this.portraitHurt * 2.2) * 2.6 * k,
+        19 + Math.cos(this.portraitHurt * 2.7) * 1.4 * k,
+      );
+      this.portraitSprite.tint = 0xff8a8a;
+      this.portraitGlow.roundRect(0, 0, 46, 46, 9).stroke({ width: 2.5, color: 0xff4a42, alpha: 0.95 });
+      this.portraitGlow.roundRect(-2, -2, 50, 50, 11).stroke({ width: 2, color: 0xff4a42, alpha: 0.45 * k });
+      return;
+    }
+
+    this.portraitGroup.position.set(20, 19);
+    this.portraitSprite.tint = 0xffffff;
+    if (sup >= SUPER.max) {
+      const pulse = 0.55 + 0.45 * Math.sin(this.tick * 0.28);
+      this.portraitGlow.roundRect(0, 0, 46, 46, 9).stroke({ width: 2.2, color: 0xffe14a, alpha: 0.95 });
+      this.portraitGlow.roundRect(-3, -3, 52, 52, 11).stroke({ width: 2.2, color: 0xffe885, alpha: 0.55 * pulse });
+    } else if (gameModel.buffs.rage > 0) {
+      const pulse = 0.5 + 0.5 * Math.sin(this.tick * 0.24);
+      this.portraitGlow.roundRect(0, 0, 46, 46, 9).stroke({ width: 2.2, color: 0xff8a3c, alpha: 0.95 });
+      this.portraitGlow.roundRect(-2.5, -2.5, 51, 51, 11).stroke({ width: 1.8, color: 0xffb347, alpha: 0.48 * pulse });
+    } else if (gameModel.buffs.speed > 0) {
+      const pulse = 0.5 + 0.5 * Math.sin(this.tick * 0.24);
+      this.portraitGlow.roundRect(0, 0, 46, 46, 9).stroke({ width: 2.2, color: 0x7ef3ff, alpha: 0.95 });
+      this.portraitGlow.roundRect(-2.5, -2.5, 51, 51, 11).stroke({ width: 1.8, color: 0x9fe8ff, alpha: 0.45 * pulse });
+    }
   }
 
   updateView(gameModel, playerModel, bossModel = null, dt = 1) {
@@ -253,14 +381,14 @@ export class HUDView extends Container {
       }
       const shownBr = Math.min(br, this.bossIntro);
       if (this.bossIntro >= 1 && this.bossGhost > shownBr + 0.002) {
-        this.bossBarFg.roundRect(W / 2 - 158, 104, 316 * this.bossGhost, 7, 3).fill({ color: 0xfff0c0, alpha: 0.55 });
+        this.bossBarFg.roundRect(W / 2 - 158, 98, 316 * this.bossGhost, 7, 3).fill({ color: 0xfff0c0, alpha: 0.55 });
       }
       if (shownBr > 0) {
         const bw = 316 * shownBr;
         const fill = bossModel.enraged && Math.sin(this.tick * 0.28) > 0.1 ? 0xff9a6a : 0xff6a5e;
-        this.bossBarFg.roundRect(W / 2 - 158, 104, bw, 7, 3).fill(fill);
+        this.bossBarFg.roundRect(W / 2 - 158, 98, bw, 7, 3).fill(fill);
         if (this.bossIntro < 1) {
-          this.bossBarFg.roundRect(W / 2 - 158 + Math.max(0, bw - 14), 104, Math.min(14, bw), 7, 3).fill({ color: 0xffe89c, alpha: 0.9 });
+          this.bossBarFg.roundRect(W / 2 - 158 + Math.max(0, bw - 14), 98, Math.min(14, bw), 7, 3).fill({ color: 0xffe89c, alpha: 0.9 });
         }
       }
     } else {
@@ -328,25 +456,31 @@ export class HUDView extends Container {
     }
 
     this.superFg.clear();
-    const sup = Math.max(0, Math.min(100, gameModel.super || 0));
+    const maxSup = Math.max(1, SUPER.max);
+    const sup = Math.max(0, Math.min(maxSup, gameModel.super || 0));
     if (sup > 0) {
-      const full = sup >= 100;
+      const full = sup >= maxSup;
       const flash = full && Math.sin(this.tick * 0.3) > 0;
-      this.superFg.roundRect(76, 62, 114 * (sup / 100), 5, 2).fill(flash ? 0xfff7c0 : 0xffe14a);
+      this.superFg.roundRect(76, 62, 114 * (sup / maxSup), 5, 2).fill(flash ? 0xfff7c0 : 0xffe14a);
     }
-    this.superLabel.alpha = sup >= 100 ? 0.72 + Math.sin(this.tick * 0.3) * 0.28 : 0.5;
+    this.superLabel.alpha = sup >= maxSup ? 0.72 + Math.sin(this.tick * 0.3) * 0.28 : 0.5;
+    this.updatePortraitFx(playerModel, gameModel, sup, dt);
 
-    const parts = [];
-    if (gameModel.buffs.speed > 0) {
-      parts.push(t("buffSpeed", { s: Math.ceil(gameModel.buffs.speed / 60) }));
-    }
-    if (gameModel.buffs.rage > 0) {
-      parts.push(t("buffRage", { s: Math.ceil(gameModel.buffs.rage / 60) }));
-    }
-    this.hudBuffs.text = parts.join("  ·  ");
+    const speedRem = Math.max(0, gameModel.buffs.speed || 0);
+    const rageRem = Math.max(0, gameModel.buffs.rage || 0);
+    const speedTxt = speedRem > 0 ? t("buffSpeed", { s: Math.ceil(speedRem / 60) }) : "";
+    const rageTxt = rageRem > 0 ? t("buffRage", { s: Math.ceil(rageRem / 60) }) : "";
+    let pillX = 14;
+    pillX = this.updateBuffPill(this.speedPill, speedRem, PICKUP_EFFECTS.speedBuff, speedTxt, pillX);
+    this.updateBuffPill(this.ragePill, rageRem, PICKUP_EFFECTS.rageBuff, rageTxt, pillX);
+    this.hudBuffs.text = [speedTxt, rageTxt].filter(Boolean).join("  ·  ");
 
     if (gameModel.comboTimer > 0 && gameModel.combo >= 2) {
       const c = gameModel.combo;
+      if (c > this.lastCombo) this.comboPop = 1;
+      this.lastCombo = c;
+      if (this.comboPop > 0) this.comboPop = Math.max(0, this.comboPop - dt * 0.12);
+
       let styleKey = null;
       let fill = 0xffb347;
       if (c >= STYLE.tier3) {
@@ -363,10 +497,40 @@ export class HUDView extends Container {
         ? `×${c} · ${t(styleKey)}`
         : t("combo", { n: c });
       this.hudCombo.style.fill = fill;
-      this.hudCombo.alpha = Math.min(1, gameModel.comboTimer / 30);
+      const alpha = Math.min(1, gameModel.comboTimer / 30);
+      this.hudCombo.alpha = alpha;
+      this.hudCombo.scale.set(1 + this.comboPop * 0.2);
       this.hudCombo.visible = true;
+
+      const ratio = Math.max(0, Math.min(1, gameModel.comboTimer / Math.max(1, COMBO_WINDOW)));
+      const barW = 144;
+      const bx = W / 2 - barW / 2;
+      const by = 52;
+      const urgent = ratio < 0.3 && Math.sin(this.tick * 0.42) > 0;
+      this.comboBar.visible = true;
+      this.comboBar.alpha = alpha;
+      this.comboBar.clear();
+      this.comboBar.roundRect(bx, by, barW, 5.5, 3).fill({ color: 0x0a0612, alpha: 0.82 });
+      this.comboBar.roundRect(bx, by, barW, 5.5, 3).stroke({ width: 1, color: 0x3b2859, alpha: 0.9 });
+      if (ratio > 0) {
+        const fw = (barW - 3) * ratio;
+        this.comboBar.roundRect(bx + 1.5, by + 1.2, fw, 3.1, 1.5).fill(urgent ? 0xff6a5e : fill);
+      }
     } else {
       this.hudCombo.visible = false;
+      this.hudCombo.scale.set(1);
+      this.comboBar.visible = false;
+      this.comboBar.clear();
+      this.lastCombo = 0;
+      this.comboPop = 0;
+    }
+
+    if (this.fsBtn && this.isFullscreenFn) {
+      const fs = Boolean(this.isFullscreenFn());
+      if (fs !== this.lastFsState) {
+        this.lastFsState = fs;
+        this.fsBtn.setFocused(fs);
+      }
     }
 
     if (gameModel.mode === "banner") {

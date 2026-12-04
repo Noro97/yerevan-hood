@@ -1,6 +1,6 @@
 # Yerevan Hood — Kond Street Brawler
 
-A 2D side-scrolling beat-'em-up (with a shooter twist) built with [PixiJS v8](https://pixijs.com), set in a Yerevan neighborhood: pink tuff buildings, Mount Ararat and the TV tower on the horizon, a parked Lada, laundry lines, Armenian shop signs. Characters, buildings, props, and pickups use modular PNG textures (`assets/textures/manifest.json`), and all sounds are synthesized with WebAudio.
+A 2D side-scrolling beat-'em-up (with a shooter twist) built with [PixiJS v8](https://pixijs.com), set in a Yerevan neighborhood: pink tuff buildings, Mount Ararat and the TV tower on the horizon, a parked Lada, laundry lines, Armenian shop signs. All 7 characters run on crisp `res: 2` multi-frame sprite-sheet atlases alongside PNG buildings, props, and pickups (`assets/textures/manifest.json`, 52 textures), and all sounds are synthesized with WebAudio.
 
 ## The story
 
@@ -43,6 +43,8 @@ Then open the printed localhost URL. For the testing studio see [Development & t
 | Esc | Pause / resume (also pauses when you switch tabs) |
 | M | Sound on / off |
 | B | Music (BGM) on / off |
+| N | Toggle Deep Kond Night lighting anytime (Chapter 2 enters Night automatically) |
+| F | Fullscreen toggle (also via `⛶` HUD button) |
 | J / Space / Enter | Advance dialogue — hold to skip it |
 | R / Enter / T | Restart · Enter at victory = endless mode · T = return to title |
 | ← → / 1–3 (title) | Select unlocked chapter |
@@ -61,12 +63,12 @@ Items are picked up by walking over them. Landing hits charges the gold super me
 - **Gunners** (red) keep range, flash a brief aim cue, and shoot; jump the bullets.
 - **Crowd flanking AI:** at most two melee thugs attack simultaneously from opposite flanks while the rest of the crew circles and waits for an opening — preventing cheap mob pile-ups.
 - **Bosses** each bring a signature attack (**Gago** shoulder charge, **Mado** wide sweep & bottle toss, **Sev Vacho** Makarov burst & rush), their own **Armenian duduk & battle dhol boss theme** (which accelerates when enraged at half health), dramatic **sky flashes** on Vacho's arrival / boss enrage / Lightning Super, and **KO slow-mo** with sub-bass impact and camera zoom punch.
-- **Living Kond atmosphere:** distant twilight/dawn birds gliding across the sky, rising shawarma/mangal smoke plumes and flickering grill light in the Kond Market, fluttering moths orbiting every street lantern, chapter-tuned golden dust/breeze motes, and a whisper-soft procedural WebAudio evening breeze.
+- **Living Kond atmosphere & true night lighting:** 11 calibrated post-Soviet Kond cobra-head streetlamps (`props/lamp.png`, `res: 2`, `scale: 1.52`) across the 5040 px street backed by a **multiplicative world lightmap** (`blendMode: "multiply"`): buildings, street, props, crates, bins, and fighters dim naturally into nocturnal shadow between lamps and brighten smoothly back to normal clarity underneath every glowing sodium cone (Chapter 1 Dusk → **Chapter 2 Deep Kond Night** with starry sky & glowing windows → Chapter 3 Pre-Dawn; press **`N`** anytime to toggle Deep Night). Paired with distant twilight/dawn birds, rising shawarma/mangal smoke plumes, flickering grill glow, nocturnal lantern moths, chapter-tuned breeze motes, and whisper-soft WebAudio evening ambience.
 
 ### Health & damage
 
 - Floating damage numbers on every hit; green popups for heals and buffs.
-- Both Davo's (with framed portrait) and the **boss's** HP bars show a pale **ghost trail** of recent damage; Davo's bar pulses below 30% and displays a live weapon icon + durability/ammo readout that flashes red/gold with an audio click on the final charge/round. Active trash-can lid **Perfect Parry** windows flash a cyan steel gleam on Davo, and combo finishers / perfect parries trigger target micro-shudder and punchy camera zoom kicks.
+- Both Davo's (with reactive framed portrait — red damage shudder, golden 100% Super aura, orange `RAGE` / cyan `TAN` rims), **wounded enemies'** (overhead mini HP bars with damage ghost trail that track jump/juggle height), and the **boss's** HP bars show a pale **ghost trail** of recent damage; Davo's HUD also renders visual **Tan / Cognac buff timer pills** with draining bars, a **combo decay timer bar** beneath the combo counter, a `⛶` fullscreen toggle (`F`), and a live weapon icon + durability/ammo readout that flashes red/gold with an audio click on the final charge/round. Active trash-can lid **Perfect Parry** windows flash a cyan steel gleam on Davo, and combo finishers / perfect parries trigger target micro-shudder and punchy camera zoom kicks.
 - **Difficulty modes, Boss Rush & arcade ranks (`S / A / B / C`):** pick **Easy**, **Normal**, or **Hard** on the Title screen (scales enemy HP, damage, aggression, wave healing, and score multiplier), or jump straight into **`⚡ BOSS RUSH`** to battle **Gago → Mado → Sev Vacho** back-to-back with a live speedrun clock (`M:SS.d`) and persistent personal-best times per difficulty. Game Over and Victory screens display a live **S / A / B / C** rank medallion and run stats (KOs, max combo, damage taken, time) alongside the persistent top-5 leaderboard.
 - **Interactive menus & single-language UI (`ՀԱՅ` / `РУС` / `ENG`):** Clickable buttons on the Title, Moves, Pause, Game Over, and Victory screens (plus a clickable HUD pause button) with live language switching (Armenian default, Russian, or English — one clean language on screen at a time, no bilingual clutter).
 - **Mercy invulnerability**: after taking a hit you blink and can't be re-hit for a moment — no more gang stunlocks. Same after getting up from a knockdown.

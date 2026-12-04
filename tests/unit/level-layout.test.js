@@ -97,5 +97,17 @@ describe("Kond Street layout & calibration invariants", () => {
       const prevRight = prev.x + prevMeta.facadeWidth * prev.scaleX;
       assert.ok(prevRight <= vis[i].x + 2, `building #${i - 1} overlaps #${i}: ${prevRight.toFixed(1)} > ${vis[i].x}`);
     }
+    // Streetlamp coverage invariant: well-scaled lamps cover all 3 Kond zones with no multi-screen dark gaps
+    const sortedLamps = [...lamps].sort((a, b) => a.x - b.x);
+    assert.ok(sortedLamps.length >= 10, `expected at least 10 streetlamps across 5040px street, got ${sortedLamps.length}`);
+    assert.ok(sortedLamps[0].x <= 360, `first lamp too far right (${sortedLamps[0].x})`);
+    assert.ok(sortedLamps[sortedLamps.length - 1].x >= WORLD_W - 360, "last lamp too far from world end");
+    for (let i = 1; i < sortedLamps.length; i++) {
+      const gap = sortedLamps[i].x - sortedLamps[i - 1].x;
+      assert.ok(gap >= 240 && gap <= 700, `lamp gap ${sortedLamps[i - 1].id}->${sortedLamps[i].id} out of range (${gap})`);
+    }
+    for (const l of sortedLamps) {
+      assert.ok(l.scale >= 1.45 && l.scale <= 1.65, `lamp ${l.id} scale ${l.scale} out of calibrated streetlamp range`);
+    }
   });
 });

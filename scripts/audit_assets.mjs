@@ -10,7 +10,9 @@ const TEXTURES = path.join(ROOT, "assets", "textures");
 const manifest = JSON.parse(fs.readFileSync(path.join(TEXTURES, "manifest.json"), "utf8"));
 const keys = Object.keys(manifest);
 const problems = [];
-const MAX_TOTAL_BYTES = 12 * 1024 * 1024;
+// 7 res:2 character sprite atlases + environment/buildings/props ≈ 12.8 MB; cap at 15 MB to catch bloat.
+const MAX_TOTAL_BYTES = 15 * 1024 * 1024;
+const REQUIRED_SPRITES = ["player", "thug1", "thug2", "thug3", "gunner", "shielder", "boss"];
 const WEAPON_CAPABLE = new Set(["player", "gunner", "shielder", "boss"]);
 const NO_HAND_CLIPS = new Set(["dead", "roll", "down", "kdAir"]);
 
@@ -54,7 +56,6 @@ for (const [key, item] of Object.entries(manifest)) {
   if (!(item.anchorX >= 0 && item.anchorX <= 1 && item.anchorY >= 0 && item.anchorY <= 1)) {
     problems.push(`${key}: anchor outside 0–1 (${item.anchorX}, ${item.anchorY})`);
   }
-  if (key.endsWith("_torso") && !item.sockets) problems.push(`${key}: no sockets (run npm run assets:slice)`);
   if (/^(pickups|weapons|objects|props)\//.test(key)) {
     const png = readPngSize(absPath);
     const res = item.res ?? 1;
@@ -122,6 +123,12 @@ for (const [key, item] of Object.entries(manifest)) {
         }
       }
     }
+  }
+}
+
+for (const charName of REQUIRED_SPRITES) {
+  if (!(`sprites/${charName}` in manifest)) {
+    problems.push(`sprites/${charName}: missing required character sprite atlas`);
   }
 }
 
