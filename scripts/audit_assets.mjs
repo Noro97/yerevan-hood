@@ -10,8 +10,8 @@ const TEXTURES = path.join(ROOT, "assets", "textures");
 const manifest = JSON.parse(fs.readFileSync(path.join(TEXTURES, "manifest.json"), "utf8"));
 const keys = Object.keys(manifest);
 const problems = [];
-// 7 res:2 character sprite atlases + environment/buildings/props ≈ 12.8 MB; cap at 15 MB to catch bloat.
-const MAX_TOTAL_BYTES = 15 * 1024 * 1024;
+// 7 res:2 character atlases + res:2 flagship buildings & props ≈ 14.5 MB; cap at 17 MB to catch bloat.
+const MAX_TOTAL_BYTES = 17 * 1024 * 1024;
 const REQUIRED_SPRITES = ["player", "thug1", "thug2", "thug3", "gunner", "shielder", "boss"];
 const WEAPON_CAPABLE = new Set(["player", "gunner", "shielder", "boss"]);
 const NO_HAND_CLIPS = new Set(["dead", "roll", "down", "kdAir"]);
@@ -74,8 +74,15 @@ for (const [key, item] of Object.entries(manifest)) {
   }
   if (key.startsWith("buildings/")) {
     const png = readPngSize(absPath);
-    if (!png || png.width !== item.width || png.height !== item.height) {
-      problems.push(`${key}: manifest dimensions (${item.width}x${item.height}) != PNG (${png?.width}x${png?.height})`);
+    const res = item.res ?? 1;
+    if (!png) {
+      problems.push(`${key}: unreadable PNG header`);
+    } else {
+      const logW = png.width / res;
+      const logH = png.height / res;
+      if (Math.abs(logW - item.width) > 0.01 || Math.abs(logH - item.height) > 0.01) {
+        problems.push(`${key}: manifest logical dimensions (${item.width}x${item.height}) != PNG/res (${logW}x${logH})`);
+      }
     }
     if (!item.facadeWidth || !item.facadeHeight) {
       problems.push(`${key}: missing facadeWidth/facadeHeight (run npm run assets:measure)`);

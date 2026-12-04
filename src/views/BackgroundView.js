@@ -189,6 +189,56 @@ function makeLampGlow(tex) {
   return sp;
 }
 
+/** Shared wet-asphalt reflection texture: silky Gaussian-feathered specular streaks with zero hard edges. */
+function createWetReflectionTexture() {
+  if (typeof document === "undefined") return Texture.EMPTY;
+  const cw = 240;
+  const ch = 130;
+  const canvas = document.createElement("canvas");
+  canvas.width = cw;
+  canvas.height = ch;
+  const ctx = canvas.getContext("2d");
+  const cx = cw / 2;
+  const cy = ch / 2;
+
+  ctx.save();
+  ctx.filter = "blur(8px)";
+  // Ultra-soft elliptical wet sheen base
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(1.0, 0.44);
+  const baseGrad = ctx.createRadialGradient(0, 0, 4, 0, 0, 96);
+  baseGrad.addColorStop(0, "rgba(255, 255, 255, 0.28)");
+  baseGrad.addColorStop(0.42, "rgba(255, 255, 255, 0.13)");
+  baseGrad.addColorStop(0.78, "rgba(255, 255, 255, 0.03)");
+  baseGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
+  ctx.fillStyle = baseGrad;
+  ctx.beginPath();
+  ctx.arc(0, 0, 96, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+  ctx.restore();
+
+  // Softly blurred broken horizontal specular ripples (reads like damp asphalt grain, zero sticker edges)
+  ctx.save();
+  ctx.filter = "blur(3px)";
+  for (let i = 0; i < 11; i++) {
+    const t = (i / 10) * 2 - 1; // -1..1
+    const sy = cy + t * 32;
+    const sw = (1 - Math.abs(t) * 0.58) * (42 + ((i * 31) % 34));
+    const sx = cx + ((i % 2 === 0 ? -1 : 1) * ((i * 17) % 18));
+    const sh = 2.2 + (i % 3) * 0.9;
+    const a = (1 - Math.abs(t) * 0.65) * 0.26;
+    ctx.fillStyle = `rgba(255, 255, 255, ${a.toFixed(3)})`;
+    ctx.beginPath();
+    ctx.ellipse(sx, sy, sw * 0.5, sh * 0.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  return Texture.from(canvas);
+}
+
 function makeCarLights() {
   const g = new Graphics();
   // Feathered multi-layer headlight beam sloping slightly forward-down onto the street
@@ -267,6 +317,10 @@ export class BackgroundView {
 
     this.scenery = new Container();
     this.street = new TilingSprite({ texture: tex.street, width: WORLD_W, height: tex.street.height });
+    this.wetReflectTexture = createWetReflectionTexture();
+    this.wetAsphaltLayer = new Container();
+    this.wetAsphaltLayer.alpha = 0;
+    this.wetReflections = [];
     this.fences = new TilingSprite({ texture: tex.fences, width: WORLD_W, height: tex.fences.height });
     this.groundShadow = new Graphics();
     this.buildingLayer = new Container();
@@ -275,7 +329,7 @@ export class BackgroundView {
     this.smokeLayer = new Container();
     this.cables = new TilingSprite({ texture: tex.cables, width: WORLD_W, height: tex.cables.height });
     this.scenery.addChild(
-      this.street, this.fences, this.groundShadow,
+      this.street, this.wetAsphaltLayer, this.fences, this.groundShadow,
       this.buildingLayer, this.nightWindowLayer, this.smokeLayer, this.cables,
     );
 
@@ -449,6 +503,10 @@ export class BackgroundView {
       this.lampGlowTexture.destroy(true);
       this.lampGlowTexture = null;
     }
+    if (this.wetReflectTexture && this.wetReflectTexture !== Texture.EMPTY && !this.wetReflectTexture.destroyed) {
+      this.wetReflectTexture.destroy(true);
+      this.wetReflectTexture = null;
+    }
     this.lightmapCanvas = null;
     this.lightmapCtx = null;
   }
@@ -599,7 +657,46 @@ export class BackgroundView {
       return prop;
     });
     this.updateLamps();
+    this.buildWetReflections();
     this.rebuildLightmap(this.chapter);
+  }
+
+  /** Builds damp Kond asphalt puddles & light reflections under streetlamps and glowing storefronts. */
+  buildWetReflections() {
+    for (const c of this.wetAsphaltLayer.removeChildren()) {
+      if (!c.destroyed) c.destroy();
+    }
+    this.wetReflections = [];
+
+    const addReflection = (x, y, tint, scaleX, scaleY, baseAlpha, phase) => {
+      const sp = new Sprite(this.wetReflectTexture);
+      sp.anchor.set(0.5);
+      sp.position.set(x, y);
+      sp.scale.set(scaleX, scaleY);
+      sp.tint = tint;
+      sp.blendMode = "add";
+      sp.alpha = baseAlpha;
+      this.wetAsphaltLayer.addChild(sp);
+      this.wetReflections.push({ sp, baseAlpha, baseScaleX: scaleX, phase });
+    };
+
+    // Warm sodium reflections underneath every calibrated Kond streetlamp
+    const lamps = this.level.props.filter((p) => p.type === "lamp");
+    lamps.forEach((l, i) => {
+      const roadY = 456 + ((i % 3) - 1) * 14;
+      addReflection(l.x, roadY, 0xffbe54, 1.05, 0.92, 0.52, i * 1.4);
+    });
+
+    // Storefront reflections in Chapter 2 Market: Shawarma grill (orange) & 24/7 Shop (cool cyan-mint)
+    for (const b of this.level.buildings) {
+      if (!b.visible) continue;
+      const idx = b.texture % 10;
+      if (idx === 1) {
+        addReflection(b.x + 88 * b.scaleX, 444, 0xff8c3c, 0.95, 0.72, 0.44, 2.3);
+      } else if (idx === 2) {
+        addReflection(b.x + 92 * b.scaleX, 448, 0x8ef5e4, 1.38, 0.85, 0.56, 4.1);
+      }
+    }
   }
 
   /** Lamp positions for the fighters' warm lamp glow; refreshed whenever props move. */
@@ -625,7 +722,10 @@ export class BackgroundView {
     }
     if (refreshLight) {
       this.updateLamps();
-      if (cfg.type === "lamp") this.rebuildLightmap(this.chapter);
+      if (cfg.type === "lamp") {
+        this.buildWetReflections();
+        this.rebuildLightmap(this.chapter);
+      }
     }
   }
 
@@ -735,10 +835,21 @@ export class BackgroundView {
       }
     }
 
-    // Warm glowing windows fade in smoothly during Chapter 2 (Night) with subtle home life breathe
+    // Warm glowing windows & wet asphalt street reflections fade in smoothly at night
     const targetWinAlpha = chapter === 2 ? (0.94 + 0.06 * Math.sin(this.animTime * 0.03)) : (chapter === 1 ? 0.24 : 0.08);
     const ease = Math.min(1, 0.1 * dt);
     this.nightWindowLayer.alpha += (targetWinAlpha - this.nightWindowLayer.alpha) * ease;
+
+    const targetWetAlpha = chapter === 2 ? 0.86 : (chapter === 1 ? 0.24 : 0.18);
+    this.wetAsphaltLayer.alpha += (targetWetAlpha - this.wetAsphaltLayer.alpha) * ease;
+    if (this.wetAsphaltLayer.alpha > 0.02) {
+      for (const r of this.wetReflections) {
+        if (r.sp.destroyed) continue;
+        const ripple = 0.88 + 0.12 * Math.sin(this.animTime * 0.055 + r.phase);
+        r.sp.alpha = r.baseAlpha * ripple;
+        r.sp.scale.x = r.baseScaleX * (0.97 + 0.03 * Math.sin(this.animTime * 0.04 + r.phase * 1.3));
+      }
+    }
 
     // Parked Lada suspension shake and blinking alarm headlights
     for (const p of this.propsList) {

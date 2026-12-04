@@ -56,7 +56,8 @@
     "anchorY": 0.94776,
     "facadeWidth": 212,
     "facadeHeight": 244,
-    "solidBottom": 254
+    "solidBottom": 254,
+    "res": 2
   },
   "buildings/building_1": {
     "png": "assets/textures/buildings/building_1.png",
@@ -66,7 +67,8 @@
     "anchorY": 0.95652,
     "facadeWidth": 221,
     "facadeHeight": 209,
-    "solidBottom": 220
+    "solidBottom": 220,
+    "res": 2
   },
   "buildings/building_2": {
     "png": "assets/textures/buildings/building_2.png",
@@ -106,7 +108,8 @@
     "anchorY": 0.93478,
     "facadeWidth": 230,
     "facadeHeight": 205,
-    "solidBottom": 215
+    "solidBottom": 215,
+    "res": 2
   },
   "buildings/building_6": {
     "png": "assets/textures/buildings/building_6.png",

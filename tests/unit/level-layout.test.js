@@ -42,11 +42,12 @@ describe("Kond Street layout & calibration invariants", () => {
       const info = manifest[key];
       assert.ok(info, `${key} missing from manifest`);
       const png = readPngSize(info.png);
-      assert.equal(info.width, png.width, `${key} manifest width mismatch`);
-      assert.equal(info.height, png.height, `${key} manifest height mismatch`);
-      assert.ok(info.facadeWidth > 0 && info.facadeWidth <= png.width, `${key} facadeWidth invalid`);
-      assert.ok(info.facadeHeight > 0 && info.facadeHeight <= png.height, `${key} facadeHeight invalid`);
-      assert.ok(info.solidBottom > 0 && info.solidBottom <= png.height, `${key} solidBottom invalid`);
+      const res = info.res ?? 1;
+      assert.equal(info.width, png.width / res, `${key} manifest logical width mismatch`);
+      assert.equal(info.height, png.height / res, `${key} manifest logical height mismatch`);
+      assert.ok(info.facadeWidth > 0 && info.facadeWidth <= info.width, `${key} facadeWidth invalid`);
+      assert.ok(info.facadeHeight > 0 && info.facadeHeight <= info.height, `${key} facadeHeight invalid`);
+      assert.ok(info.solidBottom > 0 && info.solidBottom <= info.height, `${key} solidBottom invalid`);
     }
   });
 
