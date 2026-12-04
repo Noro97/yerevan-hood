@@ -502,6 +502,40 @@ test("kickable street trash bins bowl through enemies, slam parked cars, and dro
   assert.ok(dropped === "lid" || LOOT_TABLE.some(([, type]) => type === dropped));
 });
 
+test("stationary trash bins stay anchored in their own zones during zone lock and GO advance", () => {
+  const { world, combat } = makeWorld();
+  world.activeMinX = 0;
+  world.activeMaxX = 1640;
+
+  const zone1Bin = new BinModel({ id: "bin_1", x: 432, y: 390 });
+  const zone2Bin = new BinModel({ id: "bin_2", x: 3032, y: 390 });
+  const zone3Bin = new BinModel({ id: "bin_3", x: 4115, y: 390 });
+  world.bins.push(zone1Bin, zone2Bin, zone3Bin);
+
+  // While locked in Zone 1, Zone 2 & Zone 3 bins must remain at their authored positions
+  combat.updateBins(1);
+  assert.equal(zone1Bin.x, 432, "Zone 1 bin stays put");
+  assert.equal(zone2Bin.x, 3032, "Zone 2 bin is not pulled back to Zone 1 maxX");
+  assert.equal(zone3Bin.x, 4115, "Zone 3 bin is not pulled back to Zone 1 maxX");
+
+  // During GO -> advance into Zone 2, ratcheting activeMinX past bin_1 must NOT drag bin_1 along
+  world.activeMaxX = 3140;
+  for (let minX = 100; minX <= 1460; minX += 120) {
+    world.activeMinX = minX;
+    combat.updateBins(1);
+  }
+  assert.equal(zone1Bin.x, 432, "Zone 1 bin stays behind when camera/zoneMinX advances");
+  assert.equal(zone2Bin.x, 3032, "Zone 2 bin stays at its authored spot");
+
+  // A kicked bin rolling inside the active zone still bounces off the active zone edges
+  const kicked = new BinModel({ id: "bin_kicked", x: 1495, y: 450 });
+  world.bins.push(kicked);
+  kicked.kick(-1, 450);
+  for (let i = 0; i < 6; i++) combat.updateBins(1);
+  assert.ok(kicked.x >= world.activeMinX + 22, "kicked bin bounces off active zone left edge");
+  assert.ok(kicked.vx > 0, "kicked bin reversed velocity on zone wall bounce");
+});
+
 test("finishers and perfect parries trigger zoomPunch/shake and last-charge weapons play weaponLow", () => {
   rng.seed(34);
   // 1. Combo finisher triggers crisp micro zoomPunch + camera shake

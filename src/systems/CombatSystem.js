@@ -3,6 +3,7 @@ import {
   SCORE, STYLE, PARRY, BIN, SUPER, BULLET, THROW, LOOT_TABLE, DROPS, PICKUP_EFFECTS, BOSS_SPECIAL, getDifficulty,
 } from "../data/combat.js";
 import { BulletModel } from "../models/BulletModel.js";
+import { WORLD_W } from "../core/Constants.js";
 import { rng } from "../core/Random.js";
 import { t as tr, weaponLabel } from "../core/i18n.js";
 import { findSweptPropHit } from "./obstacles.js";
@@ -1032,7 +1033,9 @@ export class CombatSystem {
     const { enemies, crates, playerModel } = this.world;
     const obstacles = this.getObstacles();
     const minX = (this.world.activeMinX ?? 0) + 22;
-    const maxX = (this.world.activeMaxX ?? 5040) - 22;
+    const maxX = (this.world.activeMaxX ?? WORLD_W) - 22;
+    const worldMinX = 22;
+    const worldMaxX = WORLD_W - 22;
 
     for (let i = bins.length - 1; i >= 0; i--) {
       const bin = bins[i];
@@ -1087,26 +1090,25 @@ export class CombatSystem {
         }
       }
 
-      if (!bin.removed) {
-        if (bin.x < minX) {
-          bin.x = minX;
-          if (bin.vx < 0) {
-            bin.vx = bin.hp <= 0 ? 0 : -bin.vx * 0.35;
-            this.fx.sound("clang");
-            if (bin.hp <= 0) {
-              bin.broken = true;
-              bin.removed = true;
-            }
+      // Only moving bins bounce off zone/world walls; stationary bins stay anchored in their own zones.
+      if (!bin.removed && bin.vx !== 0) {
+        const leftWall = prevX >= minX ? minX : worldMinX;
+        const rightWall = prevX <= maxX ? maxX : worldMaxX;
+        if (bin.vx < 0 && bin.x < leftWall) {
+          bin.x = leftWall;
+          bin.vx = bin.hp <= 0 ? 0 : -bin.vx * 0.35;
+          this.fx.sound("clang");
+          if (bin.hp <= 0) {
+            bin.broken = true;
+            bin.removed = true;
           }
-        } else if (bin.x > maxX) {
-          bin.x = maxX;
-          if (bin.vx > 0) {
-            bin.vx = bin.hp <= 0 ? 0 : -bin.vx * 0.35;
-            this.fx.sound("clang");
-            if (bin.hp <= 0) {
-              bin.broken = true;
-              bin.removed = true;
-            }
+        } else if (bin.vx > 0 && bin.x > rightWall) {
+          bin.x = rightWall;
+          bin.vx = bin.hp <= 0 ? 0 : -bin.vx * 0.35;
+          this.fx.sound("clang");
+          if (bin.hp <= 0) {
+            bin.broken = true;
+            bin.removed = true;
           }
         }
       }

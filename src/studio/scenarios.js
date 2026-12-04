@@ -1335,4 +1335,31 @@ export const SCENARIOS = [
       t.equal(s.memo.bin.hp, BIN.hp - 1, "bin survived first kick with dented HP");
     },
   },
+  {
+    id: "env.bin-zone-stay",
+    group: "Flow",
+    title: "Street trash bins stay anchored in their own zones instead of sliding with GO -> advance",
+    frames: 220,
+    setup(s) {
+      s.scene.lockZone(ZONES[0], { placePlayer: false });
+      s.setPlayer({ x: ZONES[0].maxX - 40 });
+      s.scene.game.camX = ZONES[0].maxX - 960;
+      s.memo.b1 = s.scene.bins.find((b) => b.id === "bin_1");
+      s.memo.b2 = s.scene.bins.find((b) => b.id === "bin_2");
+      s.memo.b3 = s.scene.bins.find((b) => b.id === "bin_3");
+      s.memo.x1 = s.memo.b1?.x;
+      s.memo.x2 = s.memo.b2?.x;
+      s.memo.x3 = s.memo.b3?.x;
+    },
+    input: [{ from: 0, to: 219, hold: ["KeyD"] }],
+    onFrame(s, f) {
+      if (f === 10) s.scene.startZoneAdvance(ZONES[1], 4);
+    },
+    check(t, s) {
+      t.equal(s.scene.game.zoneMinX, ZONES[1].minX, "reached Zone 2");
+      t.equal(s.memo.b1?.x, s.memo.x1, "bin_1 stayed anchored back in Zone 1");
+      t.equal(s.memo.b2?.x, s.memo.x2, "bin_2 stayed anchored in Zone 2");
+      t.equal(s.memo.b3?.x, s.memo.x3, "bin_3 stayed anchored in Zone 3");
+    },
+  },
 ];
