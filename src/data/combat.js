@@ -317,9 +317,22 @@ export function getDifficulty(id = "normal") {
   return DIFFICULTIES[id] ?? DIFFICULTIES.normal;
 }
 
+export const HERO_IDS = ["davo", "hayk", "vardan"];
+
+// Distinct playable Kond heroes (davo preserves exact 1.0 baseline stats for golden traces).
+export const HEROES = {
+  davo: { hp: 100, speedMul: 1.0, powerMul: 1.0, rollCd: 42, scale: 1.08, attackCd: 5, hookKd: 0.6, tint: 0xffffff, accent: 0xffd98a, superColor: 0xffe14a },
+  hayk: { hp: 90, speedMul: 1.18, powerMul: 0.92, rollCd: 28, scale: 1.04, attackCd: 3, hookKd: 0.55, tint: 0xbce8ff, accent: 0x62e6ff, superColor: 0x66e6ff },
+  vardan: { hp: 125, speedMul: 0.88, powerMul: 1.22, rollCd: 48, scale: 1.15, attackCd: 6, hookKd: 1.0, tint: 0xffd4bc, accent: 0xff9a44, superColor: 0xff8a3c },
+};
+
+export function getHero(id = "davo") {
+  return HEROES[id] ?? HEROES.davo;
+}
+
 const TABLES = {
   ATTACKS, AIR_KICK, WEAPONS, RUN, GRAB, HIT, KNOCKDOWN, SCORE, STYLE, PARRY, BIN, SUPER, BULLET, THROW,
-  LOOT_TABLE, DROPS, PICKUP_EFFECTS, RECOIL, TELEGRAPH, BOSS_SPECIAL, BOSS_PHASE2, MANGAL, PERKS, AI, DIFFICULTIES,
+  LOOT_TABLE, DROPS, PICKUP_EFFECTS, RECOIL, TELEGRAPH, BOSS_SPECIAL, BOSS_PHASE2, MANGAL, PERKS, AI, DIFFICULTIES, HEROES,
 };
 
 const SCALARS = {

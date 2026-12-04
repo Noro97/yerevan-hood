@@ -13,7 +13,7 @@ function memoryStorage() {
 
 test("loadProgress returns clean defaults on empty or corrupt storage", () => {
   const s = memoryStorage();
-  const expected = { highScores: [], unlockedChapter: 1, campaignCleared: false, difficulty: "normal", bossRushBest: {} };
+  const expected = { highScores: [], unlockedChapter: 1, campaignCleared: false, difficulty: "normal", hero: "davo", bossRushBest: {} };
   assert.deepEqual(loadProgress(s), expected);
   s.setItem("yerevan-hood.progress", "{not-json");
   assert.deepEqual(loadProgress(s), expected);

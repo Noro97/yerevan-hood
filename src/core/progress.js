@@ -1,5 +1,5 @@
 import { chapterOf } from "./Constants.js";
-import { DIFFICULTY_IDS } from "../data/combat.js";
+import { DIFFICULTY_IDS, HERO_IDS } from "../data/combat.js";
 
 const STORAGE_KEY = "yerevan-hood.progress";
 const MAX_SCORES = 5;
@@ -10,6 +10,7 @@ const EMPTY = () => ({
   unlockedChapter: 1,
   campaignCleared: false,
   difficulty: "normal",
+  hero: "davo",
   bossRushBest: {},
 });
 
@@ -24,6 +25,10 @@ function defaultStorage() {
 
 function sanitizeDifficulty(d) {
   return DIFFICULTY_IDS.includes(d) ? d : "normal";
+}
+
+function sanitizeHero(h) {
+  return HERO_IDS.includes(h) ? h : "davo";
 }
 
 function sanitize(raw) {
@@ -60,6 +65,7 @@ function sanitize(raw) {
     unlockedChapter: ch,
     campaignCleared: Boolean(raw.campaignCleared),
     difficulty: sanitizeDifficulty(raw.difficulty),
+    hero: sanitizeHero(raw.hero),
     bossRushBest,
   };
 }
@@ -89,6 +95,14 @@ export function setDifficulty(difficulty, storage = defaultStorage()) {
   const next = sanitizeDifficulty(difficulty);
   if (next === progress.difficulty) return progress;
   progress.difficulty = next;
+  return saveProgress(progress, storage);
+}
+
+export function setHero(hero, storage = defaultStorage()) {
+  const progress = loadProgress(storage);
+  const next = sanitizeHero(hero);
+  if (next === progress.hero) return progress;
+  progress.hero = next;
   return saveProgress(progress, storage);
 }
 

@@ -1,7 +1,7 @@
 import {
   ATTACKS, WEAPONS, GRAB, COMBAT_DEPTH_BAND, PROJECTILE_DEPTH_BAND, HIT, KNOCKDOWN, COMBO_WINDOW,
   SCORE, STYLE, PARRY, PERKS, PERK_IDS, BIN, MANGAL, SUPER, BULLET, THROW, LOOT_TABLE, DROPS, PICKUP_EFFECTS,
-  BOSS_SPECIAL, BOSS_PHASE2, getDifficulty,
+  BOSS_SPECIAL, BOSS_PHASE2, getDifficulty, getHero,
 } from "../data/combat.js";
 import { BulletModel } from "../models/BulletModel.js";
 import { WORLD_W } from "../core/Constants.js";
@@ -584,9 +584,10 @@ export class CombatSystem {
     p.invul = Math.max(p.invul, SUPER.invul);
     this.game.shake = SUPER.shake;
     this.world.hitstop = SUPER.hitstop;
-    this.fx.popup(p.x, p.y - 120 * p.scaleF, tr("superShout"), 0xffe14a, 22);
+    const supColor = getHero(p.heroId).superColor ?? 0xffe14a;
+    this.fx.popup(p.x, p.y - 120 * p.scaleF, tr("superShout"), supColor, 22);
     this.fx.particles("burst", p.x, p.y - 40, true);
-    this.fx.particles("ring", p.x, p.y, { color: 0xffe14a, scale: 3.4, life: 18, flat: true });
+    this.fx.particles("ring", p.x, p.y, { color: supColor, scale: 3.4, life: 18, flat: true });
     this.fx.sound("super");
     this.emit({ type: "super", attacker: p });
     for (const e of this.world.enemies) {
@@ -859,10 +860,11 @@ export class CombatSystem {
   }
 
   rollKnockdown(atk, hit, t) {
-    let kd = hit.knockdown;
+    let kd = Boolean(hit.knockdown);
     if (!kd && atk.isPlayer) {
+      const hookChance = atk.heroId === "davo" ? KNOCKDOWN.playerHook : (getHero(atk.heroId).hookKd ?? KNOCKDOWN.playerHook);
       if (hit.kind === "kick" && rng.next() < KNOCKDOWN.playerKick) kd = true;
-      else if (hit.kind === "hook" && rng.next() < KNOCKDOWN.playerHook) kd = true;
+      else if (hit.kind === "hook" && rng.next() < hookChance) kd = true;
       else if (hit.weapon && hit.weapon.kind === "stick" && rng.next() < KNOCKDOWN.playerStick) kd = true;
     } else if (!kd && !atk.isPlayer) {
       if (atk.archetype === "grappler") kd = true; // the bear hug always slams

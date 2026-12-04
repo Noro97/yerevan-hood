@@ -1,6 +1,6 @@
 import { Scene } from "../core/Scene.js";
-import { DIFFICULTY_IDS } from "../data/combat.js";
-import { loadProgress, setDifficulty } from "../core/progress.js";
+import { DIFFICULTY_IDS, HERO_IDS } from "../data/combat.js";
+import { loadProgress, setDifficulty, setHero } from "../core/progress.js";
 import { sfx } from "../core/SoundManager.js";
 import { LANGS, getLang, setLang, onLangChange } from "../core/i18n.js";
 import { BackgroundView } from "../views/BackgroundView.js";
@@ -11,7 +11,7 @@ const IGNORED_KEYS = new Set([
   "ShiftLeft", "ShiftRight", "ControlLeft", "ControlRight",
   "AltLeft", "AltRight", "MetaLeft", "MetaRight", "Tab",
 ]);
-const MENU_ROWS = 5; // 0: Play, 1: Difficulty, 2: Chapter, 3: Utilities, 4: Language
+const MENU_ROWS = 6; // 0: Play, 1: Hero, 2: Difficulty, 3: Chapter, 4: Utilities, 5: Language
 
 export class TitleScene extends Scene {
   constructor() {
@@ -21,6 +21,7 @@ export class TitleScene extends Scene {
     this.progress = null;
     this.selectedChapter = 1;
     this.difficulty = "normal";
+    this.hero = "davo";
     this.focusRow = 0;
     this.playCol = 0; // 0: Play, 1: 2P Co-op, 2: Boss Rush
     this.utilCol = 0;
@@ -37,6 +38,7 @@ export class TitleScene extends Scene {
     this.progress = loadProgress();
     this.selectedChapter = 1;
     this.difficulty = this.progress.difficulty ?? "normal";
+    this.hero = this.progress.hero ?? "davo";
     this.focusRow = 0;
     this.playCol = 0;
     this.utilCol = 0;
@@ -61,6 +63,19 @@ export class TitleScene extends Scene {
       this.renderOverlay();
     }) ?? null;
     this.app.input.onAnyKeyPress = (code) => this.handleKey(code);
+  }
+
+  selectHero(id) {
+    if (!HERO_IDS.includes(id)) return;
+    this.hero = id;
+    this.progress = setHero(id);
+    this.renderOverlay();
+  }
+
+  cycleHero(delta) {
+    const idx = HERO_IDS.indexOf(this.hero);
+    const next = HERO_IDS[(idx + delta + HERO_IDS.length) % HERO_IDS.length];
+    this.selectHero(next);
   }
 
   selectDifficulty(id) {
@@ -97,6 +112,7 @@ export class TitleScene extends Scene {
     if (!this.overlay || this.overlay.destroyed) return;
     this.overlay.showTitle(this.progress, this.selectedChapter, {
       difficulty: this.difficulty,
+      hero: this.hero,
       focusRow: this.focusRow,
       playCol: this.playCol,
       utilCol: this.utilCol,
@@ -108,12 +124,17 @@ export class TitleScene extends Scene {
       onStart: () => this.startGame(),
       onStartCoop: () => this.startCoop(),
       onStartBossRush: () => this.startBossRush(),
-      onSelectDifficulty: (id) => {
+      onStartTraining: () => this.startTraining(),
+      onSelectHero: (id) => {
         this.focusRow = 1;
+        this.selectHero(id);
+      },
+      onSelectDifficulty: (id) => {
+        this.focusRow = 2;
         this.selectDifficulty(id);
       },
       onSelectChapter: (ch) => {
-        this.focusRow = 2;
+        this.focusRow = 3;
         this.selectedChapter = ch;
         this.renderOverlay();
       },
@@ -212,12 +233,15 @@ export class TitleScene extends Scene {
         this.renderOverlay();
       } else if (this.focusRow === 1) {
         this.navTick();
+        this.cycleHero(delta);
+      } else if (this.focusRow === 2) {
+        this.navTick();
         this.cycleDifficulty(delta);
-      } else if (this.focusRow === 3) {
-        this.utilCol = (this.utilCol + delta + 3) % 3;
+      } else if (this.focusRow === 4) {
+        this.utilCol = (this.utilCol + delta + 4) % 4;
         this.navTick();
         this.renderOverlay();
-      } else if (this.focusRow === 4) {
+      } else if (this.focusRow === 5) {
         this.navTick();
         this.cycleLang(delta);
       } else {
@@ -237,20 +261,25 @@ export class TitleScene extends Scene {
     if (code === "Enter" || code === "Space" || code === "KeyJ" || code === "KeyZ") {
       if (this.focusRow === 1) {
         this.navTick();
+        this.cycleHero(1);
+      } else if (this.focusRow === 2) {
+        this.navTick();
         this.cycleDifficulty(1);
-      } else if (this.focusRow === 3) {
+      } else if (this.focusRow === 4) {
         this.navTick();
         if (this.utilCol === 0) {
+          this.startTraining();
+        } else if (this.utilCol === 1) {
           this.showMoves = true;
           this.renderOverlay();
-        } else if (this.utilCol === 1) {
+        } else if (this.utilCol === 2) {
           sfx.setMuted(!sfx.muted);
           this.renderOverlay();
         } else {
           sfx.setMusicMuted(!sfx.musicMuted);
           this.renderOverlay();
         }
-      } else if (this.focusRow === 4) {
+      } else if (this.focusRow === 5) {
         this.navTick();
         this.cycleLang(1);
       } else if (this.focusRow === 0 && this.playCol === 1) {
@@ -289,6 +318,7 @@ export class TitleScene extends Scene {
     this.app.scenes.switchScene(new GameplayScene({
       startChapter: this.selectedChapter,
       difficulty: this.difficulty,
+      hero: this.hero,
     }));
   }
 
@@ -296,6 +326,7 @@ export class TitleScene extends Scene {
     this.app.scenes.switchScene(new GameplayScene({
       startChapter: this.selectedChapter,
       difficulty: this.difficulty,
+      hero: this.hero,
       coop: true,
     }));
   }
@@ -304,7 +335,17 @@ export class TitleScene extends Scene {
     this.app.scenes.switchScene(new GameplayScene({
       startChapter: 1,
       difficulty: this.difficulty,
+      hero: this.hero,
       bossRush: true,
+    }));
+  }
+
+  startTraining() {
+    this.app.scenes.switchScene(new GameplayScene({
+      startChapter: 1,
+      difficulty: this.difficulty,
+      hero: this.hero,
+      training: true,
     }));
   }
 }

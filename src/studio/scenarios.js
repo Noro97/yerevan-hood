@@ -1551,4 +1551,33 @@ export const SCENARIOS = [
       t.ok(s.memo.barkVis, "non-blocking boss Phase 2 portrait bark appeared in HUD");
     },
   },
+  {
+    id: "ui.hero-select-and-training",
+    group: "Flow",
+    title: "Kond Training Yard spawns self-healing dummy, practice gunner, weapon rack, and applies Vardan hero stats",
+    frames: 16,
+    setup(s) {
+      s.scene.training = true;
+      s.scene.heroId = "vardan";
+      s.scene.spawnPlayer();
+      s.scene.startTrainingYard();
+      s.memo.dummy = s.scene.trainingDummy;
+      s.memo.rackCount = s.scene.pickups.length;
+    },
+    onFrame(s, f) {
+      if (f === 4 && s.memo.dummy) {
+        s.memo.dummy.hp = 40;
+      }
+      if (f === 8) {
+        s.memo.hudText = s.scene.hud.hudObjective.text;
+      }
+    },
+    check(t, s) {
+      t.equal(s.player.maxHp, 125, "Vardan spawned with 125 max HP");
+      t.atLeast(s.memo.rackCount, 4, "weapon rack spawned at least 4 weapons");
+      t.ok(s.memo.dummy && s.memo.dummy.hp > 40, "training dummy self-healed after taking damage");
+      t.ok(s.scene.trainingGunner && s.scene.trainingGunner.alive, "practice gunner active for parry drills");
+      t.ok((s.memo.hudText ?? "").length > 0, "training yard HUD hint displayed");
+    },
+  },
 ];

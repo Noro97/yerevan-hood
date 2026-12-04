@@ -1,7 +1,7 @@
 import { rng } from "../core/Random.js";
 import { GRAVITY, JUMP_VEL, BASE_SPEED, CHAR_SCALE, FLOOR_TOP, FLOOR_BOTTOM, WORLD_W } from "../core/Constants.js";
 import {
-  ATTACKS, AIR_KICK, AI, BOSS_SPECIAL, BOSS_PHASE2, COMBAT_DEPTH_BAND, GRAB, HIT, PARRY, PERKS, RECOIL, RUN, TELEGRAPH,
+  ATTACKS, AIR_KICK, AI, BOSS_SPECIAL, BOSS_PHASE2, COMBAT_DEPTH_BAND, GRAB, HIT, PARRY, PERKS, RECOIL, RUN, TELEGRAPH, getHero,
 } from "../data/combat.js";
 import { steerAroundObstacles } from "../systems/obstacles.js";
 
@@ -10,7 +10,7 @@ const DEFAULT_BOUNDS = { top: FLOOR_TOP, bottom: FLOOR_BOTTOM, left: 40, right: 
 let nextId = 1;
 
 export class FighterModel {
-  constructor({ x, y, isPlayer = false, scale = 1, hp = 100, speed = 2.4, power = 1 }) {
+  constructor({ x, y, isPlayer = false, scale = 1, hp = 100, speed = 2.4, power = 1, heroId = null }) {
     this.id = nextId++;
     this.label = isPlayer ? "player" : "enemy";
     this.x = x;
@@ -20,7 +20,8 @@ export class FighterModel {
     this.vx = 0;
     this.vy = 0;
     this.isPlayer = isPlayer;
-    this.playerSlot = isPlayer ? 1 : 0; // 1 = P1 Davo, 2 = P2 Hayk, 0 = enemy
+    this.heroId = heroId ?? (isPlayer ? "davo" : null);
+    this.playerSlot = isPlayer ? 1 : 0; // 1 = P1, 2 = P2, 0 = enemy
     this.coopDown = false;
     this.reviveProgress = 0;
     this.scaleF = scale * CHAR_SCALE;
@@ -301,7 +302,8 @@ export class FighterModel {
     this.resetSprint();
     this.state = "roll";
     this.rollTimer = 14;
-    this.rollCd = this.isPlayer && this.hasPerk("alleyRunner") ? PERKS.quickRollCd : 42;
+    const baseRollCd = this.isPlayer ? getHero(this.heroId).rollCd : 42;
+    this.rollCd = this.isPlayer && this.hasPerk("alleyRunner") ? Math.min(baseRollCd, PERKS.quickRollCd) : baseRollCd;
     this.rollDirX = dirX !== null ? Math.sign(dirX) || this.facing : (this.moveX !== 0 ? Math.sign(this.moveX) : this.facing);
     this.rollDirY = dirX !== null ? 0 : (this.moveY !== 0 ? Math.sign(this.moveY) : 0);
     this.facing = this.rollDirX;
@@ -750,7 +752,7 @@ export class FighterModel {
         }
         if (this.attackTimer >= a.dur) {
           this.state = "idle";
-          this.cooldown = this.isPlayer ? 5 : (this.aiCool || AI.cooldownBase) + rng.next() * AI.cooldownRange;
+          this.cooldown = this.isPlayer ? getHero(this.heroId).attackCd : (this.aiCool || AI.cooldownBase) + rng.next() * AI.cooldownRange;
           // open the chain window so the next J continues the string
           if (this.isPlayer && (this.attackKind === "punch" || this.attackKind === "hook")) {
             this.chainWindow = 24;

@@ -33,6 +33,16 @@ const STRINGS = {
     endlessBtn: "ԱՆՎԵՐՋ ՌԵԺԻՄ",
     menuBtn: "ԳԼԽԱՎՈՐ ՄԵՆՅՈՒ",
     controlsBtn: "ՀՐԱՀԱՆԳՆԵՐ",
+    trainingBtn: "🥊 ՄԱՐԶՈՒՄ",
+    trainingTitle: "ԿՈՆԴԻ ՄԱՐԶԱԴԱՇՏ",
+    trainingSub: "ՓՈՐՁԻՐ ՀՈՒԿԵՐԸ, ԲԼԻՑԸ ԵՎ ԿԱՓԱԿԻ ՊԱՐՐԻՆ",
+    trainingHud: "ՄԱՐԶՈՒՄ · ԿՈՄԲՈ ×{combo} · ՎՆԱՍ {dmg} · ՊԱՐՐԻ {parries} · Esc ԵԼՔ",
+    selectHero: "ԸՆՏՐԻՐ ՄԱՐՏԻԿԻՆ",
+    heroes: {
+      davo: { name: "ԴԱՎՈ", tag: "Բալանս" },
+      hayk: { name: "ՀԱՅԿ", tag: "Արագ" },
+      vardan: { name: "ՎԱՐԴԱՆ", tag: "Ուժեղ" },
+    },
     backBtn: "ՓԱԿԵԼ",
     selectChapter: "ԸՆՏՐԻՐ ԳԼՈՒԽԸ",
     selectDifficulty: "ԲԱՐԴՈՒԹՅՈՒՆ",
@@ -225,6 +235,16 @@ const STRINGS = {
     endlessBtn: "БЕСКОНЕЧНЫЙ",
     menuBtn: "В МЕНЮ",
     controlsBtn: "ПРИЁМЫ",
+    trainingBtn: "🥊 ТРЕНИРОВКА",
+    trainingTitle: "ТРЕНИРОВОЧНЫЙ ДВОР",
+    trainingSub: "ОТТОЧИ J·J·J, БЛИЦ И ПАРРИ КРЫШКОЙ",
+    trainingHud: "ДОДЗЁ · КОМБО ×{combo} · УРОН {dmg} · ПАРРИ {parries} · Esc ВЫХОД",
+    selectHero: "ВЫБЕРИ БОЙЦА",
+    heroes: {
+      davo: { name: "ДАВО", tag: "Баланс" },
+      hayk: { name: "ГАЙК", tag: "Быстрый" },
+      vardan: { name: "ВАРДАН", tag: "Тяж" },
+    },
     backBtn: "ЗАКРЫТЬ",
     selectChapter: "ВЫБЕРИ ГЛАВУ",
     selectDifficulty: "СЛОЖНОСТЬ",
@@ -417,6 +437,16 @@ const STRINGS = {
     endlessBtn: "ENDLESS MODE",
     menuBtn: "MAIN MENU",
     controlsBtn: "MOVES",
+    trainingBtn: "🥊 DOJO",
+    trainingTitle: "KOND TRAINING YARD",
+    trainingSub: "PRACTICE J·J·J CANCELS, BLITZ & LID PARRY",
+    trainingHud: "DOJO · MAX ×{combo} · DMG {dmg} · PARRIES {parries} · Esc EXIT",
+    selectHero: "SELECT FIGHTER",
+    heroes: {
+      davo: { name: "DAVO", tag: "Balanced" },
+      hayk: { name: "HAYK", tag: "Speed" },
+      vardan: { name: "VARDAN", tag: "Heavy" },
+    },
     backBtn: "CLOSE",
     selectChapter: "SELECT CHAPTER",
     selectDifficulty: "DIFFICULTY",
@@ -652,6 +682,11 @@ export function difficultyName(id = "normal", lang = currentLang) {
 export function weaponLabel(kind, fallback = "", lang = currentLang) {
   const dict = STRINGS[lang] ?? STRINGS.hy;
   return dict.weapons[kind] ?? fallback ?? kind;
+}
+
+export function heroInfo(heroId = "davo", lang = currentLang) {
+  const dict = STRINGS[lang] ?? STRINGS.hy;
+  return dict.heroes?.[heroId] ?? STRINGS.hy.heroes?.[heroId] ?? { name: heroId, tag: "" };
 }
 
 export function perkInfo(perkId, lang = currentLang) {

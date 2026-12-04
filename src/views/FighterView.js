@@ -1,6 +1,6 @@
 import { Container, Graphics, Sprite, Text } from "pixi.js";
 import { ARM_FONT, CHAR_SCALE, BASE_SPEED } from "../core/Constants.js";
-import { ATTACKS, RECOIL, WEAPONS, HIT, SUPER } from "../data/combat.js";
+import { ATTACKS, RECOIL, WEAPONS, HIT, SUPER, getHero } from "../data/combat.js";
 import { ITEMS, handLength } from "../data/items.js";
 import socketOverrides from "../data/tuning/sockets.js";
 import { textureManager } from "../core/TextureManager.js";
@@ -496,8 +496,8 @@ export class FighterView extends Container {
     this.shadow.scale.set(sh * this.scaleF);
     this.shadow.alpha = 0.35 * sh + 0.1;
 
-    // Tint pipeline: impact flash > enrage pulse > buffs > lamp glow > P2 cool distinction
-    const defaultTint = model.isPlayer && model.playerSlot === 2 ? 0xbce8ff : 0xffffff;
+    // Tint pipeline: impact flash > enrage pulse > buffs > lamp glow > hero visual identity tint
+    const defaultTint = model.isPlayer ? getHero(model.heroId).tint : 0xffffff;
     let baseTint = model.isPlayer
       ? (model.power > (model.basePower ?? 1) ? 0xffc36b : (model.speed > (model.baseSpeed ?? BASE_SPEED) ? 0xc8e8ff : defaultTint))
       : 0xffffff;

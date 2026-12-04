@@ -1,8 +1,8 @@
 import { Container, Graphics, Sprite, Text } from "pixi.js";
 import { W, H, ARM_FONT } from "../core/Constants.js";
-import { DIFFICULTY_IDS } from "../data/combat.js";
+import { DIFFICULTY_IDS, HERO_IDS, getHero } from "../data/combat.js";
 import { formatSpeedrunTime } from "../models/GameModel.js";
-import { LANGS, LANG_LABELS, getLang, t, chapterName, difficultyName, perkInfo } from "../core/i18n.js";
+import { LANGS, LANG_LABELS, getLang, t, chapterName, difficultyName, perkInfo, heroInfo } from "../core/i18n.js";
 import { textureManager } from "../core/TextureManager.js";
 import { sfx } from "../core/SoundManager.js";
 import { encodeQr } from "../core/qr.js";
@@ -373,6 +373,7 @@ export class OverlayView extends Container {
     this.resetContent(0.54);
 
     const difficulty = opts.difficulty ?? progress?.difficulty ?? "normal";
+    const hero = opts.hero ?? progress?.hero ?? "davo";
     const focusRow = opts.focusRow ?? 0;
     const utilCol = opts.utilCol ?? 0;
 
@@ -431,17 +432,19 @@ export class OverlayView extends Container {
 
     const hasPadBtn = Boolean(opts.onTogglePad);
     const row0Shift = hasPadBtn ? 0 : 48;
-    // Davo portrait badge anchored left of Play CTA inside the card
+    // Selected hero portrait badge anchored left of Play CTA inside the card
+    const heroCfg = getHero(hero);
     const davoTex = textureManager.textures.portraits?.davo;
     if (davoTex) {
       const pFrame = new Graphics();
       pFrame.roundRect(cardX + 18 + row0Shift, cardY + 21, 48, 48, 10).fill({ color: 0x201533 });
-      pFrame.roundRect(cardX + 18 + row0Shift, cardY + 21, 48, 48, 10).stroke({ width: 2, color: 0xffd98a });
+      pFrame.roundRect(cardX + 18 + row0Shift, cardY + 21, 48, 48, 10).stroke({ width: 2, color: heroCfg.accent ?? 0xffd98a });
       const sp = new Sprite(davoTex);
       sp.anchor.set(0, 0);
       sp.position.set(cardX + 22 + row0Shift, cardY + 25);
       sp.width = 40;
       sp.height = 40;
+      sp.tint = heroCfg.tint ?? 0xffffff;
       this.content.addChild(pFrame, sp);
     }
 
@@ -507,40 +510,70 @@ export class OverlayView extends Container {
       this.content.addChild(padBtn);
     }
 
-    // Row 1: Difficulty selector pills (Easy / Normal / Hard)
-    const diffLabel = makeText(t("selectDifficulty"), 10.5, 0xb8a3d8, "800", { letterSpacing: 1.5 });
+    // Row 1: Fighter selector (left 3 pills) + Difficulty selector (right 3 pills) cleanly balanced side-by-side
+    const leftGroupX = cardX + 22;
+    const rightGroupX = cardX + 332;
+    const heroLabel = makeText(t("selectHero"), 10, 0xb8a3d8, "800", { letterSpacing: 1.3 });
+    heroLabel.anchor.set(0.5, 0);
+    heroLabel.position.set(leftGroupX + 144, cardY + 78);
+    const diffLabel = makeText(t("selectDifficulty"), 10, 0xb8a3d8, "800", { letterSpacing: 1.3 });
     diffLabel.anchor.set(0.5, 0);
-    diffLabel.position.set(W / 2, cardY + 80);
-    this.content.addChild(diffLabel);
+    diffLabel.position.set(rightGroupX + 141, cardY + 78);
+    this.content.addChild(heroLabel, diffLabel);
 
-    const diffW = 148, diffH = 34, diffGap = 12;
-    const diffStartX = W / 2 - (3 * diffW + 2 * diffGap) / 2;
-    DIFFICULTY_IDS.forEach((id, idx) => {
-      const active = id === difficulty;
+    const heroW = 92, heroH = 32, heroGap = 6;
+    HERO_IDS.forEach((id, idx) => {
+      const active = id === hero;
+      const hi = heroInfo(id);
       const btn = new UIButton({
-        label: difficultyName(id),
-        x: diffStartX + idx * (diffW + diffGap),
-        y: cardY + 98,
-        width: diffW,
-        height: diffH,
-        radius: 9,
+        label: hi.name,
+        x: leftGroupX + idx * (heroW + heroGap),
+        y: cardY + 95,
+        width: heroW,
+        height: heroH,
+        radius: 8,
         variant: "chip",
-        fontSize: 12.5,
+        fontSize: 11.5,
         active,
-        onClick: () => opts.onSelectDifficulty?.(id),
+        onClick: () => opts.onSelectHero?.(id),
       });
       if (focusRow === 1 && active) btn.setFocused(true);
       this.content.addChild(btn);
     });
 
+    const diffW = 90, diffH = 32, diffGap = 6;
+    DIFFICULTY_IDS.forEach((id, idx) => {
+      const active = id === difficulty;
+      const btn = new UIButton({
+        label: difficultyName(id),
+        x: rightGroupX + idx * (diffW + diffGap),
+        y: cardY + 95,
+        width: diffW,
+        height: diffH,
+        radius: 8,
+        variant: "chip",
+        fontSize: 11.5,
+        active,
+        onClick: () => opts.onSelectDifficulty?.(id),
+      });
+      if (focusRow === 2 && active) btn.setFocused(true);
+      this.content.addChild(btn);
+    });
+
+    // Live selected fighter trait summary
+    const heroDesc = makeText(heroInfo(hero).tag, 10.5, heroCfg.accent ?? 0xffd98a, "700", { letterSpacing: 0.4 });
+    heroDesc.anchor.set(0.5, 0);
+    heroDesc.position.set(W / 2, cardY + 131);
+    this.content.addChild(heroDesc);
+
     // Row 2: Chapter selector label + 3 clickable chapter cards
     const chLabel = makeText(t("selectChapter"), 10.5, 0xb8a3d8, "800", { letterSpacing: 1.5 });
     chLabel.anchor.set(0.5, 0);
-    chLabel.position.set(W / 2, cardY + 144);
+    chLabel.position.set(W / 2, cardY + 150);
     this.content.addChild(chLabel);
 
     const unlocked = progress?.unlockedChapter ?? 1;
-    const chW = 180, chH = 44, chGap = 14;
+    const chW = 180, chH = 40, chGap = 14;
     const chStartX = W / 2 - (3 * chW + 2 * chGap) / 2;
     for (let ch = 1; ch <= 3; ch++) {
       const locked = ch > unlocked;
@@ -548,7 +581,7 @@ export class OverlayView extends Container {
       const btn = new UIButton({
         label: locked ? `🔒  ${ch}. ${chapterName(ch)}` : `${ch}. ${chapterName(ch)}`,
         x: chStartX + (ch - 1) * (chW + chGap),
-        y: cardY + 162,
+        y: cardY + 167,
         width: chW,
         height: chH,
         radius: 10,
@@ -558,69 +591,80 @@ export class OverlayView extends Container {
         disabled: locked,
         onClick: () => opts.onSelectChapter?.(ch),
       });
-      if (focusRow === 2 && selected && !locked) btn.setFocused(true);
+      if (focusRow === 3 && selected && !locked) btn.setFocused(true);
       this.content.addChild(btn);
     }
 
-    // Row 3: Moves + Audio controls
-    const rowY = cardY + 220;
-    const utilW = 180, utilH = 36, utilGap = 14;
-    const utilStartX = W / 2 - (3 * utilW + 2 * utilGap) / 2;
+    // Row 3: Training Dojo + Moves + Audio controls
+    const rowY = cardY + 219;
+    const utilW = 140, utilH = 34, utilGap = 10;
+    const utilStartX = W / 2 - (4 * utilW + 3 * utilGap) / 2;
     const muted = Boolean(opts.muted);
     const musicMuted = Boolean(opts.musicMuted);
 
     const utilBtns = [
       new UIButton({
-        label: t("controlsBtn"),
+        label: t("trainingBtn"),
         x: utilStartX,
         y: rowY,
         width: utilW,
         height: utilH,
         radius: 9,
         variant: "secondary",
-        fontSize: 12.5,
-        onClick: () => opts.onToggleMoves?.(true),
+        fontSize: 11.5,
+        onClick: () => opts.onStartTraining?.(),
       }),
       new UIButton({
-        label: muted ? t("sfxOff") : t("sfxOn"),
+        label: t("controlsBtn"),
         x: utilStartX + (utilW + utilGap),
         y: rowY,
         width: utilW,
         height: utilH,
         radius: 9,
-        variant: "chip",
-        fontSize: 12,
-        active: !muted,
-        onClick: () => opts.onToggleMute?.(),
+        variant: "secondary",
+        fontSize: 11.5,
+        onClick: () => opts.onToggleMoves?.(true),
       }),
       new UIButton({
-        label: musicMuted ? t("musicOff") : t("musicOn"),
+        label: muted ? t("sfxOff") : t("sfxOn"),
         x: utilStartX + 2 * (utilW + utilGap),
         y: rowY,
         width: utilW,
         height: utilH,
         radius: 9,
         variant: "chip",
-        fontSize: 12,
+        fontSize: 11.5,
+        active: !muted,
+        onClick: () => opts.onToggleMute?.(),
+      }),
+      new UIButton({
+        label: musicMuted ? t("musicOff") : t("musicOn"),
+        x: utilStartX + 3 * (utilW + utilGap),
+        y: rowY,
+        width: utilW,
+        height: utilH,
+        radius: 9,
+        variant: "chip",
+        fontSize: 11.5,
         active: !musicMuted,
         onClick: () => opts.onToggleMusic?.(),
       }),
     ];
     utilBtns.forEach((btn, idx) => {
-      if (focusRow === 3 && idx === utilCol) btn.setFocused(true);
+      if (focusRow === 4 && idx === utilCol) btn.setFocused(true);
       this.content.addChild(btn);
     });
 
     // Row 4: Language switcher pills (HY | RU | EN)
-    this.addLangBar(W / 2, cardY + 272, 98, 34, 12, opts.onChangeLang, {
-      focusedLang: focusRow === 4 ? getLang() : null,
+    this.addLangBar(W / 2, cardY + 266, 98, 32, 12, opts.onChangeLang, {
+      focusedLang: focusRow === 5 ? getLang() : null,
     });
 
     // Best score / Boss Rush best time tray (or clean controls prompt when fresh save)
     const best = progress?.highScores?.[0];
     const rushBest = progress?.bossRushBest?.[difficulty];
     const trayG = new Graphics();
-    drawInsetTray(trayG, cardX + 40, cardY + 324, cardW - 80, 44);
+    drawInsetTray(trayG, cardX + 40, cardY + 314, cardW - 80, 44);
     this.content.addChild(trayG);
     if (best || rushBest) {
       const parts = [];
@@ -634,12 +678,12 @@ export class OverlayView extends Container {
       }
       const bestText = makeText(parts.join("   |   "), parts.length > 1 ? 11.5 : 13, 0xffd98a, "800", { letterSpacing: 0.5 });
       bestText.anchor.set(0.5);
-      bestText.position.set(W / 2, cardY + 346);
+      bestText.position.set(W / 2, cardY + 336);
       this.content.addChild(bestText);
     } else {
       const keyTip = makeText("ENTER / A  ·  ↑↓←→  ·  1–3  ·  M  ·  B", 11.5, 0xb8a3d8, "700", { letterSpacing: 1.3 });
       keyTip.anchor.set(0.5);
-      keyTip.position.set(W / 2, cardY + 346);
+      keyTip.position.set(W / 2, cardY + 336);
       this.content.addChild(keyTip);
     }
   }

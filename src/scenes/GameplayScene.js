@@ -2,7 +2,7 @@ import { Container, Graphics, ColorMatrixFilter } from "pixi.js";
 import { Scene } from "../core/Scene.js";
 import { ParticleSystem } from "../views/ParticleSystem.js";
 import { W, H, WORLD_W, BASE_SPEED, WEAPONS, STORY, CHAPTERS, chapterOf, zoneForChapter } from "../core/Constants.js";
-import { BOSS_SPECIAL, BOSS_PHASE2, PERKS, getDifficulty } from "../data/combat.js";
+import { BOSS_SPECIAL, BOSS_PHASE2, PERKS, HERO_IDS, getDifficulty, getHero } from "../data/combat.js";
 import { sfx } from "../core/SoundManager.js";
 import { rng } from "../core/Random.js";
 import { loadProgress, recordRun, recordBossRush, unlockChapter } from "../core/progress.js";
@@ -41,14 +41,17 @@ const ENTITY_KINDS = {
 };
 
 export class GameplayScene extends Scene {
-  /** @param {{ studio?: boolean, startChapter?: number, difficulty?: string, bossRush?: boolean, coop?: boolean }} options studio: no story or wave progression */
-  constructor({ studio = false, startChapter = 1, difficulty = null, bossRush = false, coop = false } = {}) {
+  /** @param {{ studio?: boolean, startChapter?: number, difficulty?: string, bossRush?: boolean, coop?: boolean, hero?: string, training?: boolean }} options studio: no story or wave progression */
+  constructor({ studio = false, startChapter = 1, difficulty = null, bossRush = false, coop = false, hero = "davo", training = false } = {}) {
     super();
     this.studio = studio;
     this.bossRush = Boolean(bossRush);
     this.coop = Boolean(coop);
+    this.training = Boolean(training);
+    this.heroId = HERO_IDS.includes(hero) ? hero : "davo";
     this.startChapter = Math.max(1, Math.min(3, startChapter));
     this.difficulty = studio ? (difficulty ?? "normal") : (difficulty ?? loadProgress().difficulty);
+    this.trainingIdleTimer = 0;
     this.app = null;
     this.frame = 0;
     this.hitstop = 0;
@@ -352,35 +355,45 @@ export class GameplayScene extends Scene {
   }
 
   spawnPlayer() {
-    const startHp = this.bossRush ? 120 : 100 + (this.startChapter - 1) * 10;
+    const h1 = getHero(this.heroId);
+    const bonusHp = this.bossRush ? 20 : (this.startChapter - 1) * 10;
+    const startHp = h1.hp + bonusHp;
     this.playerModel = new FighterModel({
       x: 300,
       y: this.coop ? 448 : 460,
       isPlayer: true,
-      scale: 1.08,
+      heroId: this.heroId,
+      scale: h1.scale,
       hp: startHp,
-      speed: BASE_SPEED,
-      power: 1,
+      speed: BASE_SPEED * h1.speedMul,
+      power: h1.powerMul,
     });
+    if (h1.speedMul !== 1) this.playerModel.baseSpeed = BASE_SPEED * h1.speedMul;
+    if (h1.powerMul !== 1) this.playerModel.basePower = h1.powerMul;
     this.playerModel.playerSlot = 1;
-    this.playerModel.label = "Davo";
-    this.playerView = new FighterView("player", true, 1.08, "", this.coop ? { playerSlot: 1, coopTag: "P1" } : {});
+    this.playerModel.label = this.heroId === "davo" ? "Davo" : this.heroId;
+    this.playerView = new FighterView("player", true, h1.scale, "", this.coop ? { playerSlot: 1, coopTag: "P1" } : {});
     this.actors.addChild(this.playerView);
     this.players = [this.playerModel];
 
     if (this.coop) {
+      const p2HeroId = HERO_IDS[(HERO_IDS.indexOf(this.heroId) + 1) % HERO_IDS.length];
+      const h2 = getHero(p2HeroId);
       this.player2Model = new FighterModel({
         x: 248,
         y: 486,
         isPlayer: true,
-        scale: 1.08,
-        hp: startHp,
-        speed: BASE_SPEED,
-        power: 1,
+        heroId: p2HeroId,
+        scale: h2.scale,
+        hp: h2.hp + bonusHp,
+        speed: BASE_SPEED * h2.speedMul,
+        power: h2.powerMul,
       });
+      if (h2.speedMul !== 1) this.player2Model.baseSpeed = BASE_SPEED * h2.speedMul;
+      if (h2.powerMul !== 1) this.player2Model.basePower = h2.powerMul;
       this.player2Model.playerSlot = 2;
-      this.player2Model.label = "Hayk";
-      this.player2View = new FighterView("player", true, 1.08, "", { playerSlot: 2, coopTag: "P2" });
+      this.player2Model.label = p2HeroId;
+      this.player2View = new FighterView("player", true, h2.scale, "", { playerSlot: 2, coopTag: "P2" });
       this.actors.addChild(this.player2View);
       this.players.push(this.player2Model);
     } else {
@@ -470,7 +483,9 @@ export class GameplayScene extends Scene {
     this.setChapterMood(this.bossRush ? 1 : this.startChapter);
     sfx.setMusicPaused(false);
 
-    if (this.bossRush) {
+    if (this.training) {
+      this.startTrainingYard();
+    } else if (this.bossRush) {
       sfx.startMusic("boss");
       this.beginBossRushRound(1);
     } else {
@@ -483,9 +498,37 @@ export class GameplayScene extends Scene {
     }
   }
 
+  /** Interactive Kond Training Yard: self-healing dummy, practice gunner for lid parries, and full weapon rack. */
+  startTrainingYard() {
+    this.lockZone({ minX: 0, maxX: W, spawnX: 220 }, { placePlayer: true });
+    this.game.wave = 1;
+    this.game.mode = "playing";
+    this.game.super = 100;
+    this.trainingIdleTimer = 0;
+    this.trainingDummy = this.spawnCustomEnemy({ archetype: "dummy", paletteKey: "thug2", hp: 999 }, 510, 460);
+    const shooter = this.spawnCustomEnemy({ gunner: true, paletteKey: "gunner", hp: 999, power: 0.4, speed: 0 }, 810, 460);
+    shooter.shootCd = 110;
+    this.trainingGunner = shooter;
+    this.spawnPickup(390, 492, "lid");
+    this.spawnPickup(335, 492, "stick");
+    this.spawnPickup(280, 492, "pistol");
+    this.spawnPickup(225, 492, "bottle");
+    if (!this.studio) {
+      this.hud.showBannerText(t("trainingTitle"), t("trainingSub"), false);
+      this.game.mode = "banner";
+      this.game.bannerTimer = 55;
+      sfx.startMusic(1);
+    }
+  }
+
   /** Empty street, player only, no waves: the studio sets up each scenario from here. */
   startStudio() {
     this.coop = false;
+    this.training = false;
+    this.heroId = "davo";
+    this.trainingDummy = null;
+    this.trainingGunner = null;
+    this.trainingIdleTimer = 0;
     this.app?.input?.setCoopMode?.(false);
     this.floorTop = level.floor.top;
     this.floorBottom = level.floor.bottom;
@@ -620,6 +663,7 @@ export class GameplayScene extends Scene {
   }
 
   fillSpawnQueue(n) {
+    if (this.training) return;
     if (this.game.bossRush) {
       this.game.spawnQueue.push(...buildBossRushQueue(this.game.bossRushRound));
       this.spawnCrates(1);
@@ -1549,11 +1593,43 @@ export class GameplayScene extends Scene {
           this.despawn("enemy", e);
         }
 
+        // Training Yard upkeep: keep player & sparring dummies alive, refill weapons & show live DPS/parry readout
+        if (this.training && this.game.mode === "playing") {
+          for (const pm of this.players) {
+            if (pm && pm.hp < pm.maxHp * 0.6) pm.hp = pm.maxHp;
+          }
+          if (this.game.combo === 0) {
+            this.trainingIdleTimer += simDt;
+            if (this.trainingIdleTimer > 110) {
+              this.trainingIdleTimer = 0;
+              for (const e of this.enemies) {
+                if (e.alive && e.hp < e.maxHp) e.hp = e.maxHp;
+              }
+              this.game.super = Math.min(100, this.game.super + 35);
+            }
+          } else {
+            this.trainingIdleTimer = 0;
+          }
+          for (const e of this.enemies) {
+            if (e.hp < 80) e.hp = e.maxHp;
+          }
+          if (this.pickups.length === 0 && !this.playerModel?.weapon) {
+            this.spawnPickup(390, 492, "lid");
+            this.spawnPickup(335, 492, "stick");
+          }
+        }
+
         const anyAlivePlayer = this.players.some((p) => p && p.alive);
-        const waveDefeated = !this.studio && !this.game.advancingZone && this.game.mode === "playing" && this.game.spawnQueue.length === 0
+        const waveDefeated = !this.studio && !this.training && !this.game.advancingZone && this.game.mode === "playing" && this.game.spawnQueue.length === 0
           && this.enemies.length === 0 && anyAlivePlayer;
         const pendingMedal = waveDefeated ? this.pickups.find((p) => p.type === "medal") ?? null : null;
-        if (pendingMedal) {
+        if (this.training) {
+          this.hud.setObjective(t("trainingHud", {
+            combo: this.game.stats.maxCombo,
+            dmg: this.game.stats.damageDealt,
+            parries: this.game.stats.parries,
+          }));
+        } else if (pendingMedal) {
           const refP = this.players.find((p) => p.alive) ?? this.playerModel;
           const left = pendingMedal.x < refP.x - 40 ? "← " : "";
           const right = pendingMedal.x > refP.x + 40 ? " →" : "";

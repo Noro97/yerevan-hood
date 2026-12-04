@@ -2,7 +2,7 @@ import { Container, Graphics, Sprite, Text } from "pixi.js";
 import { W, H, ARM_FONT } from "../core/Constants.js";
 import { COMBO_WINDOW, PICKUP_EFFECTS, STYLE, SUPER } from "../data/combat.js";
 import { formatSpeedrunTime } from "../models/GameModel.js";
-import { t, weaponLabel, bossLabel, difficultyName } from "../core/i18n.js";
+import { t, weaponLabel, bossLabel, difficultyName, heroInfo } from "../core/i18n.js";
 import { textureManager } from "../core/TextureManager.js";
 import { UIButton } from "./UIButton.js";
 
@@ -331,14 +331,14 @@ export class HUDView extends Container {
 
   /** Re-applies all static labels when the active UI language changes live. */
   refreshLanguage() {
-    this.hudName.text = t("playerName");
+    this.hudName.text = this.lastHero1 ? heroInfo(this.lastHero1).name : t("playerName");
     this.superLabel.text = t("superLabel");
     this.hudMuted.text = t("mutedBadge");
     this.hudMusicMuted.text = t("musicMutedBadge");
     this.hudGo.text = t("goPrompt");
     this.hudGrab.text = t("grabPrompt");
     this.hudHint.text = this.lastCoop ? t("coopHint") : t("controlsHint");
-    this.p2Name.text = `P2 · ${t("p2Name")}`;
+    this.p2Name.text = `P2 · ${this.lastHero2 ? heroInfo(this.lastHero2).name : t("p2Name")}`;
   }
 
   updateBuffPill(pill, remaining, maxDuration, text, x) {
@@ -404,6 +404,16 @@ export class HUDView extends Container {
 
   updateView(gameModel, playerModel, bossModel = null, dt = 1, player2Model = null) {
     this.tick += dt;
+    const h1 = playerModel?.heroId ?? "davo";
+    if (this.lastHero1 !== h1) {
+      this.lastHero1 = h1;
+      this.hudName.text = heroInfo(h1).name;
+    }
+    const h2 = player2Model?.heroId ?? "hayk";
+    if (this.lastHero2 !== h2) {
+      this.lastHero2 = h2;
+      this.p2Name.text = `P2 · ${heroInfo(h2).name}`;
+    }
     const isCoop = Boolean(gameModel.coop && player2Model);
     if (this.lastCoop !== isCoop) {
       this.lastCoop = isCoop;
