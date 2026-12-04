@@ -22,6 +22,7 @@ export class TitleScene extends Scene {
     this.selectedChapter = 1;
     this.difficulty = "normal";
     this.focusRow = 0;
+    this.playCol = 0; // 0: Play, 1: Boss Rush
     this.utilCol = 0;
     this.showMoves = false;
     this.showPad = false;
@@ -37,13 +38,15 @@ export class TitleScene extends Scene {
     this.selectedChapter = 1;
     this.difficulty = this.progress.difficulty ?? "normal";
     this.focusRow = 0;
+    this.playCol = 0;
     this.utilCol = 0;
     this.showMoves = false;
     this.showPad = false;
     this.wasPadConnected = Boolean(app.remotePad?.isPhoneConnected);
+    app.remotePad?.sendTelemetry({ inGame: false });
 
     this.bg = new BackgroundView();
-    this.addChild(this.bg.sky, this.bg.far, this.bg.mid, this.bg.scenery, this.bg.fore);
+    this.addChild(this.bg.sky, this.bg.far, this.bg.skyFx, this.bg.mid, this.bg.scenery, this.bg.fore);
 
     this.overlay = new OverlayView();
     this.addChild(this.overlay);
@@ -95,6 +98,7 @@ export class TitleScene extends Scene {
     this.overlay.showTitle(this.progress, this.selectedChapter, {
       difficulty: this.difficulty,
       focusRow: this.focusRow,
+      playCol: this.playCol,
       utilCol: this.utilCol,
       muted: sfx.muted,
       musicMuted: sfx.musicMuted,
@@ -102,6 +106,7 @@ export class TitleScene extends Scene {
       showPad: this.showPad,
       padInfo: this.app?.remotePad?.getPairInfo() ?? null,
       onStart: () => this.startGame(),
+      onStartBossRush: () => this.startBossRush(),
       onSelectDifficulty: (id) => {
         this.focusRow = 1;
         this.selectDifficulty(id);
@@ -196,7 +201,11 @@ export class TitleScene extends Scene {
     }
     if (code === "ArrowLeft" || code === "KeyA" || code === "ArrowRight" || code === "KeyD") {
       const delta = (code === "ArrowLeft" || code === "KeyA") ? -1 : 1;
-      if (this.focusRow === 1) {
+      if (this.focusRow === 0) {
+        this.playCol = (this.playCol + delta + 2) % 2;
+        this.navTick();
+        this.renderOverlay();
+      } else if (this.focusRow === 1) {
         this.navTick();
         this.cycleDifficulty(delta);
       } else if (this.focusRow === 3) {
@@ -239,6 +248,8 @@ export class TitleScene extends Scene {
       } else if (this.focusRow === 4) {
         this.navTick();
         this.cycleLang(1);
+      } else if (this.focusRow === 0 && this.playCol === 1) {
+        this.startBossRush();
       } else {
         this.startGame();
       }
@@ -270,6 +281,14 @@ export class TitleScene extends Scene {
     this.app.scenes.switchScene(new GameplayScene({
       startChapter: this.selectedChapter,
       difficulty: this.difficulty,
+    }));
+  }
+
+  startBossRush() {
+    this.app.scenes.switchScene(new GameplayScene({
+      startChapter: 1,
+      difficulty: this.difficulty,
+      bossRush: true,
     }));
   }
 }

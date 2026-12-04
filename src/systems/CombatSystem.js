@@ -161,6 +161,7 @@ export class CombatSystem {
     if (!w || w.kind !== "pistol" || !p.canAct) return false;
     this.fireBullet(p, p.facing);
     w.ammo--;
+    if (w.ammo === 1) this.fx.sound("weaponLow");
     if (w.ammo <= 0) p.setWeapon(null);
     return true;
   }
@@ -542,7 +543,7 @@ export class CombatSystem {
     } else {
       this.fx.sound("ko");
     }
-    if (t.boss && game.wave === DROPS.medalWave && !game.endless) {
+    if (t.boss && game.wave === DROPS.medalWave && !game.endless && !game.bossRush) {
       this.world.spawnPickup(t.x, t.y, "medal");
     } else if (t.gunner) {
       // their pistol survives with whatever they hadn't fired yet
@@ -847,6 +848,8 @@ export class CombatSystem {
     if (t.state === "attack") t.hitDone = true;
     t.invul = Math.max(t.invul, 14);
     this.world.hitstop = PARRY.hitstop;
+    this.game.zoomPunch = Math.max(this.game.zoomPunch ?? 0, 7);
+    this.game.shake = Math.max(this.game.shake ?? 0, 6);
     this.game.super = Math.min(SUPER.max, this.game.super + PARRY.superGain);
     this.bumpCombo();
     this.addScore(SCORE.parry);
@@ -864,6 +867,7 @@ export class CombatSystem {
     if (!hasShield || t.facing !== -incomingDir) return false;
     if (t.isPlayer && t.weapon && typeof t.weapon.uses === "number") {
       t.weapon.uses--;
+      if (t.weapon.uses === 1) this.fx.sound("weaponLow");
       if (t.weapon.uses <= 0) {
         this.fx.spark(t.x, t.y - 40 * t.scaleF, true, 0xb9c2cc);
         t.setWeapon(null);
@@ -926,6 +930,10 @@ export class CombatSystem {
         : (hit.kind === "kick" || atk.boss ? "heavyHit" : "hit");
       this.fx.sound(hitSfx);
       this.world.hitstop = hit.kind === "punch" ? HIT.hitstopPunch : HIT.hitstopHeavy;
+      if (isFinisher) {
+        this.game.zoomPunch = Math.max(this.game.zoomPunch ?? 0, 5);
+        this.game.shake = Math.max(this.game.shake ?? 0, 6);
+      }
     }
     this.fx.particles("puff", hitX, hitY);
 
@@ -959,6 +967,7 @@ export class CombatSystem {
   /** One use per swing, however many targets it hit. */
   wearWeapon(atk, weapon, lastTarget) {
     weapon.uses--;
+    if (weapon.uses === 1) this.fx.sound("weaponLow");
     if (weapon.uses > 0) return;
     this.fx.spark(lastTarget.x, lastTarget.y - 40 * lastTarget.scaleF, true, 0xd9b380);
     this.fx.sound(weapon.kind === "bottle" ? "glassBreak" : "crateBreak");

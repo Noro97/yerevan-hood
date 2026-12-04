@@ -10,6 +10,7 @@ const EMPTY = () => ({
   unlockedChapter: 1,
   campaignCleared: false,
   difficulty: "normal",
+  bossRushBest: {},
 });
 
 function defaultStorage() {
@@ -40,11 +41,26 @@ function sanitize(raw) {
       .slice(0, MAX_SCORES)
     : [];
   const ch = Number.isFinite(raw.unlockedChapter) ? Math.max(1, Math.min(3, Math.round(raw.unlockedChapter))) : 1;
+  const bossRushBest = {};
+  if (raw.bossRushBest && typeof raw.bossRushBest === "object") {
+    for (const diff of DIFFICULTY_IDS) {
+      const b = raw.bossRushBest[diff];
+      if (b && Number.isFinite(b.timeTenths) && b.timeTenths > 0) {
+        const clean = {
+          timeTenths: Math.max(1, Math.round(b.timeTenths)),
+          score: Number.isFinite(b.score) ? Math.max(0, Math.round(b.score)) : 0,
+        };
+        if (VALID_RANKS.has(b.rank)) clean.rank = b.rank;
+        bossRushBest[diff] = clean;
+      }
+    }
+  }
   return {
     highScores: scores,
     unlockedChapter: ch,
     campaignCleared: Boolean(raw.campaignCleared),
     difficulty: sanitizeDifficulty(raw.difficulty),
+    bossRushBest,
   };
 }
 
@@ -109,4 +125,20 @@ export function recordRun({ score = 0, wave = 1, victory = false, rank = null, d
   }
 
   return { progress: saveProgress(progress, storage), isNewBest };
+}
+
+/** Records a completed Boss Rush run (fastest time wins per difficulty); returns `{ progress, isNewTimeBest, timeTenths }`. */
+export function recordBossRush({ elapsedFrames = 0, score = 0, rank = null, difficulty = "normal" }, storage = defaultStorage()) {
+  const progress = loadProgress(storage);
+  const diff = sanitizeDifficulty(difficulty);
+  const timeTenths = Math.max(1, Math.round((Math.max(0, elapsedFrames) / 60) * 10));
+  const cleanScore = Math.max(0, Math.round(score));
+  const prev = progress.bossRushBest[diff];
+  const isNewTimeBest = !prev || timeTenths < prev.timeTenths;
+  if (isNewTimeBest) {
+    const entry = { timeTenths, score: cleanScore };
+    if (VALID_RANKS.has(rank)) entry.rank = rank;
+    progress.bossRushBest[diff] = entry;
+  }
+  return { progress: saveProgress(progress, storage), isNewTimeBest, timeTenths };
 }

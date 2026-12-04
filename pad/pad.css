@@ -74,6 +74,11 @@ body.rumble-heavy .pad-stage {
   box-shadow: inset 0 0 38px rgba(255, 105, 65, 0.35);
 }
 
+body.parry-glow .pad-stage {
+  border-color: rgba(126, 243, 255, 0.92);
+  box-shadow: inset 0 0 28px rgba(126, 243, 255, 0.25);
+}
+
 .fs-tip {
   display: none;
   position: absolute;
@@ -145,6 +150,116 @@ body.rumble-heavy .pad-stage {
   font-family: ui-monospace, SFMono-Regular, monospace;
   color: #9fd8ff;
   margin-left: 2px;
+}
+
+/* ---------- Live Compact Telemetry HUD (HP, Super, Held Weapon) ---------- */
+.pad-hud {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: rgba(12, 7, 22, 0.88);
+  border: 1px solid #594180;
+}
+
+.pad-hud[hidden] {
+  display: none;
+}
+
+.pad-meter {
+  position: relative;
+  height: 8px;
+  border-radius: 999px;
+  background: #090512;
+  border: 1px solid rgba(255, 217, 138, 0.55);
+  overflow: hidden;
+}
+
+.pad-meter.hp {
+  width: clamp(54px, calc(var(--pad-w) * 0.095), 86px);
+}
+
+.pad-meter.super {
+  width: clamp(40px, calc(var(--pad-w) * 0.068), 62px);
+  border-color: rgba(255, 225, 74, 0.65);
+}
+
+.pad-meter-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  transition: width 90ms linear, background-color 120ms ease;
+}
+
+.pad-meter.hp .pad-meter-fill {
+  background: linear-gradient(90deg, #5fb438, #92e25c);
+}
+
+.pad-meter.hp.low {
+  border-color: #ff6a5e;
+  box-shadow: 0 0 10px rgba(255, 90, 74, 0.55);
+  animation: padWarnPulse 0.7s ease-in-out infinite;
+}
+
+.pad-meter.hp.low .pad-meter-fill {
+  background: linear-gradient(90deg, #d93829, #ff7a66);
+}
+
+.pad-meter.super .pad-meter-fill {
+  background: linear-gradient(90deg, #e59830, #ffe14a);
+}
+
+.pad-meter.super.full {
+  border-color: #fff3a8;
+  box-shadow: 0 0 12px rgba(255, 225, 74, 0.78);
+}
+
+.pad-meter.super.full .pad-meter-fill {
+  background: linear-gradient(90deg, #ffe14a, #fff8c8, #ffb830);
+}
+
+.pad-wpn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(34, 22, 54, 0.95);
+  border: 1px solid rgba(255, 217, 138, 0.55);
+  color: #ffe9b5;
+  font-size: 10.5px;
+  font-weight: 900;
+  letter-spacing: 0.4px;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.pad-wpn[hidden] {
+  display: none;
+}
+
+.pad-wpn.low {
+  border-color: #ff6a5e;
+  background: rgba(84, 22, 24, 0.92);
+  color: #ffe14a;
+  animation: padWarnPulse 0.65s ease-in-out infinite;
+}
+
+@keyframes padWarnPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
+
+@keyframes superReadyPulse {
+  0%, 100% {
+    transform: scale(1.04);
+    box-shadow: 0 0 14px rgba(255, 225, 74, 0.75), inset 0 0 8px rgba(255, 244, 190, 0.35);
+  }
+  50% {
+    transform: scale(1.13);
+    box-shadow: 0 0 26px rgba(255, 235, 110, 0.98), inset 0 0 14px rgba(255, 250, 215, 0.6);
+  }
 }
 
 .sys-row {
@@ -410,6 +525,18 @@ body.rumble-heavy .pad-stage {
   bottom: 13%;
   border-color: rgba(255, 225, 74, 0.75);
   color: #ffe875;
+}
+
+.cue-super.ready {
+  background: linear-gradient(180deg, #f3b52c, #b8680e);
+  border-color: #fff6c2;
+  color: #160c02;
+  animation: superReadyPulse 0.95s ease-in-out infinite;
+}
+
+.diamond.super-ready .btn-left,
+.diamond.super-ready .btn-bottom {
+  box-shadow: 0 7px 0 #4d2805, 0 0 24px rgba(255, 225, 74, 0.62), inset 0 2px 0 rgba(255, 255, 255, 0.28);
 }
 
 .cue-roll {

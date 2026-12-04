@@ -7,6 +7,43 @@ export { LAYERS };
 
 const TILED_WORLD_LAYERS = new Set(["street", "fences", "cables"]);
 const CHAPTER_LAMP_ALPHA = { 1: 0.95, 2: 1.32, 3: 0.72 };
+const BIRD_COUNT = 5;
+const SMOKE_WISPS_PER_STALL = 12;
+const MOTHS_PER_LAMP = 3;
+
+function makeBirdGraphic() {
+  const g = new Graphics();
+  // Stylized distant swallow/pigeon silhouette (wing flap animated via scale.y -> zero re-tessellation)
+  g.moveTo(-9, 2.5).quadraticCurveTo(-4.5, -5.5, 0, -1).quadraticCurveTo(4.5, -5.5, 9, 2.5)
+    .stroke({ width: 2.1, color: 0x160d22, cap: "round" });
+  return g;
+}
+
+function makeSmokeWisp() {
+  const g = new Graphics();
+  g.circle(0, 0, 14).fill({ color: 0xffffff, alpha: 0.24 });
+  g.circle(5, -3, 9).fill({ color: 0xffffff, alpha: 0.2 });
+  return g;
+}
+
+function makeGrillGlow() {
+  const g = new Graphics();
+  g.ellipse(0, 0, 26, 22).fill({ color: 0xff9b3a, alpha: 0.14 });
+  g.ellipse(0, 2, 14, 14).fill({ color: 0xffcc68, alpha: 0.22 });
+  g.blendMode = "add";
+  return g;
+}
+
+function makeSkyFlash() {
+  const g = new Graphics();
+  g.rect(0, 0, W, 190).fill({ color: 0xffffff, alpha: 0.55 });
+  g.rect(0, 190, W, 130).fill({ color: 0xffffff, alpha: 0.28 });
+  g.rect(0, 320, W, 110).fill({ color: 0xffffff, alpha: 0.1 });
+  g.blendMode = "add";
+  g.alpha = 0;
+  g.visible = false;
+  return g;
+}
 
 // Measured lit window patches in anchor-relative coords [dx, dy, w, h, color]
 // Derived from assets/textures/buildings/building_0..8.png for warm Chapter 2 (Night) glow.
@@ -85,7 +122,30 @@ export class BackgroundView {
 
     this.sky = new Sprite(tex.sky);
     this.far = new Sprite(tex.far);
+    this.skyFx = new Container();
     this.mid = new Sprite(tex.mid);
+
+    this.skyFlash = makeSkyFlash();
+    this.skyFlashTimer = 0;
+    this.skyFlashMax = 1;
+    this.skyFlashPeak = 0;
+    this.skyFx.addChild(this.skyFlash);
+
+    this.birds = [];
+    for (let i = 0; i < BIRD_COUNT; i++) {
+      const g = makeBirdGraphic();
+      this.skyFx.addChild(g);
+      this.birds.push({
+        g,
+        x: (i / BIRD_COUNT) * (W + 160) - 60 + Math.random() * 70,
+        baseY: 82 + (i % 3) * 32 + Math.random() * 18,
+        speed: 0.42 + Math.random() * 0.26,
+        scale: 0.8 + (i % 3) * 0.22,
+        flapPhase: Math.random() * Math.PI * 2,
+        flapRate: 0.12 + Math.random() * 0.05,
+        bobPhase: Math.random() * Math.PI * 2,
+      });
+    }
 
     this.scenery = new Container();
     this.street = new TilingSprite({ texture: tex.street, width: WORLD_W, height: tex.street.height });
@@ -94,19 +154,23 @@ export class BackgroundView {
     this.buildingLayer = new Container();
     this.nightWindowLayer = new Container();
     this.nightWindowLayer.alpha = 0;
+    this.smokeLayer = new Container();
     this.lampGlowLayer = new Container();
     this.cables = new TilingSprite({ texture: tex.cables, width: WORLD_W, height: tex.cables.height });
     this.scenery.addChild(
       this.street, this.fences, this.groundShadow,
-      this.buildingLayer, this.nightWindowLayer, this.lampGlowLayer, this.cables,
+      this.buildingLayer, this.nightWindowLayer, this.smokeLayer, this.lampGlowLayer, this.cables,
     );
 
     this.fore = new TilingSprite({ texture: tex.fore, width: W, height: tex.fore.height });
 
     this.buildings = [];
+    this.smokeWisps = [];
+    this.grillGlows = [];
     this.propsList = [];
     this.lampXs = [];
     this.lampGlows = [];
+    this.lampMoths = [];
     this.actorsRef = null;
     this.skipInteractiveBins = true;
     this.camX = 0;
@@ -155,6 +219,9 @@ export class BackgroundView {
     const textures = textureManager.textures.buildings;
     for (const sprite of this.buildings) sprite.destroy();
     for (const w of this.nightWindowLayer.removeChildren()) if (!w.destroyed) w.destroy();
+    for (const s of this.smokeLayer.removeChildren()) if (!s.destroyed) s.destroy();
+    this.smokeWisps = [];
+    this.grillGlows = [];
 
     this.buildings = this.level.buildings.map((b) => {
       const texIdx = b.texture % textures.length;
@@ -176,6 +243,34 @@ export class BackgroundView {
         g.blendMode = "add";
         this.nightWindowLayer.addChild(g);
       }
+
+      // Building 1 is the Kond Shawarma / Mangal stall: add flickering grill glow & rising smoke plume
+      if (b.visible && texIdx === 1) {
+        const grillX = b.x + 62 * b.scaleX;
+        const grillY = b.y - 54 * b.scaleY;
+        const glow = makeGrillGlow();
+        glow.position.set(grillX, grillY);
+        glow.scale.set(b.scaleX * 0.9, b.scaleY * 0.9);
+        this.smokeLayer.addChild(glow);
+        this.grillGlows.push({ g: glow, phase: Math.random() * Math.PI * 2 });
+
+        const ventX = b.x + 86 * b.scaleX;
+        const ventY = b.y - 88 * b.scaleY;
+        for (let i = 0; i < SMOKE_WISPS_PER_STALL; i++) {
+          const wisp = makeSmokeWisp();
+          this.smokeLayer.addChild(wisp);
+          this.smokeWisps.push({
+            g: wisp,
+            originX: ventX,
+            originY: ventY,
+            age: (i / SMOKE_WISPS_PER_STALL) * 140,
+            maxAge: 120 + Math.random() * 45,
+            driftX: 0.18 + Math.random() * 0.14,
+            riseY: 0.55 + Math.random() * 0.25,
+            phase: Math.random() * Math.PI * 2,
+          });
+        }
+      }
       return sprite;
     });
   }
@@ -189,6 +284,7 @@ export class BackgroundView {
     }
     for (const g of this.lampGlowLayer.removeChildren()) if (!g.destroyed) g.destroy();
     this.lampGlows = [];
+    this.lampMoths = [];
 
     this.propsList = this.level.props
       .filter((cfg) => !(this.skipInteractiveBins && cfg.type === "bin"))
@@ -202,6 +298,21 @@ export class BackgroundView {
         glow = makeLampGlow();
         this.lampGlowLayer.addChild(glow);
         this.lampGlows.push(glow);
+        for (let m = 0; m < MOTHS_PER_LAMP; m++) {
+          const mg = new Graphics();
+          mg.circle(0, 0, 1.35).fill(0xfff5d4);
+          mg.blendMode = "add";
+          this.lampGlowLayer.addChild(mg);
+          this.lampMoths.push({
+            g: mg,
+            propCfg: cfg,
+            rx: 10 + Math.random() * 14,
+            ry: 6 + Math.random() * 10,
+            fx: 0.065 + Math.random() * 0.04,
+            fy: 0.09 + Math.random() * 0.055,
+            phase: Math.random() * Math.PI * 2,
+          });
+        }
       } else if (cfg.type === "lada") {
         carLights = makeCarLights();
         actors.addChild(carLights);
@@ -251,7 +362,18 @@ export class BackgroundView {
     return true;
   }
 
-  /** Gentle chapter-aware street-lamp glow, night window glow, and parked-car suspension/alarm animation. */
+  /** Triggers a dramatic atmospheric sky flash (boss arrival, enrage, or Lightning Super). */
+  triggerSkyFlash(color = 0xffe49c, strength = 0.52, duration = 26) {
+    if (!this.skyFlash || this.skyFlash.destroyed) return;
+    this.skyFlash.tint = color;
+    this.skyFlashPeak = Math.max(this.skyFlashPeak * 0.5, strength);
+    this.skyFlashMax = Math.max(8, duration);
+    this.skyFlashTimer = this.skyFlashMax;
+    this.skyFlash.visible = true;
+    this.skyFlash.alpha = this.skyFlashPeak;
+  }
+
+  /** Gentle chapter-aware street-lamp glow, moths, mangal smoke, birds, sky flash, and Lada alarm. */
   update(dt, chapter = 1) {
     this.animTime += dt;
     const base = CHAPTER_LAMP_ALPHA[chapter] ?? 0.95;
@@ -262,8 +384,74 @@ export class BackgroundView {
       }
     }
 
-    // Warm glowing windows fade in smoothly during Chapter 2 (Night)
-    const targetWinAlpha = chapter === 2 ? 0.85 : (chapter === 1 ? 0.16 : 0.0);
+    // Nocturnal moths orbiting hanging street lanterns (brightest in Chapter 2 Night & Chapter 3 Gorge)
+    const mothVis = chapter === 2 ? 0.85 : (chapter === 3 ? 0.62 : 0.35);
+    for (const m of this.lampMoths) {
+      if (m.g.destroyed) continue;
+      const t = this.animTime;
+      const cx = m.propCfg.x;
+      const cy = m.propCfg.y - 133 * m.propCfg.scale;
+      m.g.position.set(
+        cx + Math.sin(t * m.fx + m.phase) * m.rx,
+        cy + Math.cos(t * m.fy + m.phase * 1.3) * m.ry,
+      );
+      m.g.alpha = mothVis * (0.45 + 0.55 * (0.5 + 0.5 * Math.sin(t * 0.28 + m.phase)));
+    }
+
+    // Warm rising shawarma/mangal smoke plumes + flickering grill glow in Kond Market
+    const smokeColor = chapter === 2 ? 0xe6d4be : 0xf7e9d6;
+    const smokeAlphaMul = chapter === 2 ? 0.68 : 0.52;
+    for (const gl of this.grillGlows) {
+      if (!gl.g.destroyed) {
+        const chMul = chapter === 2 ? 1.25 : 0.85;
+        gl.g.alpha = chMul * (0.78 + 0.22 * Math.sin(this.animTime * 0.14 + gl.phase));
+      }
+    }
+    for (const w of this.smokeWisps) {
+      if (w.g.destroyed) continue;
+      w.age += dt;
+      if (w.age >= w.maxAge) w.age %= w.maxAge;
+      const p = w.age / w.maxAge;
+      const sway = Math.sin(w.age * 0.055 + w.phase) * (5 + p * 14);
+      w.g.position.set(w.originX + w.driftX * w.age + sway, w.originY - w.riseY * w.age);
+      w.g.scale.set(0.45 + p * 1.65, 0.4 + p * 1.3);
+      w.g.tint = smokeColor;
+      const env = p < 0.16 ? p / 0.16 : Math.max(0, 1 - (p - 0.16) / 0.84);
+      w.g.alpha = env * smokeAlphaMul;
+    }
+
+    // Distant twilight/dawn bird flock gliding behind Kond roofs (fades gently at deep night)
+    const birdAlpha = chapter === 2 ? 0.1 : (chapter === 3 ? 0.65 : 0.82);
+    for (const b of this.birds) {
+      if (b.g.destroyed) continue;
+      b.x += b.speed * dt;
+      if (b.x > W + 40) {
+        b.x = -30 - Math.random() * 50;
+        b.baseY = 82 + Math.random() * 88;
+      }
+      b.flapPhase += b.flapRate * dt;
+      b.bobPhase += 0.032 * dt;
+      b.g.position.set(b.x, b.baseY + Math.sin(b.bobPhase) * 6);
+      const wing = Math.sin(b.flapPhase);
+      b.g.scale.set(b.scale, b.scale * (0.28 + 0.72 * Math.abs(wing)) * (wing >= 0 ? 1 : -0.65));
+      b.g.alpha = birdAlpha;
+    }
+
+    // Dramatic sky lightning / boss aura flash decay
+    if (this.skyFlash && !this.skyFlash.destroyed && this.skyFlashTimer > 0) {
+      this.skyFlashTimer = Math.max(0, this.skyFlashTimer - dt);
+      const frac = this.skyFlashTimer / this.skyFlashMax;
+      // Double-strobe envelope near peak for crisp lightning feel
+      const strobe = frac > 0.72 ? (0.7 + 0.3 * Math.sin(frac * 45)) : 1;
+      this.skyFlash.alpha = this.skyFlashPeak * frac * frac * strobe;
+      if (this.skyFlashTimer <= 0) {
+        this.skyFlash.visible = false;
+        this.skyFlashPeak = 0;
+      }
+    }
+
+    // Warm glowing windows fade in smoothly during Chapter 2 (Night) with subtle home life breathe
+    const targetWinAlpha = chapter === 2 ? (0.83 + 0.05 * Math.sin(this.animTime * 0.03)) : (chapter === 1 ? 0.16 : 0.0);
     const ease = Math.min(1, 0.08 * dt);
     this.nightWindowLayer.alpha += (targetWinAlpha - this.nightWindowLayer.alpha) * ease;
 

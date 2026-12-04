@@ -1,11 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  MSG_STATE, MSG_PONG, MSG_RUMBLE, MSG_STATUS,
+  MSG_STATE, MSG_PONG, MSG_RUMBLE, MSG_STATUS, MSG_TELEMETRY,
   CODE_TO_BIT, encodePadState, decodePadState, encodePing, decodePingTime,
-  encodeRumble, maskToCodes, codesToMask,
+  encodeRumble, encodeTelemetry, decodeTelemetry, maskToCodes, codesToMask,
 } from "../../src/core/padProtocol.js";
 import { InputManager } from "../../src/core/InputManager.js";
+import { RemoteGamepad } from "../../src/core/RemoteGamepad.js";
 import { encodeQr, renderQrSvg, renderQrTerminal } from "../../scripts/qr.mjs";
 import { generateRoomCode, normalizeRoomCode, buildPadUrl, signalTopicFor, extractRoomFromQr } from "../../src/core/padRtc.js";
 import { startPadServer } from "../../scripts/pad_server.mjs";
@@ -159,4 +160,86 @@ test("padRtc builds clean room codes, signaling topics, and scannable QR URLs fo
   assert.deepEqual(extractRoomFromQr("k7m 4p2"), { mode: "webrtc", roomCode: "K7M4P2" });
   assert.deepEqual(extractRoomFromQr("http://192.168.10.29:8125/pad/"), { mode: "lan", url: "http://192.168.10.29:8125/pad/" });
   assert.equal(extractRoomFromQr("https://example.com/unrelated"), null);
+});
+
+test("padProtocol encodes and decodes live 6-byte HUD telemetry packets", () => {
+  const buf = encodeTelemetry({
+    hpPct: 24.4,
+    superPct: 100,
+    weaponKind: "pistol",
+    weaponCount: 4,
+    inGame: true,
+    grabbing: true,
+    parryActive: true,
+  });
+  assert.equal(buf.length, 6);
+  assert.equal(buf[0], MSG_TELEMETRY);
+  assert.deepEqual(decodeTelemetry(buf), {
+    hpPct: 24,
+    superPct: 100,
+    weaponKind: "pistol",
+    weaponCount: 4,
+    inGame: true,
+    lowHp: true,
+    superReady: true,
+    grabbing: true,
+    parryActive: true,
+  });
+
+  // Unarmed / title screen resets cleanly and invalid buffers return null
+  const idle = decodeTelemetry(encodeTelemetry({ inGame: false, hpPct: 100, superPct: 0 }));
+  assert.equal(idle.inGame, false);
+  assert.equal(idle.weaponKind, null);
+  assert.equal(idle.lowHp, false);
+  assert.equal(idle.superReady, false);
+  assert.equal(decodeTelemetry(new Uint8Array([MSG_TELEMETRY, 1, 2])), null);
+});
+
+test("pad_server relays and caches live telemetry, and RemoteGamepad rewrites localhost QR to LAN URL", async () => {
+  const srv = await startPadServer({ port: 0, host: "127.0.0.1" });
+  const base = `ws://127.0.0.1:${srv.port}/ws`;
+  const host = new WebSocket(`${base}?role=host`);
+  host.binaryType = "arraybuffer";
+  await waitOpen(host);
+
+  // Send telemetry BEFORE a phone joins; late-joining phone receives cached snapshot after MSG_STATUS
+  const sample = encodeTelemetry({ hpPct: 68, superPct: 100, weaponKind: "lid", weaponCount: 2, inGame: true });
+  host.send(sample);
+  await new Promise((r) => setTimeout(r, 30));
+
+  const pad = new WebSocket(`${base}?role=pad`);
+  pad.binaryType = "arraybuffer";
+  const inbox = [];
+  const gotTwo = new Promise((resolve) => {
+    pad.addEventListener("message", (ev) => {
+      inbox.push(new Uint8Array(ev.data));
+      if (inbox.length >= 2) resolve();
+    });
+  });
+  await waitOpen(pad);
+  await gotTwo;
+  assert.deepEqual([...inbox[0]], [MSG_STATUS, 1]);
+  assert.equal(inbox[1][0], MSG_TELEMETRY);
+  assert.equal(decodeTelemetry(inbox[1]).superReady, true);
+  assert.equal(decodeTelemetry(inbox[1]).weaponKind, "lid");
+
+  // Health endpoint grants loopback CORS for the local dev server
+  const healthRes = await fetch(`http://127.0.0.1:${srv.port}/health`, {
+    headers: { Origin: "http://127.0.0.1:8124" },
+  });
+  assert.equal(healthRes.headers.get("access-control-allow-origin"), "http://127.0.0.1:8124");
+
+  // RemoteGamepad smart localhost QR rewrite: swaps 127.0.0.1 -> LAN IP when pad_server is online
+  const rg = new RemoteGamepad(new InputManager(null), { autoConnectLocal: false });
+  rg.rtcHost = { roomCode: "K7M4P2", pairUrl: "http://127.0.0.1:8124/pad/?r=K7M4P2", state: "waiting", connected: false, destroy() {} };
+  assert.equal(rg.getPairInfo().isLocalOnly, true);
+  rg.lanUrl = "http://192.168.15.85:8125/pad/";
+  const upgraded = rg.getPairInfo();
+  assert.equal(upgraded.isLocalOnly, false);
+  assert.equal(upgraded.pairUrl, "http://192.168.15.85:8125/pad/?r=K7M4P2");
+  rg.destroy();
+
+  pad.close();
+  host.close();
+  await srv.close();
 });

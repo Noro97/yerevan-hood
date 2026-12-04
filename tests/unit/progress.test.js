@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { loadProgress, recordRun, setDifficulty, unlockChapter } from "../../src/core/progress.js";
-import { computeRunRank } from "../../src/models/GameModel.js";
+import { loadProgress, recordRun, recordBossRush, setDifficulty, unlockChapter } from "../../src/core/progress.js";
+import { computeRunRank, formatSpeedrunTime } from "../../src/models/GameModel.js";
 
 function memoryStorage() {
   const map = new Map();
@@ -13,7 +13,7 @@ function memoryStorage() {
 
 test("loadProgress returns clean defaults on empty or corrupt storage", () => {
   const s = memoryStorage();
-  const expected = { highScores: [], unlockedChapter: 1, campaignCleared: false, difficulty: "normal" };
+  const expected = { highScores: [], unlockedChapter: 1, campaignCleared: false, difficulty: "normal", bossRushBest: {} };
   assert.deepEqual(loadProgress(s), expected);
   s.setItem("yerevan-hood.progress", "{not-json");
   assert.deepEqual(loadProgress(s), expected);
@@ -81,4 +81,31 @@ test("unlockChapter monotonically unlocks chapters 1 through 3", () => {
   assert.equal(unlockChapter(2, s).unlockedChapter, 2);
   assert.equal(unlockChapter(1, s).unlockedChapter, 2);
   assert.equal(unlockChapter(9, s).unlockedChapter, 3);
+});
+
+test("recordBossRush persists fastest time per difficulty and formatSpeedrunTime formats M:SS.d", () => {
+  assert.equal(formatSpeedrunTime(0), "0:00.0");
+  assert.equal(formatSpeedrunTime(3660), "1:01.0");
+  assert.equal(formatSpeedrunTime(5058), "1:24.3");
+
+  const s = memoryStorage();
+  const r1 = recordBossRush({ elapsedFrames: 5400, score: 2100, rank: "A", difficulty: "normal" }, s);
+  assert.equal(r1.isNewTimeBest, true);
+  assert.equal(r1.progress.bossRushBest.normal.timeTenths, 900);
+
+  // Slower run does not overwrite personal best
+  const slower = recordBossRush({ elapsedFrames: 6000, score: 2600, rank: "S", difficulty: "normal" }, s);
+  assert.equal(slower.isNewTimeBest, false);
+  assert.equal(slower.progress.bossRushBest.normal.timeTenths, 900);
+
+  // Faster run overwrites personal best; separate difficulties track independently
+  const faster = recordBossRush({ elapsedFrames: 4230, score: 2400, rank: "S", difficulty: "normal" }, s);
+  assert.equal(faster.isNewTimeBest, true);
+  assert.equal(faster.progress.bossRushBest.normal.timeTenths, 705);
+  assert.equal(faster.progress.bossRushBest.normal.rank, "S");
+
+  const hard = recordBossRush({ elapsedFrames: 5100, score: 3100, rank: "S", difficulty: "hard" }, s);
+  assert.equal(hard.isNewTimeBest, true);
+  assert.equal(hard.progress.bossRushBest.normal.timeTenths, 705);
+  assert.equal(hard.progress.bossRushBest.hard.timeTenths, 850);
 });

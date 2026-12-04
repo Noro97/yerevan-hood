@@ -5,7 +5,7 @@ import { W, H, WORLD_W, BASE_SPEED, WEAPONS, STORY, CHAPTERS, chapterOf, zoneFor
 import { BOSS_SPECIAL, getDifficulty } from "../data/combat.js";
 import { sfx } from "../core/SoundManager.js";
 import { rng } from "../core/Random.js";
-import { loadProgress, recordRun, unlockChapter } from "../core/progress.js";
+import { loadProgress, recordRun, recordBossRush, unlockChapter } from "../core/progress.js";
 import { t, bossLabel, setLang, onLangChange } from "../core/i18n.js";
 import { GameModel, computeRunRank } from "../models/GameModel.js";
 import { FighterModel, assignAttackSlots } from "../models/FighterModel.js";
@@ -14,7 +14,7 @@ import { BinModel } from "../models/BinModel.js";
 import { PickupModel } from "../models/PickupModel.js";
 import { BackgroundView } from "../views/BackgroundView.js";
 import level from "../data/level.js";
-import { bossNameFor, buildWaveQueue } from "../data/enemies.js";
+import { bossNameFor, buildWaveQueue, BOSS_RUSH_WAVES, bossRushWaveFor, buildBossRushQueue } from "../data/enemies.js";
 import { FighterView } from "../views/FighterView.js";
 import { CrateView } from "../views/CrateView.js";
 import { BinView } from "../views/BinView.js";
@@ -41,10 +41,11 @@ const ENTITY_KINDS = {
 };
 
 export class GameplayScene extends Scene {
-  /** @param {{ studio?: boolean, startChapter?: number, difficulty?: string }} options studio: no story or wave progression */
-  constructor({ studio = false, startChapter = 1, difficulty = null } = {}) {
+  /** @param {{ studio?: boolean, startChapter?: number, difficulty?: string, bossRush?: boolean }} options studio: no story or wave progression */
+  constructor({ studio = false, startChapter = 1, difficulty = null, bossRush = false } = {}) {
     super();
     this.studio = studio;
+    this.bossRush = Boolean(bossRush);
     this.startChapter = Math.max(1, Math.min(3, startChapter));
     this.difficulty = studio ? (difficulty ?? "normal") : (difficulty ?? loadProgress().difficulty);
     this.app = null;
@@ -87,6 +88,9 @@ export class GameplayScene extends Scene {
       popup: (x, y, text, color, size) => this.spawnPopup(x, y, text, color, size),
       sound: (name, arg) => {
         sfx[name](arg);
+        if (name === "super") {
+          this.bg?.triggerSkyFlash(0xffe878, 0.58, 24);
+        }
         if (name === "heavyHit" || name === "comboFinisher" || name === "grabThrow" || name === "bowling" || name === "binKick" || name === "gunshot" || name === "hurt") {
           this.app?.remotePad?.rumble(1);
         } else if (name === "ko" || name === "koSlowMo" || name === "super" || name === "enrageRoar" || name === "parry") {
@@ -106,7 +110,7 @@ export class GameplayScene extends Scene {
     this.hitstop = 0;
 
     this.bg = new BackgroundView();
-    this.addChild(this.bg.sky, this.bg.far, this.bg.mid);
+    this.addChild(this.bg.sky, this.bg.far, this.bg.skyFx, this.bg.mid);
 
     this.world = new Container();
     this.actors = new Container();
@@ -171,7 +175,10 @@ export class GameplayScene extends Scene {
     this.offPad?.();
     this.offPad = null;
     document.removeEventListener("visibilitychange", this.onVisibility);
-    if (!this.studio) sfx.stopMusic();
+    if (!this.studio) {
+      sfx.stopMusic();
+      sfx.stopAmbience();
+    }
     this.particles?.destroy();
     super.onExit();
   }
@@ -303,7 +310,7 @@ export class GameplayScene extends Scene {
   }
 
   spawnPlayer() {
-    const startHp = 100 + (this.startChapter - 1) * 10;
+    const startHp = this.bossRush ? 120 : 100 + (this.startChapter - 1) * 10;
     this.playerModel = new FighterModel({
       x: 300,
       y: 460,
@@ -372,8 +379,9 @@ export class GameplayScene extends Scene {
     this.spawnPlayer();
 
     this.game.reset(this.difficulty);
+    this.game.bossRush = this.bossRush;
     this.lastRunMeta = null;
-    this.lockZone(zoneForChapter(this.startChapter), { placePlayer: true });
+    this.lockZone(zoneForChapter(this.bossRush ? 1 : this.startChapter), { placePlayer: true });
     this.paused = false;
     this.skipHold = 0;
     this.walkDustTimer = 0;
@@ -381,14 +389,19 @@ export class GameplayScene extends Scene {
     this.overlay.hide();
     this.hud?.setObjective("");
     this.hud?.setEdgeIndicators(0, 0);
-    this.setChapterMood(this.startChapter);
+    this.setChapterMood(this.bossRush ? 1 : this.startChapter);
     sfx.setMusicPaused(false);
-    sfx.startMusic(this.startChapter);
 
-    if (this.startChapter > 1) {
-      this.beginWave((this.startChapter - 1) * 3 + 1);
+    if (this.bossRush) {
+      sfx.startMusic("boss");
+      this.beginBossRushRound(1);
     } else {
-      this.showDialogue(STORY.intro, () => this.beginWave(1));
+      sfx.startMusic(this.startChapter);
+      if (this.startChapter > 1) {
+        this.beginWave((this.startChapter - 1) * 3 + 1);
+      } else {
+        this.showDialogue(STORY.intro, () => this.beginWave(1));
+      }
     }
   }
 
@@ -428,6 +441,31 @@ export class GameplayScene extends Scene {
     this.playerModel?.resetSprint();
     this.game.mode = "dialogue";
     this.dialogue.show(lines, onDone);
+  }
+
+  /** Starts Boss Rush round 1..3 (Gago -> Mado -> Sev Vacho) in each boss's signature Kond zone. */
+  beginBossRushRound(round) {
+    const cleanRound = Math.max(1, Math.min(BOSS_RUSH_WAVES.length, round));
+    const wave = bossRushWaveFor(cleanRound);
+    this.game.bossRushRound = cleanRound;
+    this.game.wave = wave;
+    for (const kind of ["bullet", "throw", "crate", "pickup"]) this.despawnAll(kind);
+    const zone = zoneForChapter(cleanRound);
+    this.lockZone(zone, { placePlayer: true });
+    if (cleanRound > 1) {
+      const pt = this.nudgeOutOfObstacles(zone.spawnX + 86, 460, 12, 8);
+      this.spawnPickup(pt.x, pt.y, "shawarma");
+    }
+    this.setChapterMood(cleanRound);
+    if (!this.studio) sfx.startMusic("boss");
+
+    this.game.mode = "banner";
+    this.game.bannerTimer = 65;
+    const boss = this.bossNameFor(wave);
+    const bossId = wave === 3 ? "gago" : wave === 6 ? "mado" : "vacho";
+    const title = `${t("bossRushRound", { n: cleanRound })} · ${bossLabel(bossId, boss)}`;
+    this.hud.showBannerText(title, CHAPTERS[cleanRound], true);
+    sfx.wave();
   }
 
   beginWave(n) {
@@ -471,6 +509,11 @@ export class GameplayScene extends Scene {
   }
 
   fillSpawnQueue(n) {
+    if (this.game.bossRush) {
+      this.game.spawnQueue.push(...buildBossRushQueue(this.game.bossRushRound));
+      this.spawnCrates(1);
+      return;
+    }
     this.game.spawnQueue.push(...buildWaveQueue(n));
     this.spawnCrates(n);
   }
@@ -530,6 +573,9 @@ export class GameplayScene extends Scene {
     const paletteKey = cfg.paletteKey || (cfg.boss ? "boss" : cfg.gunner ? "gunner" : cfg.archetype === "shielder" ? "shielder" : "thug1");
     model.label = cfg.name || cfg.archetype || (cfg.gunner ? "gunner" : paletteKey);
     const view = new FighterView(paletteKey, false, scale, custom ? (model.bossName || "") : cfg.name);
+    if (model.bossId === "vacho" && !custom) {
+      this.bg?.triggerSkyFlash(0xff8a4c, 0.54, 34);
+    }
 
     if (custom && model.weapon) {
       view.setWeaponScale(model.weaponScale);
@@ -721,6 +767,7 @@ export class GameplayScene extends Scene {
   }
 
   setChapterMood(ch) {
+    if (!this.studio) sfx.startAmbience(ch);
     this.grade.reset();
     if (ch === 2) {
       this.moodTint.tint = 0x101a4a;
@@ -760,6 +807,15 @@ export class GameplayScene extends Scene {
       }
     }
     
+    if (this.game.bossRush) {
+      if (this.game.bossRushRound >= BOSS_RUSH_WAVES.length) {
+        this.showVictory();
+      } else {
+        this.beginBossRushRound(this.game.bossRushRound + 1);
+      }
+      return;
+    }
+
     const post = !this.game.endless && {
       3: STORY.post3,
       6: STORY.post6,
@@ -776,7 +832,9 @@ export class GameplayScene extends Scene {
   }
 
   buildRunSummary(victory) {
-    const wave = Math.max(1, this.game.wave || 1);
+    const wave = this.game.bossRush
+      ? Math.max(1, (this.game.bossRushRound || 1) * 3)
+      : Math.max(1, this.game.wave || 1);
     const grade = computeRunRank({
       score: this.game.score,
       wave,
@@ -784,20 +842,34 @@ export class GameplayScene extends Scene {
       difficulty: this.game.difficulty,
       stats: this.game.stats,
     });
-    const saved = !this.studio
-      ? recordRun({
-        score: this.game.score,
-        wave,
-        victory,
-        rank: grade.rank,
-        difficulty: this.game.difficulty,
-      })
-      : null;
+    let saved = null;
+    if (!this.studio) {
+      if (this.game.bossRush) {
+        saved = victory
+          ? recordBossRush({
+            elapsedFrames: this.game.stats.elapsedFrames,
+            score: this.game.score,
+            rank: grade.rank,
+            difficulty: this.game.difficulty,
+          })
+          : { progress: loadProgress(), isNewTimeBest: false };
+      } else {
+        saved = recordRun({
+          score: this.game.score,
+          wave,
+          victory,
+          rank: grade.rank,
+          difficulty: this.game.difficulty,
+        });
+      }
+    }
     this.lastRunMeta = {
       ...(saved ?? {}),
       grade,
       stats: { ...this.game.stats },
       difficulty: this.game.difficulty,
+      bossRush: this.game.bossRush,
+      bossRushRound: this.game.bossRushRound,
     };
     return this.lastRunMeta;
   }
@@ -917,6 +989,12 @@ export class GameplayScene extends Scene {
 
       if (this.hitstop > 0) {
         this.hitstop -= dt;
+        if (this.playerModel && this.playerView) {
+          this.playerView.applyHitstopShake(this.hitstop, this.playerModel);
+        }
+        for (const e of this.enemies) {
+          this.enemyViews.get(e)?.applyHitstopShake(this.hitstop, e);
+        }
       } else {
         let simDt = dt;
         if (this.game.koSlowMo > 0) {
@@ -1114,6 +1192,7 @@ export class GameplayScene extends Scene {
             e.power *= 1.3;
             this.game.shake = 10;
             this.spawnPopup(e.x, e.y - 120 * e.scaleF, t("enraged"), 0xff6a5e, 18);
+            this.bg?.triggerSkyFlash(0xff5a3c, 0.48, 28);
             sfx.enrageRoar();
             this.app?.remotePad?.rumble(2);
           }
@@ -1208,6 +1287,20 @@ export class GameplayScene extends Scene {
       sfx.startMusic(desiredTrack);
     }
     this.hud.updateView(this.game, this.playerModel, boss, dt);
+    if (!this.studio && this.app?.remotePad) {
+      const pm = this.playerModel;
+      const w = pm?.weapon;
+      const inGame = this.game.mode === "playing" || this.game.mode === "banner";
+      this.app.remotePad.sendTelemetry({
+        hpPct: pm && pm.maxHp > 0 ? (Math.max(0, pm.hp) / pm.maxHp) * 100 : 0,
+        superPct: this.game.super || 0,
+        weaponKind: w?.kind ?? null,
+        weaponCount: w ? (w.def?.melee ? w.uses : w.ammo) : 0,
+        inGame,
+        grabbing: Boolean(pm?.state === "grab"),
+        parryActive: Boolean(pm?.isParrying?.()),
+      });
+    }
     this.overlay.updateView(this.frame, this.game.mode);
   }
 

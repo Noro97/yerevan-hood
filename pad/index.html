@@ -31,12 +31,21 @@
       </form>
     </div>
 
-    <!-- Slim Top Center Status & System Bar -->
+    <!-- Slim Top Center Status, Live Game HUD & System Bar -->
     <header class="top-strip">
       <div id="conn-pill" class="conn-pill offline">
         <span class="led"></span>
         <span id="conn-text">OFFLINE</span>
         <span id="ping-pill" class="ping-ms">-- ms</span>
+      </div>
+      <div id="pad-hud" class="pad-hud" hidden aria-live="off">
+        <div id="pad-hp" class="pad-meter hp" title="HP">
+          <div id="pad-hp-fill" class="pad-meter-fill"></div>
+        </div>
+        <div id="pad-super" class="pad-meter super" title="Super">
+          <div id="pad-super-fill" class="pad-meter-fill"></div>
+        </div>
+        <span id="pad-wpn" class="pad-wpn" hidden></span>
       </div>
       <div class="sys-row">
         <button type="button" class="sys-btn" data-code="KeyR" data-title-key="touchRestart">↺</button>

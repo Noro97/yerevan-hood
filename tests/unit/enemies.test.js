@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { rng } from "../../src/core/Random.js";
 import { CHARACTERS } from "../../src/core/Constants.js";
-import { BOSSES, STUDIO_ENEMIES, bossNameFor, buildWaveQueue } from "../../src/data/enemies.js";
+import { BOSSES, BOSS_RUSH_WAVES, STUDIO_ENEMIES, bossNameFor, bossRushWaveFor, buildBossRushQueue, buildWaveQueue } from "../../src/data/enemies.js";
 
 test("bossNameFor maps campaign and endless boss waves", () => {
   assert.equal(bossNameFor(1), null);
@@ -45,4 +45,21 @@ test("STUDIO_ENEMIES presets reference valid character textures and share BOSSES
   assert.deepEqual(STUDIO_ENEMIES.Gago, BOSSES[3]);
   assert.deepEqual(STUDIO_ENEMIES.Mado, BOSSES[6]);
   assert.deepEqual(STUDIO_ENEMIES.Vacho, BOSSES[9]);
+});
+
+test("buildBossRushQueue builds pure 1v1 boss duels for Gago -> Mado -> Sev Vacho", () => {
+  assert.deepEqual(BOSS_RUSH_WAVES, [3, 6, 9]);
+  assert.equal(bossRushWaveFor(1), 3);
+  assert.equal(bossRushWaveFor(2), 6);
+  assert.equal(bossRushWaveFor(3), 9);
+
+  const q1 = buildBossRushQueue(1);
+  const q2 = buildBossRushQueue(2);
+  const q3 = buildBossRushQueue(3);
+  assert.equal(q1.length, 1);
+  assert.equal(q2.length, 1);
+  assert.equal(q3.length, 1);
+  assert.equal(q1[0].bossId, "gago");
+  assert.equal(q2[0].bossId, "mado");
+  assert.equal(q3[0].bossId, "vacho");
 });

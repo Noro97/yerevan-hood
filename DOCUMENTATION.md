@@ -60,8 +60,8 @@ Each chapter shifts the lighting mood (dusk → night → dawn).
   LB/LT super, Start pause, Select restart.
 - **Wireless Phone Gamepad (Zero-Server WebRTC P2P + Local LAN `npm run pad`):**
   - The game itself (`index.html`) targets **desktop browsers only** (no on-screen mobile touch overlay).
-  - **Online WebRTC P2P & iPhone Home Screen PWA (`src/core/padRtc.js`, `src/core/qr.js`, `pad/`):** Clicking **`📱 PHONE PAD`** (or pressing `P`) on the Title or Pause screen renders an in-game scannable Retina QR code (`encodeQr` ISO/IEC 18004) and a persistent personal 6-character room code (with a `↻` rotate button). Scanning opens `/pad/?r=CODE`, or save `/pad/` to the iPhone Home Screen via **Share → Add to Home Screen** (crisp `180×180`/`512×512` PNG icons): **Hood Pad** includes a **built-in rear-camera QR scanner** (`📷 QR` using native `BarcodeDetector` with lazy `jsqr@1.4.0` fallback for iOS Safari, kept unrotated outside `#pad-stage`) that pairs directly inside the fullscreen PWA without ever opening Safari, and persists the paired room code in `localStorage` for zero-tap auto-reconnect on future sessions. Uses a 2-message bundled-ICE Offer/Answer exchange (`ntfy.sh` SSE+POST + `wss://tracker.openwebtorrent.com` fallback) upgrading to a direct **WebRTC DataChannel** (`ordered: true, maxRetransmits: 0`) carrying 4-byte binary `padProtocol.js` packets (~1–8 ms LAN Wi-Fi UDP). First-time desktop visitors trigger zero network requests until they open the pairing modal.
-  - **Local LAN Microservice (`npm run pad` → `scripts/pad_server.mjs`):** Optional offline local WebSocket bridge on port `8125` (`TCP_NODELAY`, terminal QR + `/pair` page) that auto-links silently when playing on `localhost` / `127.0.0.1`. Both transports are disabled in `?test` and Studio so replays remain 100% deterministic.
+  - **Online WebRTC P2P & iPhone Home Screen PWA (`src/core/padRtc.js`, `src/core/qr.js`, `pad/`):** Clicking **`📱 PHONE PAD`** (or pressing `P`) on the Title or Pause screen renders an in-game scannable Retina QR code (`encodeQr` ISO/IEC 18004) and a persistent personal 6-character room code (with a `↻` rotate button). Scanning opens `/pad/?r=CODE`, or save `/pad/` to the iPhone Home Screen via **Share → Add to Home Screen** (crisp `180×180`/`512×512` PNG icons): **Hood Pad** includes a **built-in rear-camera QR scanner** (`📷 QR` using native `BarcodeDetector` with lazy `jsqr@1.4.0` fallback for iOS Safari, kept unrotated outside `#pad-stage`) that pairs directly inside the fullscreen PWA without ever opening Safari, and persists the paired room code in `localStorage` for zero-tap auto-reconnect on future sessions. Uses a 2-message bundled-ICE Offer/Answer exchange (`ntfy.sh` SSE+POST + `wss://tracker.openwebtorrent.com` fallback) upgrading to a direct **WebRTC DataChannel** (`ordered: true, maxRetransmits: 0`) carrying 4-byte binary `padProtocol.js` control frames (~1–8 ms LAN Wi-Fi UDP) plus **6-byte live host→phone telemetry** (`MSG_TELEMETRY`: HP bar, Super bar, held weapon icon/count, glowing **`⚡ SUPER`** pulse at 100%, low-HP/last-charge alerts, and cyan parry-rim flash). First-time desktop visitors trigger zero network requests until they open the pairing modal.
+  - **Local LAN Microservice (`npm run pad` → `scripts/pad_server.mjs`):** Optional offline local WebSocket bridge on port `8125` (`TCP_NODELAY`, terminal QR + `/pair` page, cached telemetry relay) that auto-links silently when playing on `localhost` / `127.0.0.1` and automatically upgrades the in-game localhost QR to the Mac's LAN URL (or displays a local pairing hint when `pad_server` is offline). Both transports are disabled in `?test` and Studio so replays remain 100% deterministic.
 
 **Combo string & Combat 2.0:** `J·J·J` supports recovery **hit-cancels** (`ATTACKS.punch.cancelFrom`) into `punch → punch → hook`; holding a melee weapon applies its reach and adds the hook finisher bonus on the 3rd hit. Double-tapping left/right engages **sprint** (`RUN`, capped with Tan speed boost) and `run + J` launches a knockdown **Blitz** shoulder tackle. Walking unarmed into a standing enemy auto-clinches into a **grab** (`GRAB`), showing a contextual HUD prompt (`J` knees, `K` / `←J` bowling-pin shoulder throw through crowds).
 
@@ -87,20 +87,24 @@ weapon loses one use per swing however many enemies it hits.
   a steel-blue flash and a grey `-N ԿԼԱՆԿ!` popup (a passive block feeds no combo, score,
   or super). When Davo holds a **lid** and actively times a frontal **lid swing** (`J`,
   within `PARRY.swingWindow`) or **snap-turns** toward an incoming threat (`PARRY.turnWindow`),
-  he executes a **Perfect Parry**: 0 damage, 0 lid wear, `SCORE.parry` + super meter,
-  extended hit-stop, and cyan shockwave — **ricocheting enemy bullets back** (`2.5×` damage),
-  **deflecting enemy thrown bottles**, or **staggering melee attackers** wide open.
+  Davo flashes an icy-cyan steel parry gleam (`FighterView`) and executes a **Perfect Parry**:
+  0 damage, 0 lid wear, `SCORE.parry` + super meter, extended hit-stop, camera zoom punch,
+  and cyan shockwave — **ricocheting enemy bullets back** (`2.5×` damage), **deflecting enemy
+  thrown bottles**, or **staggering melee attackers** wide open.
 - **Feedback:** pooled impact sparks, expanding shockwave rings on heavy hits/finishers/supers,
   bouncing brass pistol casings, sheet-mode afterimages on `blitz`/`roll`/`super`, impact
-  puffs, hit-stop, **KO slow-mo** (`GameModel.koSlowMo`, `0.3×` time dilation + zoom punch on
-  final wave enemy and boss KOs), screen shake, and pooled floating damage numbers that stack
-  instead of overlapping.
+  puffs, hit-stop with purely visual target micro-shudder (`FighterView.applyHitstopShake`),
+  micro zoom-punch on combo finishers and perfect parries, **KO slow-mo** (`GameModel.koSlowMo`,
+  `0.3×` time dilation + zoom punch on final wave enemy and boss KOs), screen shake, and pooled
+  floating damage numbers that stack instead of overlapping.
 
 ### 3.2 Health & damage
-- Davo's HP bar and the top **boss health bar** both show a `dt`-independent trailing
-  **ghost bar** behind recent damage; Davo's HUD also displays a cached `res: 2` icon for
-  the held weapon alongside durability/ammo, and a contextual grab-clinch prompt while
-  holding an enemy.
+- Davo's HP bar and the top **boss health bar** (which animates an arcade left-to-right intro
+  charge whenever a new boss enters) both show a `dt`-independent trailing **ghost bar** behind
+  recent damage; Davo's HUD also displays a cached `res: 2` icon for the held weapon alongside
+  durability/ammo (pulsing red/gold with a dry `weaponLow` audio click on the final charge/round),
+  a live speedrun clock (`M:SS.d`) in **Boss Rush** mode (`Gago → Mado → Sev Vacho` with per-difficulty
+  best times in `progress.js`), and a contextual grab-clinch prompt while holding an enemy.
 - **Mercy invulnerability** after being hit and after getting up — prevents gang
   stun-locks. `FighterModel.vulnerable` gates all damage.
 - **Bosses** show a large named health bar at the top of the screen and **enrage at
@@ -251,12 +255,17 @@ A lightweight 2.5D model on `FighterModel`:
   14 pooled chapter-themed **ambient air motes** (dusk dust, night fireflies, dawn embers),
   cleaned up via `ParticleSystem.destroy()` on scene reset/exit.
 - **Per-chapter color grade** (`ColorMatrixFilter`) plus mood tint; warm lamp glow on
-  nearby fighters; landing squash-and-stretch; roll and super spin poses.
+  nearby fighters; **living Kond atmosphere** (`BackgroundView` + `ParticleSystem` — distant
+  dusk/dawn bird flock gliding behind Kond roofs, rising shawarma/mangal smoke plumes and
+  flickering grill glow in Chapter 2 Market, luminous nocturnal moths orbiting street lanterns,
+  chapter-tuned ambient dust/breeze motes, and dramatic additive sky flashes on Sev Vacho's
+  arrival, boss enrage, and Davo's Lightning Super); landing squash-and-stretch; roll and super
+  spin poses.
 
 ### 3.9 Audio
 `SoundManager` (singleton `sfx`) synthesizes every sound effect with oscillators and a
 cached filtered-noise buffer (`swing`, `hit`, `heavyHit`, `comboFinisher`, `woodHit`,
-`bottleHit`, `grab`, `grabThrow`, `grabBreak`, `bowling`, `binKick`, `clang`, `parry`,
+`bottleHit`, `grab`, `grabThrow`, `grabBreak`, `bowling`, `binKick`, `weaponLow`, `clang`, `parry`,
 `carAlarm`, `gunshot`, `crateBreak`, `glassBreak`, `coin`, `pickup`, `super`, `hurt`,
 `ko`, `koSlowMo`, `enrageRoar`, `wave`) plus five procedural WebAudio BGM grooves (`BGM_TRACKS`): three
 16-step chapter street tracks (dusk / night / dawn with an **Armenian dhol** percussion
@@ -264,7 +273,10 @@ layer) and two 32-step **Boss themes** (`boss` and faster `bossEnraged`) featuri
 synthesized **Armenian duduk** double-reed lead (with formant filter, pitch scoop,
 vibrato, and low *dam* drone) over heavy battle dhol percussion. `GameplayScene` switches
 automatically into the boss theme when a boss is active, ramps to `bossEnraged` with an
-`enrageRoar` sting at 50% HP, and returns to the chapter groove once the boss falls.
+`enrageRoar` sting at 50% HP, and returns to the chapter groove once the boss falls. A
+whisper-soft procedural **Kond evening ambience** bed (`startAmbience` / `stopAmbience`,
+filtered pink noise with slow breeze LFO retuned per chapter from courtyard air to gorge wind)
+runs underneath and fades cleanly on mute or pause.
 Playback is guarded against muted / suspended contexts (preventing Safari resume bursts).
 Mute all audio with `M` or toggle music independently with `B` (both remembered in
 `localStorage`; volumes, all 5 BGM tracks, and all SFX preview live in Studio's Screens

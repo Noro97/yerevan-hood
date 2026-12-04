@@ -501,3 +501,42 @@ test("kickable street trash bins bowl through enemies, slam parked cars, and dro
   const dropped = world.pickups[0].type;
   assert.ok(dropped === "lid" || LOOT_TABLE.some(([, type]) => type === dropped));
 });
+
+test("finishers and perfect parries trigger zoomPunch/shake and last-charge weapons play weaponLow", () => {
+  rng.seed(34);
+  // 1. Combo finisher triggers crisp micro zoomPunch + camera shake
+  const fin = makeWorld({ enemies: [{ x: 330, hp: 100, facing: -1 }] });
+  strike(fin.world.playerModel, "hook");
+  fin.combat.resolveHits();
+  assert.ok(fin.world.game.zoomPunch >= 5, "finisher kicks zoomPunch");
+  assert.ok(fin.world.game.shake >= 6, "finisher kicks camera shake");
+
+  // 2. Perfect parry triggers zoomPunch + shake
+  const par = makeWorld({
+    player: { facing: 1, weapon: { kind: "lid", def: WEAPONS.lid, uses: 3 } },
+    enemies: [{ x: 332, facing: -1 }],
+  });
+  par.world.playerModel.parryWindow = PARRY.turnWindow;
+  strike(par.world.enemies[0], "punch");
+  par.combat.resolveHits();
+  assert.ok(par.world.game.zoomPunch >= 7, "parry kicks zoomPunch");
+  assert.ok(par.world.game.shake >= 6, "parry kicks camera shake");
+
+  // 3. Pistol dropping to 1 round plays weaponLow; melee dropping to 1 use plays weaponLow
+  const gun = makeWorld({
+    player: { weapon: { kind: "pistol", def: WEAPONS.pistol, ammo: 2 } },
+    enemies: [{ x: 460, hp: 100 }],
+  });
+  assert.equal(gun.combat.tryShoot(), true);
+  assert.equal(gun.world.playerModel.weapon.ammo, 1);
+  assert.ok(gun.events.some(([k, v]) => k === "sound" && v === "weaponLow"), "pistol 2->1 plays weaponLow");
+
+  const bat = makeWorld({
+    player: { weapon: { kind: "stick", def: WEAPONS.stick, uses: 2 } },
+    enemies: [{ x: 335, hp: 100 }],
+  });
+  strike(bat.world.playerModel, "punch");
+  bat.combat.resolveHits();
+  assert.equal(bat.world.playerModel.weapon.uses, 1);
+  assert.ok(bat.events.some(([k, v]) => k === "sound" && v === "weaponLow"), "bat 2->1 plays weaponLow");
+});

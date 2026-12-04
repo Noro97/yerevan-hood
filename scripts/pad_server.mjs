@@ -16,7 +16,7 @@ import { networkInterfaces } from "node:os";
 import { extname, join, normalize, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  MSG_STATE, MSG_PING, MSG_PONG, MSG_RUMBLE,
+  MSG_STATE, MSG_PING, MSG_PONG, MSG_RUMBLE, MSG_TELEMETRY,
   encodePadState, encodeStatus,
 } from "../src/core/padProtocol.js";
 import { renderQrSvg, renderQrTerminal } from "./qr.mjs";
@@ -161,6 +161,7 @@ function pairPageHtml(lanUrl, hostsCount, padsCount) {
 export function startPadServer({ port = 8125, host = "0.0.0.0" } = {}) {
   const hosts = new Set();
   const pads = new Set();
+  let lastTelemetry = null;
 
   const sendBinary = (sock, payload) => {
     if (!sock.destroyed && sock.writable) sock.write(encodeWsFrame(payload, 0x2));
@@ -183,7 +184,12 @@ export function startPadServer({ port = 8125, host = "0.0.0.0" } = {}) {
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, "http://x");
     if (url.pathname === "/health") {
-      res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+      const origin = req.headers.origin ?? "";
+      const headers = { "Content-Type": "application/json", "Cache-Control": "no-store" };
+      if (/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(origin)) {
+        headers["Access-Control-Allow-Origin"] = origin;
+      }
+      res.writeHead(200, headers);
       res.end(JSON.stringify({ ok: true, hosts: hosts.size, pads: pads.size, lanUrl }));
       return;
     }
@@ -247,6 +253,7 @@ export function startPadServer({ port = 8125, host = "0.0.0.0" } = {}) {
       broadcastStatusToPads();
     } else {
       sendBinary(socket, encodeStatus(hosts.size > 0));
+      if (hosts.size > 0 && lastTelemetry) sendBinary(socket, lastTelemetry);
     }
 
     let pending = head?.length ? Buffer.from(head) : Buffer.alloc(0);
@@ -271,6 +278,9 @@ export function startPadServer({ port = 8125, host = "0.0.0.0" } = {}) {
         }
       } else if (role === "host" && type === MSG_RUMBLE && payload.length >= 2) {
         relayToPads(payload);
+      } else if (role === "host" && type === MSG_TELEMETRY && payload.length >= 6) {
+        lastTelemetry = Buffer.from(payload);
+        relayToPads(payload);
       }
     };
 
@@ -293,6 +303,7 @@ export function startPadServer({ port = 8125, host = "0.0.0.0" } = {}) {
         // Guarantee zero stuck buttons if the phone disconnects or locks
         relayToHosts(encodePadState(0, 0));
       } else if (role === "host") {
+        if (hosts.size === 0) lastTelemetry = null;
         broadcastStatusToPads();
       }
     };

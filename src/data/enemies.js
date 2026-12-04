@@ -20,6 +20,20 @@ export const BOSSES = {
 
 const ENDLESS_BOSS_IDS = ["gago", "mado", "vacho"];
 
+/** Campaign waves corresponding to Boss Rush rounds 1..3 (Gago -> Mado -> Sev Vacho). */
+export const BOSS_RUSH_WAVES = [3, 6, 9];
+
+export function bossRushWaveFor(round) {
+  const idx = Math.max(0, Math.min(BOSS_RUSH_WAVES.length - 1, (round | 0) - 1));
+  return BOSS_RUSH_WAVES[idx];
+}
+
+/** Pure 1v1 boss duel spawn queue for Boss Rush round 1..3. */
+export function buildBossRushQueue(round) {
+  const wave = bossRushWaveFor(round);
+  return [{ ...BOSSES[wave] }];
+}
+
 /** Presets shown in Studio's Spawn tab, derived from the same archetype and boss tables. */
 export const STUDIO_ENEMIES = {
   thug1: { paletteKey: "thug1" },

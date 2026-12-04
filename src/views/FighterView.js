@@ -423,11 +423,22 @@ export class FighterView extends Container {
     this.placeSheetWeapon(model);
   }
 
+  /** Purely visual horizontal shudder during active hitstop frames (never mutates model). */
+  applyHitstopShake(remaining, model) {
+    if (!model || (model.flash <= 0 && model.blockFlash <= 0)) {
+      this.body.x = 0;
+      return;
+    }
+    const amp = model.blockFlash > 0 ? 2.4 : 3.6;
+    this.body.x = Math.sin(remaining * 2.6) * amp;
+  }
+
   updateView(dt, model) {
     this.x = model.x;
     this.y = model.y;
     this.zIndex = model.y;
 
+    this.body.x = 0;
     this.body.scale.x = model.facing * this.scaleF;
     this.body.scale.y = this.scaleF;
     this.body.y = -model.z;
@@ -447,10 +458,11 @@ export class FighterView extends Container {
       const r = 0xff, gr = Math.round(0xff - 0x26 * k), b = Math.round(0xff - 0x60 * k);
       baseTint = (r << 16) | (gr << 8) | b;
     }
+    const parryTint = model.isParrying?.() ? 0xa8f4ff : null;
     const telegraphTint = model.state === "telegraph"
       ? (Math.sin(model.t * 0.7) > 0 ? 0xffe14a : 0xff9a6a)
       : null;
-    const tint = model.blockFlash > 0 ? 0x9fc0e0 : model.flash > 6 ? 0xffffff : model.flash > 0 ? 0xff5b5b : (telegraphTint ?? baseTint);
+    const tint = model.blockFlash > 0 ? 0x9fc0e0 : model.flash > 6 ? 0xffffff : model.flash > 0 ? 0xff5b5b : (parryTint ?? telegraphTint ?? baseTint);
     for (const sprite of this.tintables) {
       sprite.tint = tint;
     }

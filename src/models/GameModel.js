@@ -49,6 +49,16 @@ export function computeRunRank({
   };
 }
 
+/** Formats 60fps simulation frames into a crisp speedrun clock (`M:SS.d`). */
+export function formatSpeedrunTime(frames = 0) {
+  const tenthsTotal = Math.max(0, Math.round((Math.max(0, frames) / 60) * 10));
+  const tenths = tenthsTotal % 10;
+  const totalSec = Math.floor(tenthsTotal / 10);
+  const mins = Math.floor(totalSec / 60);
+  const secs = String(totalSec % 60).padStart(2, "0");
+  return `${mins}:${secs}.${tenths}`;
+}
+
 export class GameModel {
   constructor() {
     this.mode = "title"; // title | dialogue | banner | playing | gameover | victory
@@ -81,6 +91,8 @@ export class GameModel {
     this.waveClearDelay = 0;
     this.deathTimer = 0;
     this.endless = false;
+    this.bossRush = false;
+    this.bossRushRound = 0;
   }
 
   reset(difficulty = this.difficulty) {
@@ -110,5 +122,7 @@ export class GameModel {
     this.waveClearDelay = 0;
     this.deathTimer = 0;
     this.endless = false;
+    this.bossRush = false;
+    this.bossRushRound = 0;
   }
 }

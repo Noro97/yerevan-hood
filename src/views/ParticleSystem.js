@@ -49,11 +49,13 @@ export class ParticleSystem {
       }
     }
     const color = AMBIENT_COLORS[chapter] ?? 0xffd98a;
-    const baseAlpha = chapter === 2 ? 0.34 : 0.2;
+    const baseAlpha = chapter === 2 ? 0.36 : (chapter === 3 ? 0.3 : 0.22);
+    const windMul = chapter === 3 ? 1.55 : (chapter === 2 ? 0.8 : 1.0);
+    const lift = chapter === 3 ? -0.14 : (chapter === 1 ? -0.05 : 0);
     for (const m of this.ambientMotes) {
-      m.phase += dt * 0.045;
-      m.x += m.vx * dt;
-      m.y += Math.sin(m.phase) * 0.22 * dt;
+      m.phase += dt * (chapter === 2 ? 0.055 : 0.045);
+      m.x += m.vx * windMul * dt;
+      m.y += (Math.sin(m.phase) * 0.22 + lift) * dt;
       if (m.x < camX - 40) m.x = camX + 1000 + Math.random() * 40;
       else if (m.x > camX + 1020) m.x = camX - 30 - Math.random() * 30;
       if (m.y < 90) m.y = 480;

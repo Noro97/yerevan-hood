@@ -42,9 +42,22 @@ test("SoundManager switches chapter/boss tracks and runs new combat accents safe
     sm.grabBreak();
     sm.parry();
     sm.binKick();
+    sm.weaponLow();
     sm.carAlarm();
     sm.playDuduk(440, 0.3);
+    sm.startAmbience(1);
+    sm.startAmbience(2);
+    sm.startAmbience(3);
+    sm.setMuted(true);
+    sm.setMusicPaused(true);
+    sm.stopAmbience();
   });
+
+  assert.equal(sm.ambienceActive, false);
+  assert.equal(sm.ambienceChapter, 3);
+  sm.startAmbience(99);
+  assert.equal(sm.ambienceChapter, 1, "invalid ambience chapter falls back to 1");
+  sm.stopAmbience();
 
   sm.stopMusic();
   assert.equal(sm.bgmTimer, null);

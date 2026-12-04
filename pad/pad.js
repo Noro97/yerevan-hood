@@ -1,6 +1,6 @@
 import {
-  MSG_PONG, MSG_RUMBLE, MSG_STATUS, CODE_TO_BIT,
-  encodePadState, encodePing, decodePingTime,
+  MSG_PONG, MSG_RUMBLE, MSG_STATUS, MSG_TELEMETRY, CODE_TO_BIT,
+  encodePadState, encodePing, decodePingTime, decodeTelemetry,
 } from "../src/core/padProtocol.js";
 import { LANGS, LANG_LABELS, getLang, setLang, onLangChange, t } from "../src/core/i18n.js";
 import { PadRtcClient, normalizeRoomCode, extractRoomFromQr } from "../src/core/padRtc.js";
@@ -12,6 +12,13 @@ const JSQR_CDN_URL = "https://cdn.jsdelivr.net/npm/jsqr@1.4.0/+esm";
 const connPill = document.getElementById("conn-pill");
 const connText = document.getElementById("conn-text");
 const pingPill = document.getElementById("ping-pill");
+const padHud = document.getElementById("pad-hud");
+const padHp = document.getElementById("pad-hp");
+const padHpFill = document.getElementById("pad-hp-fill");
+const padSuper = document.getElementById("pad-super");
+const padSuperFill = document.getElementById("pad-super-fill");
+const padWpn = document.getElementById("pad-wpn");
+const diamondEl = document.getElementById("diamond");
 const fsTip = document.getElementById("fs-tip");
 const modeBtn = document.getElementById("mode-btn");
 const langBtn = document.getElementById("lang-btn");
@@ -149,15 +156,54 @@ document.addEventListener("touchend", (e) => {
 }, { passive: false });
 document.addEventListener("dblclick", (e) => e.preventDefault(), { passive: false });
 
+const WEAPON_ICONS = { stick: "🏏", bottle: "🍾", pistol: "🔫", lid: "🛡" };
+
+function clearTelemetryUI() {
+  if (padHud) padHud.hidden = true;
+  cueSuper?.classList.remove("ready");
+  diamondEl?.classList.remove("super-ready");
+  document.body.classList.remove("parry-glow");
+}
+
+function applyTelemetryUI(tel) {
+  if (!tel || !tel.inGame || !hostLinked) {
+    clearTelemetryUI();
+    return;
+  }
+  if (padHud) padHud.hidden = false;
+  if (padHpFill) padHpFill.style.width = `${tel.hpPct}%`;
+  padHp?.classList.toggle("low", tel.lowHp);
+  if (padSuperFill) padSuperFill.style.width = `${tel.superPct}%`;
+  padSuper?.classList.toggle("full", tel.superReady);
+
+  if (padWpn) {
+    if (tel.weaponKind && tel.weaponCount > 0) {
+      const icon = WEAPON_ICONS[tel.weaponKind] ?? "⚔";
+      padWpn.textContent = `${icon} ×${tel.weaponCount}`;
+      padWpn.classList.toggle("low", tel.weaponCount <= 1);
+      padWpn.hidden = false;
+    } else {
+      padWpn.hidden = true;
+      padWpn.classList.remove("low");
+    }
+  }
+
+  cueSuper?.classList.toggle("ready", tel.superReady);
+  diamondEl?.classList.toggle("super-ready", tel.superReady);
+  document.body.classList.toggle("parry-glow", tel.parryActive);
+}
+
 function updateStatusUI() {
   connPill.classList.remove("offline", "waiting", "connected");
   if (!wsOpen) {
     connPill.classList.add("offline");
     connText.textContent = t("padOffline");
     pingPill.textContent = "-- ms";
+    clearTelemetryUI();
   } else if (!hostLinked) {
     connPill.classList.add("waiting");
     connText.textContent = t("padWaiting");
+    clearTelemetryUI();
   } else {
     connPill.classList.add("connected");
     connText.textContent = t("padConnected");
@@ -288,6 +334,8 @@ function handleIncomingBinary(bytes) {
     if (rtt < 5000) pingPill.textContent = `${rtt} ms`;
   } else if (type === MSG_RUMBLE && bytes.length >= 2) {
     triggerRumble(bytes[1]);
+  } else if (type === MSG_TELEMETRY && bytes.length >= 6) {
+    applyTelemetryUI(decodeTelemetry(bytes));
   }
 }
 

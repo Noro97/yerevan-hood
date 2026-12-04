@@ -1,10 +1,12 @@
-import { MSG_STATE, decodePadState, encodeRumble } from "./padProtocol.js";
+import { MSG_STATE, decodePadState, encodeRumble, encodeTelemetry } from "./padProtocol.js";
 import { PadRtcHost, generateRoomCode, normalizeRoomCode } from "./padRtc.js";
 
 const DEFAULT_PAD_PORT = 8125;
 const RECONNECT_MS = 2500;
+const TELEMETRY_INTERVAL_MS = 75;
 const ROOM_STORAGE_KEY = "yerevan_hood_pad_room_v1";
 const PAIRED_STORAGE_KEY = "yerevan_hood_pad_paired_v1";
+const LOOPBACK_URL_RE = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/i;
 
 function readStorage(key) {
   if (typeof globalThis.window === "undefined") return null;
@@ -34,6 +36,11 @@ export class RemoteGamepad {
     this.closed = false;
     this.retryTimer = null;
     this.lastRumbleAt = 0;
+    this.lastTelemetryAt = 0;
+    this.lastTelemetryKey = "";
+    this.lastTelemetryFlags = -1;
+    this.lastTelemetryPacket = null;
+    this.lanUrl = "";
     this.connected = false; // local LAN WS bridge connected
     this.rtcHost = null;
     this.listeners = new Set();
@@ -86,9 +93,20 @@ export class RemoteGamepad {
   }
 
   getPairInfo() {
+    const roomCode = this.rtcHost?.roomCode ?? "";
+    let pairUrl = this.rtcHost?.pairUrl ?? "";
+    if (pairUrl && roomCode && LOOPBACK_URL_RE.test(pairUrl) && this.lanUrl && !LOOPBACK_URL_RE.test(this.lanUrl)) {
+      try {
+        const u = new URL(this.lanUrl);
+        u.searchParams.set("r", roomCode);
+        pairUrl = u.toString();
+      } catch { /* keep default */ }
+    }
     return {
-      roomCode: this.rtcHost?.roomCode ?? "",
-      pairUrl: this.rtcHost?.pairUrl ?? "",
+      roomCode,
+      pairUrl,
+      lanUrl: this.lanUrl,
+      isLocalOnly: Boolean(pairUrl && LOOPBACK_URL_RE.test(pairUrl)),
       status: this.status,
       isPhoneConnected: this.isPhoneConnected,
       lanBridgeOnline: this.connected,
@@ -108,6 +126,7 @@ export class RemoteGamepad {
         onStateChange: (state) => {
           if (state === "connected") {
             writeStorage(PAIRED_STORAGE_KEY, "1");
+            if (this.lastTelemetryPacket) this.rtcHost?.sendBinary(this.lastTelemetryPacket);
           } else {
             this.input.clearRemote();
           }
@@ -145,6 +164,10 @@ export class RemoteGamepad {
 
       ws.addEventListener("open", () => {
         this.connected = true;
+        if (this.lastTelemetryPacket) {
+          try { ws.send(this.lastTelemetryPacket); } catch { /* ignore */ }
+        }
+        this.fetchLanInfo();
         this.notify();
       });
       ws.addEventListener("message", (ev) => {
@@ -153,6 +176,7 @@ export class RemoteGamepad {
       });
       ws.addEventListener("close", () => {
         this.connected = false;
+        this.lanUrl = "";
         this.ws = null;
         if (!this.rtcHost?.connected) this.input.clearRemote();
         this.notify();
@@ -167,6 +191,46 @@ export class RemoteGamepad {
       if (!this.closed) {
         this.retryTimer = setTimeout(() => this.connectLocal(), RECONNECT_MS);
       }
+    }
+  }
+
+  /** Reads the LAN phone controller URL from `npm run pad` so localhost QR codes stay scannable. */
+  async fetchLanInfo() {
+    if (this.closed || typeof fetch === "undefined") return;
+    try {
+      const res = await fetch(`http://127.0.0.1:${this.port}/health`, { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (!this.closed && typeof data?.lanUrl === "string" && data.lanUrl !== this.lanUrl) {
+        this.lanUrl = data.lanUrl;
+        this.notify();
+      }
+    } catch { /* ignore when pad server has no health endpoint */ }
+  }
+
+  /** Streams compact 6-byte player telemetry (HP%, Super%, weapon, flags) to the connected phone. */
+  sendTelemetry(state) {
+    const packet = encodeTelemetry(state);
+    const key = `${packet[1]}|${packet[2]}|${packet[3]}|${packet[4]}|${packet[5]}`;
+    const critical = packet[5] !== this.lastTelemetryFlags || packet[3] !== (this.lastTelemetryPacket?.[3] ?? -1) || packet[1] === 0;
+    this.lastTelemetryPacket = packet;
+    if (key === this.lastTelemetryKey) return;
+
+    const hasWs = this.ws && this.ws.readyState === 1;
+    const hasRtc = Boolean(this.rtcHost?.connected);
+    if (!hasWs && !hasRtc) return;
+
+    const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+    if (!critical && now - this.lastTelemetryAt < TELEMETRY_INTERVAL_MS) return;
+
+    this.lastTelemetryKey = key;
+    this.lastTelemetryFlags = packet[5];
+    this.lastTelemetryAt = now;
+    if (hasWs) {
+      try { this.ws.send(packet); } catch { /* ignore transient close */ }
+    }
+    if (hasRtc) {
+      this.rtcHost.sendBinary(packet);
     }
   }
 

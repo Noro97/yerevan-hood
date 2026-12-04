@@ -7,8 +7,18 @@
 export const MSG_STATE = 0x01;  // [0x01, maskLo, maskHi, sprintByte] (4 bytes)
 export const MSG_PING = 0x02;   // [0x02, t0, t1, t2, t3] (5 bytes, uint32 LE ms)
 export const MSG_PONG = 0x03;   // [0x03, t0, t1, t2, t3] (5 bytes, echoed timestamp)
-export const MSG_RUMBLE = 0x04; // [0x04, intensity] (2 bytes: 1 = light, 2 = heavy/KO)
-export const MSG_STATUS = 0x05; // [0x05, hostConnected] (2 bytes: 0 = waiting, 1 = linked)
+export const MSG_RUMBLE = 0x04;    // [0x04, intensity] (2 bytes: 1 = light, 2 = heavy/KO)
+export const MSG_STATUS = 0x05;    // [0x05, hostConnected] (2 bytes: 0 = waiting, 1 = linked)
+export const MSG_TELEMETRY = 0x06; // [0x06, hpPct, superPct, weaponId, weaponCount, flags] (6 bytes)
+
+export const WEAPON_KINDS = [null, "stick", "bottle", "pistol", "lid"];
+export const WEAPON_TO_ID = { stick: 1, bottle: 2, pistol: 3, lid: 4 };
+
+export const TEL_IN_GAME = 1;
+export const TEL_LOW_HP = 2;
+export const TEL_SUPER_READY = 4;
+export const TEL_GRABBING = 8;
+export const TEL_PARRY = 16;
 
 export const PAD_CODES = [
   "ArrowUp",    // bit 0
@@ -61,6 +71,52 @@ export function encodeRumble(intensity = 1) {
 
 export function encodeStatus(hostConnected) {
   return new Uint8Array([MSG_STATUS, hostConnected ? 1 : 0]);
+}
+
+/** Encodes live player HUD state (HP%, Super%, held weapon, combat flags) into 6 binary bytes. */
+export function encodeTelemetry({
+  hpPct = 0,
+  superPct = 0,
+  weaponKind = null,
+  weaponCount = 0,
+  inGame = false,
+  lowHp = false,
+  superReady = false,
+  grabbing = false,
+  parryActive = false,
+} = {}) {
+  const hp = Math.max(0, Math.min(100, Math.round(hpPct)));
+  const sup = Math.max(0, Math.min(100, Math.round(superPct)));
+  const wId = WEAPON_TO_ID[weaponKind] ?? 0;
+  const wCnt = wId ? Math.max(0, Math.min(255, weaponCount | 0)) : 0;
+  let flags = 0;
+  if (inGame) flags |= TEL_IN_GAME;
+  if (lowHp || (inGame && hp > 0 && hp <= 30)) flags |= TEL_LOW_HP;
+  if (superReady || sup >= 100) flags |= TEL_SUPER_READY;
+  if (grabbing) flags |= TEL_GRABBING;
+  if (parryActive) flags |= TEL_PARRY;
+  return new Uint8Array([MSG_TELEMETRY, hp, sup, wId, wCnt, flags]);
+}
+
+/** Decodes a 6-byte MSG_TELEMETRY packet; returns null if invalid. */
+export function decodeTelemetry(bytes) {
+  if (!bytes || bytes.length < 6 || bytes[0] !== MSG_TELEMETRY) return null;
+  const hpPct = Math.min(100, bytes[1]);
+  const superPct = Math.min(100, bytes[2]);
+  const weaponKind = WEAPON_KINDS[bytes[3]] ?? null;
+  const weaponCount = weaponKind ? bytes[4] : 0;
+  const flags = bytes[5];
+  return {
+    hpPct,
+    superPct,
+    weaponKind,
+    weaponCount,
+    inGame: Boolean(flags & TEL_IN_GAME),
+    lowHp: Boolean(flags & TEL_LOW_HP),
+    superReady: Boolean(flags & TEL_SUPER_READY),
+    grabbing: Boolean(flags & TEL_GRABBING),
+    parryActive: Boolean(flags & TEL_PARRY),
+  };
 }
 
 export function maskToCodes(mask) {

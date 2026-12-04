@@ -1,6 +1,7 @@
 import { Container, Graphics, Sprite, Text } from "pixi.js";
 import { W, H, ARM_FONT } from "../core/Constants.js";
 import { STYLE } from "../data/combat.js";
+import { formatSpeedrunTime } from "../models/GameModel.js";
 import { t, weaponLabel, bossLabel, difficultyName } from "../core/i18n.js";
 import { textureManager } from "../core/TextureManager.js";
 import { UIButton } from "./UIButton.js";
@@ -154,6 +155,7 @@ export class HUDView extends Container {
     // Ghost bar states: trail behind real HP to visualize burst damage
     this.ghost = 1;
     this.bossGhost = 1;
+    this.bossIntro = 1;
     this.lastBossId = null;
     this.tick = 0;
 
@@ -238,32 +240,52 @@ export class HUDView extends Container {
       const br = Math.max(0, bossModel.hp) / bossModel.maxHp;
       if (bossModel.id !== this.lastBossId) {
         this.lastBossId = bossModel.id;
-        this.bossGhost = br;
+        this.bossIntro = 0;
+        this.bossGhost = 0;
       } else {
-        const bRate = br > this.bossGhost ? 0.5 : 0.045;
-        this.bossGhost += (br - this.bossGhost) * (1 - Math.pow(1 - bRate, dt));
+        if (this.bossIntro < 1) {
+          this.bossIntro = Math.min(1, this.bossIntro + dt / 28);
+          this.bossGhost = Math.min(br, this.bossIntro);
+        } else {
+          const bRate = br > this.bossGhost ? 0.5 : 0.045;
+          this.bossGhost += (br - this.bossGhost) * (1 - Math.pow(1 - bRate, dt));
+        }
       }
-      if (this.bossGhost > br + 0.002) {
+      const shownBr = Math.min(br, this.bossIntro);
+      if (this.bossIntro >= 1 && this.bossGhost > shownBr + 0.002) {
         this.bossBarFg.roundRect(W / 2 - 158, 104, 316 * this.bossGhost, 7, 3).fill({ color: 0xfff0c0, alpha: 0.55 });
       }
-      if (br > 0) {
+      if (shownBr > 0) {
+        const bw = 316 * shownBr;
         const fill = bossModel.enraged && Math.sin(this.tick * 0.28) > 0.1 ? 0xff9a6a : 0xff6a5e;
-        this.bossBarFg.roundRect(W / 2 - 158, 104, 316 * br, 7, 3).fill(fill);
+        this.bossBarFg.roundRect(W / 2 - 158, 104, bw, 7, 3).fill(fill);
+        if (this.bossIntro < 1) {
+          this.bossBarFg.roundRect(W / 2 - 158 + Math.max(0, bw - 14), 104, Math.min(14, bw), 7, 3).fill({ color: 0xffe89c, alpha: 0.9 });
+        }
       }
     } else {
       this.bossName.visible = false;
       this.bossBarBg.visible = false;
       this.bossBarFg.clear();
       this.lastBossId = null;
+      this.bossIntro = 1;
       this.bossGhost = 1;
     }
 
-    this.hudScore.text = String(gameModel.score);
-    const waveText = gameModel.wave > 0 ? t("waveShort", { n: gameModel.wave }) : "";
     const diffBadge = gameModel.difficulty && gameModel.difficulty !== "normal"
       ? ` · ${difficultyName(gameModel.difficulty)}`
       : "";
-    this.hudWave.text = `${waveText}${diffBadge}`;
+    if (gameModel.bossRush) {
+      this.hudScore.text = formatSpeedrunTime(gameModel.stats?.elapsedFrames ?? 0);
+      this.hudScore.style.fill = 0xffe14a;
+      const roundText = t("bossRushRound", { n: Math.max(1, gameModel.bossRushRound || 1) });
+      this.hudWave.text = `⚡ ${roundText}${diffBadge}`;
+    } else {
+      this.hudScore.text = String(gameModel.score);
+      this.hudScore.style.fill = 0xffffff;
+      const waveText = gameModel.wave > 0 ? t("waveShort", { n: gameModel.wave }) : "";
+      this.hudWave.text = `${waveText}${diffBadge}`;
+    }
 
     const w = playerModel?.weapon;
     const wKind = w?.kind ?? null;
@@ -282,11 +304,21 @@ export class HUDView extends Container {
     }
     if (!w) {
       this.hudWeapon.text = "";
+      this.hudWeapon.style.fill = 0xf0dbb0;
+      this.hudWeaponIcon.alpha = 1;
     } else {
       const label = weaponLabel(w.kind, w.def.label);
+      const rem = w.def.melee ? w.uses : w.ammo;
       this.hudWeapon.text = w.def.melee
         ? t("weaponMelee", { label, uses: w.uses })
         : t("weaponGun", { label, ammo: w.ammo });
+      if (rem <= 1) {
+        this.hudWeapon.style.fill = Math.sin(this.tick * 0.34) > 0 ? 0xff6a5e : 0xffe14a;
+        this.hudWeaponIcon.alpha = 0.62 + 0.38 * Math.abs(Math.sin(this.tick * 0.25));
+      } else {
+        this.hudWeapon.style.fill = 0xf0dbb0;
+        this.hudWeaponIcon.alpha = 1;
+      }
     }
 
     const showGrab = Boolean(playerModel?.state === "grab" && playerModel.grabTarget?.alive);

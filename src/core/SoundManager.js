@@ -115,6 +115,10 @@ export class SoundManager {
     this.bgmTimer = null;
     this.bgmStep = 0;
     this.nextNoteTime = 0;
+    this.ambienceNodes = null;
+    this.ambienceChapter = 1;
+    this.ambienceActive = false;
+    this.ambienceBuf = null;
     this.lastAlarmAt = -10;
     if (typeof globalThis.window !== "undefined") {
       try {
@@ -134,6 +138,7 @@ export class SoundManager {
   setMuted(muted) {
     this.muted = muted;
     if (this.master) this.master.gain.value = muted ? 0 : this.volume;
+    this.syncAmbienceGain();
     try {
       localStorage.setItem(MUTE_KEY, muted ? "1" : "0");
     } catch {
@@ -159,6 +164,7 @@ export class SoundManager {
   setMusicPaused(paused) {
     this.musicPaused = paused;
     if (!paused && this.ctx) this.nextNoteTime = this.ctx.currentTime + 0.03;
+    this.syncAmbienceGain();
   }
 
   ac() {
@@ -190,6 +196,85 @@ export class SoundManager {
 
   unlock() {
     this.ac();
+    if (this.ambienceActive) {
+      this.ensureAmbienceNodes();
+      this.syncAmbienceGain();
+    }
+  }
+
+  /** Starts or retunes the whisper-soft procedural Kond evening air / gorge breeze ambience bed. */
+  startAmbience(chapter = 1) {
+    this.ambienceChapter = chapter === 2 || chapter === 3 ? chapter : 1;
+    this.ambienceActive = true;
+    this.ensureAmbienceNodes();
+    this.syncAmbienceGain();
+  }
+
+  stopAmbience() {
+    this.ambienceActive = false;
+    if (this.ambienceNodes) {
+      const { src, lfo, gain } = this.ambienceNodes;
+      try {
+        if (this.ctx) gain.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.05);
+        src.stop(this.ctx ? this.ctx.currentTime + 0.12 : 0);
+        lfo.stop(this.ctx ? this.ctx.currentTime + 0.12 : 0);
+      } catch { /* ignore already stopped */ }
+      this.ambienceNodes = null;
+    }
+  }
+
+  ensureAmbienceNodes() {
+    const a = this.liveCtx();
+    if (!a || this.ambienceNodes) return;
+    if (!this.ambienceBuf) {
+      const len = Math.floor(a.sampleRate * 3.0);
+      const buf = a.createBuffer(1, len, a.sampleRate);
+      const data = buf.getChannelData(0);
+      // Soft pink-weighted noise (3-pole running average) for smooth warm evening breeze
+      let b0 = 0, b1 = 0, b2 = 0;
+      for (let i = 0; i < len; i++) {
+        const white = Math.random() * 2 - 1;
+        b0 = 0.997 * b0 + white * 0.029;
+        b1 = 0.985 * b1 + white * 0.032;
+        b2 = 0.950 * b2 + white * 0.048;
+        data[i] = Math.max(-1, Math.min(1, (b0 + b1 + b2 + white * 0.015) * 1.4));
+      }
+      this.ambienceBuf = buf;
+    }
+    const src = a.createBufferSource();
+    src.buffer = this.ambienceBuf;
+    src.loop = true;
+
+    const filter = a.createBiquadFilter();
+    filter.type = "bandpass";
+    filter.Q.value = 1.6;
+    filter.frequency.value = 360;
+
+    const lfo = a.createOscillator();
+    const lfoGain = a.createGain();
+    lfo.type = "sine";
+    lfo.frequency.value = 0.14;
+    lfoGain.gain.value = 85;
+    lfo.connect(lfoGain).connect(filter.frequency);
+
+    const gain = a.createGain();
+    gain.gain.value = 0.0001;
+    src.connect(filter).connect(gain).connect(this.master);
+    src.start();
+    lfo.start();
+    this.ambienceNodes = { src, filter, lfo, lfoGain, gain };
+  }
+
+  syncAmbienceGain() {
+    if (!this.ambienceNodes || !this.ctx) return;
+    const ch = this.ambienceChapter;
+    const targetFreq = ch === 3 ? 460 : (ch === 2 ? 290 : 360);
+    const targetGain = (!this.ambienceActive || this.muted || this.musicPaused)
+      ? 0.0001
+      : (ch === 3 ? 0.032 : (ch === 2 ? 0.018 : 0.022));
+    const now = this.ctx.currentTime;
+    this.ambienceNodes.filter.frequency.setTargetAtTime(targetFreq, now, 0.25);
+    this.ambienceNodes.gain.gain.setTargetAtTime(targetGain, now, 0.18);
   }
 
   /** Starts or switches procedural chapter or boss groove (`1|2|3|"boss"|"bossEnraged"`). */
@@ -609,6 +694,15 @@ export class SoundManager {
     this.blip(540, 410, 0.14, "square", 0.11, this.master, now);
     this.blip(910, 740, 0.11, "sine", 0.12, this.master, now + 0.03);
     this.noise(0.11, 0.19, 1850, this.master, "bandpass", now);
+  }
+
+  /** Crisp dry click/creak cue warning that the held weapon has 1 charge or round left. */
+  weaponLow() {
+    const a = this.liveCtx();
+    if (!a) return;
+    const now = a.currentTime;
+    this.blip(1480, 920, 0.045, "triangle", 0.12, this.master, now);
+    this.blip(980, 620, 0.055, "sine", 0.09, this.master, now + 0.05);
   }
 
   /** Classic twin-tone parked Lada car alarm (throttled so rapid gunfire never stacks sirens). */
