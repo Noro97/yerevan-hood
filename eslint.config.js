@@ -9,6 +9,10 @@ export default [
     languageOptions: { ecmaVersion: 2024, sourceType: "module", globals: globals.browser },
   },
   {
+    files: ["sw.js"],
+    languageOptions: { ecmaVersion: 2024, sourceType: "script", globals: globals.serviceworker },
+  },
+  {
     files: ["scripts/**/*.mjs", "tests/**/*.mjs", "tests/**/*.js", "eslint.config.js"],
     languageOptions: { ecmaVersion: 2024, sourceType: "module", globals: globals.node },
   },

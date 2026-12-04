@@ -899,3 +899,6 @@ document.addEventListener("contextmenu", (e) => e.preventDefault());
 onLangChange(refreshLanguage);
 refreshLanguage();
 connect();
+if ("serviceWorker" in navigator && (location.protocol === "https:" || location.port !== "8125")) {
+  navigator.serviceWorker.register("../sw.js", { scope: "../" }).catch(() => {});
+}

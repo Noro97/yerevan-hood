@@ -25,6 +25,8 @@ npm run serve        # or: npx serve .  /  python3 -m http.server 8080
 
 Then open the printed localhost URL. For the testing studio see [Development & testing](#development--testing).
 
+**Install as a standalone desktop app (PWA):** Open [yerevan-hood.vercel.app](https://yerevan-hood.vercel.app) or [GitHub Pages](https://noro97.github.io/yerevan-hood/) (or `http://127.0.0.1:8124/`) in Chrome, then click the **Install** icon in the address bar (or `⋮ → Cast, save, and share → Install page as app`). Yerevan Hood launches in its own clean standalone window with no browser tabs, address bar, or bookmarks bar, backed by `manifest.webmanifest`, `sw.js`, and custom PNG app icons (`assets/icons/`).
+
 ## Controls
 
 | Key | Action |

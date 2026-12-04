@@ -31,6 +31,7 @@ const ALLOWED_STATIC = new Map([
   ["/pad/manifest.webmanifest", "pad/manifest.webmanifest"],
   ["/pad/icon.svg", "pad/icon.svg"],
   ["/pad/apple-touch-icon.png", "pad/apple-touch-icon.png"],
+  ["/pad/icon-192.png", "pad/icon-192.png"],
   ["/pad/icon-512.png", "pad/icon-512.png"],
   ["/src/core/padProtocol.js", "src/core/padProtocol.js"],
   ["/src/core/padRtc.js", "src/core/padRtc.js"],

@@ -1,0 +1,40 @@
+{
+  "id": "./",
+  "name": "Yerevan Hood — Kond Street Brawler",
+  "short_name": "Yerevan Hood",
+  "description": "2D side-scrolling arcade street brawler set in Yerevan's Kond neighborhood.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": [
+    "fullscreen",
+    "standalone"
+  ],
+  "orientation": "landscape",
+  "background_color": "#120d1d",
+  "theme_color": "#120d1d",
+  "categories": [
+    "games",
+    "arcade"
+  ],
+  "icons": [
+    {
+      "src": "./assets/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./assets/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./assets/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

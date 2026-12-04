@@ -287,8 +287,10 @@ tab).
 ## 4. Architecture
 
 ```
-index.html / studio.html   # import map (pixi.js → CDN) + mount points
-src/main.js                # game entry: GameApp.init() → TitleScene
+index.html / studio.html   # import map (pixi.js → CDN) + PWA tags + mount points
+manifest.webmanifest / sw.js # root PWA manifest (standalone/fullscreen) & network-first offline SW
+assets/icons/              # PNG app icons (192x192, 512x512, maskable 512x512, 180x180 Apple touch)
+src/main.js                # game entry: GameApp.init() → TitleScene + SW registration (skipped on ?test)
 src/core/                  # GameApp (ticker, fixed step, step(n), Retina resolution),
                            # SceneManager, Scene, InputManager, SoundManager, TextureManager,
                            # i18n (single-language HY/RU/EN), Random (seeded), Constants
