@@ -1,6 +1,6 @@
 import {
   ATTACKS, WEAPONS, GRAB, COMBAT_DEPTH_BAND, PROJECTILE_DEPTH_BAND, HIT, KNOCKDOWN, COMBO_WINDOW,
-  SCORE, STYLE, PARRY, PERKS, PERK_IDS, BIN, SUPER, BULLET, THROW, LOOT_TABLE, DROPS, PICKUP_EFFECTS,
+  SCORE, STYLE, PARRY, PERKS, PERK_IDS, BIN, MANGAL, SUPER, BULLET, THROW, LOOT_TABLE, DROPS, PICKUP_EFFECTS,
   BOSS_SPECIAL, BOSS_PHASE2, getDifficulty,
 } from "../data/combat.js";
 import { BulletModel } from "../models/BulletModel.js";
@@ -115,6 +115,7 @@ export class CombatSystem {
       this.fx.popup(p.x, p.y - 118 * p.scaleF, `${tr(key)} +${bonus}`, color, tier >= 3 ? 19 : 17);
     }
     this.fx.sound(sound);
+    this.fx.sound("voiceMilestone", tier);
   }
 
   recordDamage(target, dmg) {
@@ -1201,5 +1202,52 @@ export class CombatSystem {
         this.breakBin(bin);
       }
     }
+  }
+
+  /**
+   * Interactive Chapter 2 Shawarma / Mangal grill hazard: slamming or throwing an enemy into
+   * the glowing counter along the top sidewalk sears them for bonus damage, pops sparks & smoke,
+   * and can knock a fresh shawarma onto the street (at most once per grill per wave).
+   */
+  checkMangalSlam(enemy, slamSpeed, mangals, floorTop) {
+    if (!enemy || enemy.isPlayer || !enemy.alive || !mangals?.length) return false;
+    if (enemy.mangalCd > 0 || slamSpeed < MANGAL.minSlamSpeed) return false;
+    if (enemy.y > floorTop + MANGAL.topBand) return false;
+
+    const zone = mangals.find((m) => enemy.x >= m.left && enemy.x <= m.right);
+    if (!zone) return false;
+
+    enemy.mangalCd = MANGAL.cooldown;
+    const bounceDir = enemy.kbX !== 0 ? -Math.sign(enemy.kbX) : (enemy.thrownVx !== 0 ? -Math.sign(enemy.thrownVx) : 1);
+    const dmg = MANGAL.dmg;
+    const wasInvul = enemy.invul;
+    enemy.invul = 0;
+    const killed = enemy.applyHit(dmg, bounceDir, 4.5, !(enemy.boss && rng.next() < KNOCKDOWN.bossResist));
+    enemy.invul = wasInvul;
+    enemy.vz = Math.max(enemy.vz, 5.5);
+    enemy.z = Math.max(enemy.z, 0.01);
+    enemy.y = Math.min(floorTop + MANGAL.topBand + 10, enemy.y + 10);
+
+    this.recordDamage(enemy, dmg);
+    const owner = enemy.thrownOwner ?? this.world.playerModel;
+    this.addSuper(SUPER.gainHeavy, owner);
+    this.bumpCombo();
+    this.addScore(MANGAL.score);
+    this.game.shake = Math.max(this.game.shake ?? 0, 8);
+    this.emit({ type: "mangal", target: enemy, zone: zone.id, dmg, killed });
+
+    this.fx.spark(zone.grillX, zone.grillY, true, 0xff7b24);
+    this.fx.particles("burst", enemy.x, enemy.y - 42 * enemy.scaleF, false);
+    this.fx.particles("ring", enemy.x, enemy.y, { color: 0xff8a30, scale: 1.9, life: 15, flat: true });
+    this.fx.popup(enemy.x, enemy.y - 92 * enemy.scaleF, `${tr("mangalSizzle")} -${dmg}`, 0xff8a30, 17);
+    this.fx.sound("sizzle");
+    this.fx.mangalFlare?.(zone.id);
+
+    if (!this.world.mangalDropped?.has(zone.id) && rng.next() < MANGAL.shawarmaDropChance) {
+      this.world.mangalDropped?.add(zone.id);
+      this.world.spawnPickup(enemy.x, floorTop + MANGAL.topBand + 14, "shawarma");
+    }
+    if (killed) this.onKill(enemy);
+    return true;
   }
 }

@@ -95,6 +95,7 @@ export class FighterModel {
     this.bossId = null; // null | gago | mado | vacho
     this.specialCd = 0;
     this.escapeCd = 0;
+    this.mangalCd = 0;
     this.burstLeft = 0;
     this.burstTimer = 0;
     this.gunner = false;
@@ -630,6 +631,7 @@ export class FighterModel {
   update(dt) {
     this.t += dt;
     if (this.cooldown > 0) this.cooldown -= dt;
+    if (this.mangalCd > 0) this.mangalCd = Math.max(0, this.mangalCd - dt);
     if (this.flash > 0) this.flash -= dt;
     if (this.blockFlash > 0) this.blockFlash -= dt;
     if (this.parryWindow > 0) this.parryWindow = Math.max(0, this.parryWindow - dt);

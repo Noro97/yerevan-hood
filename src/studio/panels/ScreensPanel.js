@@ -7,9 +7,9 @@ import { t } from "../../core/i18n.js";
 
 const SOUNDS = [
   "swing", "hit", "heavyHit", "comboFinisher", "woodHit", "bottleHit",
-  "grab", "grabThrow", "grabBreak", "bowling", "binKick", "clang", "parry", "carAlarm",
+  "grab", "grabThrow", "grabBreak", "bowling", "binKick", "sizzle", "clang", "parry", "carAlarm",
   "gunshot", "crateBreak", "glassBreak", "coin", "pickup",
-  "super", "hurt", "ko", "koSlowMo", "enrageRoar", "wave",
+  "super", "voiceKiai", "voiceSuper", "voiceMilestone", "hurt", "ko", "koSlowMo", "enrageRoar", "wave",
 ];
 
 /** Preview every HUD / overlay / dialogue state without playing up to it. */

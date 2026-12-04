@@ -347,6 +347,7 @@ export class BackgroundView {
     this.buildings = [];
     this.smokeWisps = [];
     this.grillGlows = [];
+    this.grillFlareTimer = 0;
     this.propsList = [];
     this.lampXs = [];
     this.lampGlows = [];
@@ -739,6 +740,11 @@ export class BackgroundView {
     return true;
   }
 
+  /** Triggers a bright fiery coal flare on the Kond Shawarma / Mangal grill when an enemy slams into it. */
+  triggerMangalFlare(duration = 28) {
+    this.grillFlareTimer = Math.max(this.grillFlareTimer, duration);
+  }
+
   /** Triggers a dramatic atmospheric sky flash (boss arrival, enrage, or Lightning Super). */
   triggerSkyFlash(color = 0xffe49c, strength = 0.52, duration = 26) {
     if (!this.skyFlash || this.skyFlash.destroyed) return;
@@ -784,12 +790,14 @@ export class BackgroundView {
     }
 
     // Warm rising shawarma/mangal smoke plumes + flickering grill glow in Kond Market
+    if (this.grillFlareTimer > 0) this.grillFlareTimer = Math.max(0, this.grillFlareTimer - dt);
+    const flareMul = this.grillFlareTimer > 0 ? 1 + (this.grillFlareTimer / 28) * 1.9 : 1;
     const smokeColor = chapter === 2 ? 0xe6d4be : 0xf7e9d6;
     const smokeAlphaMul = chapter === 2 ? 0.68 : 0.52;
     for (const gl of this.grillGlows) {
       if (!gl.g.destroyed) {
         const chMul = chapter === 2 ? 1.35 : 0.85;
-        gl.g.alpha = chMul * (0.78 + 0.22 * Math.sin(this.animTime * 0.14 + gl.phase));
+        gl.g.alpha = Math.min(2.2, chMul * flareMul * (0.78 + 0.22 * Math.sin(this.animTime * 0.14 + gl.phase)));
       }
     }
     for (const w of this.smokeWisps) {

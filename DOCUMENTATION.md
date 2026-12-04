@@ -60,6 +60,8 @@ Each chapter shifts the lighting mood (dusk → night → dawn).
   Left Stick / D-pad move (and navigate Title, Pause, Game Over, and Victory menus),
   X punch/fire/confirm, B kick/back, A jump/confirm, Y throw, RB/RT dodge roll,
   LB/LT super, Start pause, Select restart.
+- **Local 2-Player Co-op (`InputManager.coopMode` + `GameplayScene({ coop: true })`):**
+  Launched via **`👥 2P CO-OP`** on the Title screen. Spawns **Hayk (P2)** alongside Davo (P1) with distinct cyan ring/badge, dedicated bottom-left P2 HUD card, independent Super (`game.super2`) and buff (`game.buffs2`) tracking, zero friendly fire, closest-player pickup priority, nearest-player enemy targeting & per-player flanking attack slots (`assignAttackSlots`), midpoint camera tracking, and **proximity teammate revive** (90 frames standing beside a downed teammate restores 45% HP; wave clears auto-revive at 50% HP; Game Over only triggers when both players are down). In `coopMode`, `InputManager` isolates P1 on `WASD + J/K/Space/E/L/U` while routing the paired **Phone Pad** (which receives P2's own live HP/Super/Weapon telemetry), **Gamepad #2** (or single controller alongside keyboard), and shared keyboard arrows (`↑↓←→ + . / RShift ; ' [`) directly to `input.p2`.
 - **Wireless Phone Gamepad (Zero-Server WebRTC P2P + Local LAN `npm run pad`):**
   - The game itself (`index.html`) targets **desktop browsers only** (no on-screen mobile touch overlay).
   - **Online WebRTC P2P & iPhone Home Screen PWA (`src/core/padRtc.js`, `src/core/qr.js`, `pad/`):** Clicking **`📱 PHONE PAD`** (or pressing `P`) on the Title or Pause screen renders an in-game scannable Retina QR code (`encodeQr` ISO/IEC 18004) and a persistent personal 6-character room code (with a `↻` rotate button). Scanning opens `/pad/?r=CODE`, or save `/pad/` to the iPhone Home Screen via **Share → Add to Home Screen** (crisp `180×180`/`512×512` PNG icons): **Hood Pad** includes a **built-in rear-camera QR scanner** (`📷 QR` using native `BarcodeDetector` with lazy `jsqr@1.4.0` fallback for iOS Safari, kept unrotated outside `#pad-stage`) that pairs directly inside the fullscreen PWA without ever opening Safari, and persists the paired room code in `localStorage` for zero-tap auto-reconnect on future sessions. Uses a 2-message bundled-ICE Offer/Answer exchange (`ntfy.sh` SSE+POST + `wss://tracker.openwebtorrent.com` fallback) upgrading to a direct **WebRTC DataChannel** (`ordered: true, maxRetransmits: 0`) carrying 4-byte binary `padProtocol.js` control frames (~1–8 ms LAN Wi-Fi UDP) plus **6-byte live host→phone telemetry** (`MSG_TELEMETRY`: HP bar, Super bar, held weapon icon/count, glowing **`⚡ SUPER`** pulse at 100%, low-HP/last-charge alerts, and cyan parry-rim flash). First-time desktop visitors trigger zero network requests until they open the pairing modal.
@@ -154,6 +156,10 @@ striking or shooting a Kond curb bin launches it tumbling down the combat lane (
 bowling over enemies for knockdown + `SCORE.binBowl`, smashing crates in its path, tripping
 parked Lada alarms on impact, and shattering after `BIN.hp` launches to drop a **lid**
 (`BIN.lidDropChance`) or random loot.
+**Interactive Chapter 2 Shawarma / Mangal Grill (`MANGAL`, `getMangalZones` in `obstacles.js`, `CombatSystem.checkMangalSlam`):**
+slamming or shoulder-throwing an enemy into the glowing `ՇԱՈՒՐՄԱ` counter along the top sidewalk sears them for bonus burn damage, pops ember sparks & `BackgroundView.triggerMangalFlare()`, plays `sfx.sizzle()`, awards combo/super/score, and has a seeded chance (once per grill per wave) to knock a fresh **shawarma** onto the street.
+**Kond Corner Between-Chapter Perks (`PERKS`, `rollPerkOffers`, `CombatSystem.applyPerk`, `OverlayView.showPerkDraft`):**
+after Boss 1 (Gago) and Boss 2 (Mado), opens a deterministic 1-of-3 upgrade draft (`ironFist`, `craftsman`, `spark`, `parryMaster`, `alleyRunner`, `ironBelly`). First pick is always free; players with `≥ PERKS.extraPerkCoins` (3) coins can buy an optional second perk (HUD displays live `🪙N` coin counter and active perk glyphs).
 
 ### 3.5 Waves & difficulty
 `GameplayScene.fillSpawnQueue(n)` builds each wave; enemies trickle in with at most
@@ -165,11 +171,7 @@ parked Lada alarms on impact, and shattering after `BIN.hp` launches to drop a *
   **grapplers** (wave 3+, tanky, every hit floors you), **shielders** (wave 5+, lid
   blocks frontal hits — flank, floor or juggle them), **gunners** (wave 4+, keep
   their distance and shoot; pistol-whip when cornered).
-- **Bosses** on waves 3 / 6 / 9; endless mode spawns a scaling boss every 3rd wave
-  cycling signature patterns. Each boss brings telegraphed special moves (**Gago**:
-  shoulder charge; **Mado**: wide extra-lane sweep and bottle toss; **Sev Vacho**:
-  2-shot Makarov burst, 3-shot when enraged, plus close charge). Final wave enemy and boss
-  KOs trigger dramatic **KO slow-mo** plus a camera **zoom punch**.
+- **Bosses & Phase 2 (`BOSS_PHASE2`):** on waves 3 / 6 / 9 (and scaling every 3rd wave in endless mode). Each boss brings telegraphed specials plus distinct **Phase 2 mechanics below 50% HP** accompanied by a **non-blocking portrait battle-bark toast** (`HUDView.showBark`): **Gago** summons 2 flanking rushers & dust/afterimage hyper-charges; **Mado** throws twin staggered bottle fans & emits fiery sweep shockwaves with extended reach; **Sev Vacho** projects an additive **laser aim sightline** (`FighterView.aimBeam`) before his 3-shot burst and performs tactical corner-escape rolls. Final wave enemy and boss KOs trigger dramatic **KO slow-mo** plus a camera **zoom punch**.
 - **Enemy AI, flanking & telegraphs:** `assignAttackSlots()` deterministically caps
   simultaneous non-boss melee attackers to `AI.maxAttackers` (default `2`) split across
   opposite left/right flanks while remaining crowd enemies hold/orbit at `AI.flankOrbitX`
@@ -240,10 +242,10 @@ A lightweight 2.5D model on `FighterModel`:
   at `res: 2` with logical-unit metrics (`scripts/measure_items.py`), subtle
   shared-`GraphicsContext` additive floor halos (hidden while thrown), and matching
   floor/in-hand sizing (`src/data/items.js`).
-- **Street & True Night Lightmap:** sky / far / mid layers scroll with parallax (`0.18 / 0.40`), street / fences /
-  cables / fore tile seamlessly via PixiJS v8 `TilingSprite`; buildings anchor to their
+- **Street, `res: 2` Landmarks, Wet Night Asphalt & True Night Lightmap:** sky / far / mid layers scroll with parallax (`0.18 / 0.40`), street / fences /
+  cables / fore tile seamlessly via PixiJS v8 `TilingSprite`; flagship Kond facades (`building_0` `ԿՈՆԴ`, `building_1` `ՇԱՈՒՐՄԱ`, `building_5` courtyard block) render at crisp **`res: 2`**; buildings anchor to their
   measured `solidBottom` foundation line over a soft ambient-occlusion contact shadow
-  (`groundShadow`); warm additive **night window glows** (`nightWindowLayer`) live behind `actors`
+  (`groundShadow`); **feathered wet-asphalt night reflections** (`wetAsphaltLayer`) shimmer softly beneath every streetlamp and glowing Market storefront; warm additive **night window glows** (`nightWindowLayer`) live behind `actors`
   and fade in during Chapter 2 (Night). **11 calibrated streetlamps** (`scale: 1.52`, aligned to
   building seams) power a 1/4-res **multiplicative world lightmap** (`BackgroundView.lightmap`,
   `blendMode: "multiply"`, mounted inside `GameplayScene.worldOverlay` above `world` so it
@@ -268,8 +270,8 @@ A lightweight 2.5D model on `FighterModel`:
 ### 3.9 Audio
 `SoundManager` (singleton `sfx`) synthesizes every sound effect with oscillators and a
 cached filtered-noise buffer (`swing`, `hit`, `heavyHit`, `comboFinisher`, `woodHit`,
-`bottleHit`, `grab`, `grabThrow`, `grabBreak`, `bowling`, `binKick`, `weaponLow`, `clang`, `parry`,
-`carAlarm`, `gunshot`, `crateBreak`, `glassBreak`, `coin`, `pickup`, `super`, `hurt`,
+`bottleHit`, `grab`, `grabThrow`, `grabBreak`, `bowling`, `binKick`, `sizzle`, `weaponLow`, `clang`, `parry`,
+`carAlarm`, `gunshot`, `crateBreak`, `glassBreak`, `coin`, `pickup`, `super`, `voiceKiai`, `voiceSuper`, `voiceMilestone`, `hurt`,
 `ko`, `koSlowMo`, `enrageRoar`, `wave`) plus five procedural WebAudio BGM grooves (`BGM_TRACKS`): three
 16-step chapter street tracks (dusk / night / dawn with an **Armenian dhol** percussion
 layer) and two 32-step **Boss themes** (`boss` and faster `bossEnraged`) featuring a
@@ -343,8 +345,7 @@ Models hold all logic; `FighterView` reads state, timers and `z` to select sprit
 clips — rendering never mutates game state.
 
 ### 4.4 Mode flow (GameModel.mode)
-`title → dialogue → banner → playing → (gameover | victory)`, with dialogue and banner
-interludes between waves and around bosses. Pause is a separate flag on the scene.
+`title → dialogue → perk → banner → playing → (gameover | victory)`, with dialogue, between-chapter Kond Corner perk drafts, and banner interludes between waves and around bosses. Pause is a separate flag on the scene.
 
 ---
 

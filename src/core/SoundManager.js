@@ -718,6 +718,97 @@ export class SoundManager {
       this.blip(660, 640, 0.14, "square", 0.07, this.master, t + 0.16);
     }
   }
+
+  /** Hot charcoal mangal sear + crackling ember pop when slamming an enemy into the shawarma grill. */
+  sizzle() {
+    const a = this.liveCtx();
+    if (!a) return;
+    const now = a.currentTime;
+    this.noise(0.36, 0.24, 3400, this.master, "bandpass", now);
+    this.noise(0.24, 0.16, 5600, this.master, "highpass", now + 0.04);
+    this.blip(190, 64, 0.15, "triangle", 0.24, this.master, now);
+    this.blip(980, 520, 0.07, "sine", 0.09, this.master, now + 0.08);
+  }
+
+  /** Procedural dual-formant vocal combat kiai ("HAA!") layered on finishers & blitz tackles. */
+  voiceKiai(pitch = 1) {
+    const a = this.liveCtx();
+    if (!a) return;
+    const now = a.currentTime;
+    const dur = 0.16;
+    const osc = a.createOscillator();
+    osc.type = "sawtooth";
+    osc.frequency.setValueAtTime(148 * pitch, now);
+    osc.frequency.exponentialRampToValueAtTime(215 * pitch, now + 0.045);
+    osc.frequency.exponentialRampToValueAtTime(118 * pitch, now + dur);
+
+    // Dual parallel vowel formants shaping an energetic "AH!" shout
+    const f1 = a.createBiquadFilter();
+    f1.type = "bandpass";
+    f1.frequency.setValueAtTime(760, now);
+    f1.Q.value = 5.5;
+    const f2 = a.createBiquadFilter();
+    f2.type = "bandpass";
+    f2.frequency.setValueAtTime(1280, now);
+    f2.Q.value = 6.5;
+
+    const env = a.createGain();
+    env.gain.setValueAtTime(0.0001, now);
+    env.gain.linearRampToValueAtTime(0.18, now + 0.018);
+    env.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+    osc.connect(f1).connect(env);
+    osc.connect(f2).connect(env);
+    env.connect(this.master);
+    osc.start(now);
+    osc.stop(now + dur + 0.02);
+    this.noise(0.09, 0.06, 2200, this.master, "bandpass", now);
+  }
+
+  /** Heroic rising formant cry layered beneath Davo's ԿԱՅԾԱԿ Lightning Super. */
+  voiceSuper() {
+    const a = this.liveCtx();
+    if (!a) return;
+    const now = a.currentTime;
+    const dur = 0.34;
+    const osc = a.createOscillator();
+    osc.type = "sawtooth";
+    osc.frequency.setValueAtTime(160, now);
+    osc.frequency.exponentialRampToValueAtTime(310, now + 0.14);
+    osc.frequency.exponentialRampToValueAtTime(235, now + dur);
+
+    const f1 = a.createBiquadFilter();
+    f1.type = "bandpass";
+    f1.frequency.setValueAtTime(840, now);
+    f1.Q.value = 4.5;
+    const f2 = a.createBiquadFilter();
+    f2.type = "bandpass";
+    f2.frequency.setValueAtTime(1580, now);
+    f2.Q.value = 6;
+
+    const env = a.createGain();
+    env.gain.setValueAtTime(0.0001, now);
+    env.gain.linearRampToValueAtTime(0.22, now + 0.03);
+    env.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+    osc.connect(f1).connect(env);
+    osc.connect(f2).connect(env);
+    env.connect(this.master);
+    osc.start(now);
+    osc.stop(now + dur + 0.02);
+  }
+
+  /** Exhilarating ascending arcade triad + shimmer when hitting ×5 / ×10 / ×15 style milestones. */
+  voiceMilestone(tier = 1) {
+    const a = this.liveCtx();
+    if (!a) return;
+    const now = a.currentTime;
+    const base = tier >= 3 ? 587.3 : tier === 2 ? 523.3 : 440;
+    const ratios = [1, 1.25, 1.5, 2];
+    ratios.forEach((r, i) => {
+      this.blip(base * r, base * r * 1.02, 0.13, "triangle", 0.12, this.master, now + i * 0.045);
+    });
+  }
 }
 
 export const sfx = new SoundManager();

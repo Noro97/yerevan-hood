@@ -222,6 +222,26 @@ export class HUDView extends Container {
     this.bossBarBg.visible = false;
     this.bossBarFg = new Graphics();
 
+    // Non-blocking arcade portrait battle-bark toast (boss Phase 2 taunts, dt-scaled slide/fade)
+    this.barkGroup = new Container();
+    this.barkGroup.visible = false;
+    this.barkBg = new Graphics();
+    this.barkBg.roundRect(-220, 0, 440, 48, 10).fill({ color: 0x1a0b1d, alpha: 0.9 });
+    this.barkBg.roundRect(-220, 0, 440, 48, 10).stroke({ width: 1.8, color: 0xff6a5e, alpha: 0.95 });
+    this.barkBg.roundRect(-208, 1, 416, 2, 1).fill({ color: 0xffc864, alpha: 0.85 });
+    this.barkPortrait = new Sprite();
+    this.barkPortrait.position.set(-212, 4);
+    this.barkPortrait.width = 40;
+    this.barkPortrait.height = 40;
+    this.barkName = makeText("", 11, 0xff7a6a, "900", 1.1);
+    this.barkName.position.set(-164, 5);
+    this.barkText = makeText("", 11.5, 0xf6ecff, "700", 0.25);
+    this.barkText.position.set(-164, 22);
+    this.barkGroup.addChild(this.barkBg, this.barkPortrait, this.barkName, this.barkText);
+    this.barkGroup.position.set(W / 2, 114);
+    this.barkTimer = 0;
+    this.barkMax = 1;
+
     // Ghost bar & reactive UI animation states (all purely visual, dt-scaled)
     this.ghost = 1;
     this.ghost2 = 1;
@@ -303,6 +323,7 @@ export class HUDView extends Container {
       this.bossName,
       this.bossBarBg,
       this.bossBarFg,
+      this.barkGroup,
     );
     if (this.fsBtn) this.addChild(this.fsBtn);
     if (this.pauseBtn) this.addChild(this.pauseBtn);
@@ -632,6 +653,18 @@ export class HUDView extends Container {
       this.hudGo.alpha = Math.sin(this.tick * 0.22) > -0.25 ? 1 : 0.28;
       this.hudGo.x = W - 28 + Math.sin(this.tick * 0.16) * 8;
     }
+    if (this.barkTimer > 0) {
+      this.barkTimer = Math.max(0, this.barkTimer - dt);
+      const elapsed = this.barkMax - this.barkTimer;
+      const enter = Math.min(1, elapsed / 12);
+      const exit = Math.min(1, this.barkTimer / 22);
+      this.barkGroup.visible = this.barkTimer > 0;
+      this.barkGroup.alpha = Math.min(enter, exit);
+      this.barkGroup.y = 114 - (1 - enter) * 14;
+    } else if (this.barkGroup.visible) {
+      this.barkGroup.visible = false;
+    }
+
     const edgePulse = 0.65 + Math.sin(this.tick * 0.22) * 0.35;
     if (this.edgeLeft.visible) this.edgeLeft.alpha = edgePulse;
     if (this.edgeRight.visible) this.edgeRight.alpha = edgePulse;
@@ -655,6 +688,23 @@ export class HUDView extends Container {
 
   setMusicMuted(muted) {
     this.hudMusicMuted.visible = muted;
+  }
+
+  /** Shows a non-blocking arcade portrait taunt banner beneath the Boss HP bar. */
+  showBark(face, name, text, duration = 175) {
+    const tex = textureManager.textures.portraits?.[face] ?? textureManager.textures.portraits?.davo;
+    if (tex) this.barkPortrait.texture = tex;
+    this.barkName.text = name || "";
+    this.barkText.text = text || "";
+    this.barkMax = Math.max(30, duration);
+    this.barkTimer = this.barkMax;
+    this.barkGroup.visible = true;
+    this.barkGroup.alpha = 0;
+  }
+
+  hideBark() {
+    this.barkTimer = 0;
+    this.barkGroup.visible = false;
   }
 
   showBannerText(title, subTitle, isBoss = false) {

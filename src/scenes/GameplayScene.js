@@ -24,7 +24,7 @@ import { HUDView } from "../views/HUDView.js";
 import { DialogueView } from "../views/DialogueView.js";
 import { OverlayView } from "../views/OverlayView.js";
 import { CombatSystem } from "../systems/CombatSystem.js";
-import { getPropObstacles, resolvePropCollisions } from "../systems/obstacles.js";
+import { getPropObstacles, getMangalZones, resolvePropCollisions } from "../systems/obstacles.js";
 import { PopupLayer } from "../views/PopupLayer.js";
 
 const ADVANCE_KEYS = ["Space", "Enter", "KeyJ", "KeyZ", "KeyK"];
@@ -84,6 +84,7 @@ export class GameplayScene extends Scene {
     this.afterimageTimer = 0;
     this.bossTrailTimer = 0;
     this.perkOnDone = null;
+    this.mangalDropped = new Set();
     this.onVisibility = () => {
       if (document.hidden && !this.studio) this.pause();
     };
@@ -97,9 +98,12 @@ export class GameplayScene extends Scene {
       sound: (name, arg) => {
         sfx[name](arg);
         if (name === "super") {
+          sfx.voiceSuper();
           this.bg?.triggerSkyFlash(0xffe878, 0.58, 24);
+        } else if (name === "comboFinisher") {
+          sfx.voiceKiai(1.0);
         }
-        if (name === "heavyHit" || name === "comboFinisher" || name === "grabThrow" || name === "bowling" || name === "binKick" || name === "gunshot" || name === "hurt") {
+        if (name === "heavyHit" || name === "comboFinisher" || name === "grabThrow" || name === "bowling" || name === "binKick" || name === "sizzle" || name === "gunshot" || name === "hurt") {
           this.app?.remotePad?.rumble(1);
         } else if (name === "ko" || name === "koSlowMo" || name === "super" || name === "enrageRoar" || name === "parry") {
           this.app?.remotePad?.rumble(2);
@@ -109,6 +113,7 @@ export class GameplayScene extends Scene {
       propHit: (propId, dir) => {
         if (this.bg?.triggerPropHit(propId, dir)) sfx.carAlarm();
       },
+      mangalFlare: () => this.bg?.triggerMangalFlare?.(),
     });
   }
 
@@ -457,6 +462,8 @@ export class GameplayScene extends Scene {
     this.afterimageTimer = 0;
     this.bossTrailTimer = 0;
     this.perkOnDone = null;
+    this.mangalDropped.clear();
+    this.hud?.hideBark?.();
     this.overlay.hide();
     this.hud?.setObjective("");
     this.hud?.setEdgeIndicators(0, 0);
@@ -495,6 +502,8 @@ export class GameplayScene extends Scene {
     this.afterimageTimer = 0;
     this.bossTrailTimer = 0;
     this.perkOnDone = null;
+    this.mangalDropped.clear();
+    this.hud?.hideBark?.();
     this.overlay.hide();
     this.hud?.setObjective("");
     this.hud?.setEdgeIndicators(0, 0);
@@ -571,6 +580,7 @@ export class GameplayScene extends Scene {
 
   beginWave(n) {
     this.game.wave = n;
+    this.mangalDropped.clear();
     const ch = chapterOf(Math.min(n, 9));
     this.setChapterMood(ch);
     if (!this.studio) {
@@ -1359,6 +1369,7 @@ export class GameplayScene extends Scene {
 
         const aiBounds = { top: this.floorTop, bottom: this.floorBottom, left: this.activeMinX + 40, right: this.activeMaxX - 40 };
         const enemyObsBounds = { top: this.floorTop, bottom: this.floorBottom, left: minEnemyX, right: maxEnemyX };
+        const mangals = getMangalZones(level.buildings);
         const slotTarget = this.coop ? this.players : this.playerModel;
         assignAttackSlots(this.enemies, slotTarget, aiBounds);
         for (const e of this.enemies) {
@@ -1398,6 +1409,7 @@ export class GameplayScene extends Scene {
           e.y = Math.max(this.floorTop, Math.min(this.floorBottom, e.y));
           const ehb = e.hurtbox;
           const slamSpeed = Math.max(Math.abs(e.kbX), Math.abs(e.thrownVx));
+          this.combat.checkMangalSlam(e, slamSpeed, mangals, this.floorTop);
           const propHit = resolvePropCollisions(e, ehb.rx, ehb.ry, obstacles, enemyObsBounds);
           if (propHit?.axis === "x" && slamSpeed >= 3.2 && propHit.obs) {
             this.particles.spark(e.x, e.y - 36 * e.scaleF, true, 0xb9c2cc);
@@ -1451,7 +1463,12 @@ export class GameplayScene extends Scene {
               : e.bossId === "mado" ? "bossMadoFury"
               : e.bossId === "vacho" ? "bossVachoAim"
               : "enraged";
+            const barkKey = e.bossId === "gago" ? "bossBarkGago"
+              : e.bossId === "mado" ? "bossBarkMado"
+              : e.bossId === "vacho" ? "bossBarkVacho"
+              : null;
             this.spawnPopup(e.x, e.y - 122 * e.scaleF, t(shoutKey), 0xff6a5e, 18);
+            if (barkKey) this.hud.showBark(e.bossId, bossLabel(e.bossId, e.bossName), t(barkKey));
             this.bg?.triggerSkyFlash(e.bossId === "vacho" ? 0xff4848 : 0xff5a3c, 0.48, 28);
             this.particles.ring(e.x, e.y, { color: 0xff5a3c, scale: 2.6, life: 18, flat: true });
             sfx.enrageRoar();

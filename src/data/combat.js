@@ -243,6 +243,16 @@ export const BOSS_PHASE2 = {
   vachoRollSpeed: 6.2,
 };
 
+// Interactive Chapter 2 Shawarma / Mangal grill hazard (slamming enemies into the hot spit).
+export const MANGAL = {
+  dmg: 14,
+  score: 35,
+  minSlamSpeed: 2.6,
+  topBand: 28,
+  cooldown: 45,
+  shawarmaDropChance: 0.35,
+};
+
 // Between-chapter Kond Corner upgrades (choose 1 of 3 free; spend coins for an optional 2nd pick).
 export const PERK_IDS = ["ironFist", "craftsman", "spark", "parryMaster", "alleyRunner", "ironBelly"];
 
@@ -309,7 +319,7 @@ export function getDifficulty(id = "normal") {
 
 const TABLES = {
   ATTACKS, AIR_KICK, WEAPONS, RUN, GRAB, HIT, KNOCKDOWN, SCORE, STYLE, PARRY, BIN, SUPER, BULLET, THROW,
-  LOOT_TABLE, DROPS, PICKUP_EFFECTS, RECOIL, TELEGRAPH, BOSS_SPECIAL, BOSS_PHASE2, PERKS, AI, DIFFICULTIES,
+  LOOT_TABLE, DROPS, PICKUP_EFFECTS, RECOIL, TELEGRAPH, BOSS_SPECIAL, BOSS_PHASE2, MANGAL, PERKS, AI, DIFFICULTIES,
 };
 
 const SCALARS = {

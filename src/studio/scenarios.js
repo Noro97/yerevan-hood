@@ -1523,4 +1523,32 @@ export const SCENARIOS = [
       t.ok(s.memo.p2.hp > 0, "revived P2 restored partial HP");
     },
   },
+  {
+    id: "env.mangal-sizzle-and-boss-bark",
+    group: "Bosses",
+    title: "Slamming an enemy into Chapter 2 Mangal sears them & boss Phase 2 triggers non-blocking portrait bark",
+    frames: 14,
+    setup(s) {
+      s.scene.setChapterMood(2);
+      s.scene.game.camX = 1600;
+      s.setPlayer({ x: 1680, y: 404 });
+      s.memo.victim = s.dummy(1715, { y: 404, hp: 100 });
+      s.memo.victim.kbX = 6;
+      s.memo.boss = s.spawn({ boss: true, bossId: "mado", paletteKey: "thug3", x: 1920, y: 460, hp: 180 }, { facing: -1 });
+      s.memo.boss.hp = 60;
+    },
+    onFrame(s, f) {
+      if (f === 4) {
+        s.memo.barkVis = s.scene.hud.barkGroup.visible;
+        s.memo.grillFlare = s.scene.bg.grillFlareTimer;
+      }
+    },
+    check(t, s) {
+      t.equal(s.events("mangal").length, 1, "mangal slam event emitted");
+      t.ok(s.memo.victim.hp < 100, "enemy took mangal sear damage");
+      t.ok(s.memo.grillFlare > 0, "Shawarma/Mangal grill flared bright orange");
+      t.equal(s.memo.boss.enraged, true, "boss entered Phase 2 enrage");
+      t.ok(s.memo.barkVis, "non-blocking boss Phase 2 portrait bark appeared in HUD");
+    },
+  },
 ];

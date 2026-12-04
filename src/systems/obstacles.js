@@ -10,6 +10,25 @@ export const PROP_COLLIDERS = {
   lada: { left: -50, right: 49, back: 12, front: 3 },
 };
 
+/** Derives world-space interactive Chapter 2 Shawarma/Mangal counter zones from level.buildings. */
+export function getMangalZones(buildings) {
+  if (!Array.isArray(buildings) || buildings.length === 0) return [];
+  const out = [];
+  for (let i = 0; i < buildings.length; i++) {
+    const b = buildings[i];
+    if (!b?.visible || (b.texture % 10) !== 1) continue;
+    const sx = b.scaleX ?? 1;
+    out.push({
+      id: `mangal_${i}`,
+      left: b.x + 26 * sx,
+      right: b.x + 114 * sx,
+      grillX: b.x + 62 * sx,
+      grillY: b.y - 44 * (b.scaleY ?? 1),
+    });
+  }
+  return out;
+}
+
 /** Derives world-space solid obstacle AABBs dynamically from level.props. */
 export function getPropObstacles(props) {
   if (!Array.isArray(props) || props.length === 0) return [];
