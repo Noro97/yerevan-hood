@@ -91,6 +91,12 @@ export class FighterView extends Container {
       this.telegraphMark.y = -178 * this.scaleF;
       this.telegraphMark.visible = false;
       this.addChild(this.telegraphMark);
+
+      // Pooled laser sightline rendered during Sev Vacho's burst aim telegraph (purely read-only visual cue)
+      this.aimBeam = new Graphics();
+      this.aimBeam.blendMode = "add";
+      this.aimBeam.visible = false;
+      this.addChild(this.aimBeam);
     }
   }
 
@@ -463,6 +469,23 @@ export class FighterView extends Container {
       this.telegraphMark.visible = showMark;
       if (showMark) {
         this.telegraphMark.scale.set(1 + Math.sin(model.t * 0.7) * 0.16);
+      }
+    }
+
+    if (this.aimBeam) {
+      const showBeam = model.state === "telegraph" && model.telegraphKind === "burst";
+      this.aimBeam.visible = showBeam;
+      if (showBeam) {
+        const p = model.telegraphDur > 0 ? Math.max(0, Math.min(1, 1 - model.telegraphTimer / model.telegraphDur)) : 0.5;
+        const len = (220 + p * 160) * model.facing;
+        const y0 = -114 * this.scaleF - model.z;
+        const x0 = 38 * this.scaleF * model.facing;
+        const beamColor = model.enraged ? 0xff4238 : 0xffe14a;
+        const pulse = 0.65 + Math.abs(Math.sin(model.t * 0.9)) * 0.35;
+        this.aimBeam.clear();
+        this.aimBeam.moveTo(x0, y0).lineTo(x0 + len, y0).stroke({ width: 6, color: beamColor, alpha: pulse * 0.45 });
+        this.aimBeam.moveTo(x0, y0).lineTo(x0 + len, y0).stroke({ width: 2.2, color: 0xfff8d6, alpha: pulse });
+        this.aimBeam.circle(x0, y0, 5 + p * 3.5).fill({ color: beamColor, alpha: 0.85 });
       }
     }
 

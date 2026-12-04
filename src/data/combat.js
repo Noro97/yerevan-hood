@@ -231,6 +231,35 @@ export const BOSS_SPECIAL = {
   madoBottleDmg: 12,
 };
 
+// Distinct Boss Phase 2 mechanics activated below 50% HP (enraged).
+export const BOSS_PHASE2 = {
+  gagoAdds: 2,
+  gagoChargeLungeMul: 1.25,
+  madoFanSpread: 22,
+  madoEnragedSweepBonus: 14,
+  vachoEscapeEdge: 110,
+  vachoEscapeTriggerDist: 95,
+  vachoEscapeCd: 150,
+  vachoRollSpeed: 6.2,
+};
+
+// Between-chapter Kond Corner upgrades (choose 1 of 3 free; spend coins for an optional 2nd pick).
+export const PERK_IDS = ["ironFist", "craftsman", "spark", "parryMaster", "alleyRunner", "ironBelly"];
+
+export const PERKS = {
+  heavyHookDmgMul: 1.35,
+  weaponBonusUses: 2,
+  superGainMul: 1.4,
+  sparkInstantSuper: 35,
+  parryExtraFrames: 4,
+  parryDmgMul: 1.5,
+  quickRollCd: 24,
+  quickRollSpeedMul: 1.12,
+  ironBellyMaxHp: 25,
+  foodHealMul: 1.35,
+  extraPerkCoins: 3,
+};
+
 // Non-attacking recoil poses (shooting, throwing): no lunge, no hit, no combo chain.
 export const RECOIL = {
   shoot: 16,
@@ -280,7 +309,7 @@ export function getDifficulty(id = "normal") {
 
 const TABLES = {
   ATTACKS, AIR_KICK, WEAPONS, RUN, GRAB, HIT, KNOCKDOWN, SCORE, STYLE, PARRY, BIN, SUPER, BULLET, THROW,
-  LOOT_TABLE, DROPS, PICKUP_EFFECTS, RECOIL, TELEGRAPH, BOSS_SPECIAL, AI, DIFFICULTIES,
+  LOOT_TABLE, DROPS, PICKUP_EFFECTS, RECOIL, TELEGRAPH, BOSS_SPECIAL, BOSS_PHASE2, PERKS, AI, DIFFICULTIES,
 };
 
 const SCALARS = {

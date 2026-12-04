@@ -112,6 +112,24 @@ const STRINGS = {
     parryShout: "ՓԱՅԼՈՒՆ ԲԼՈԿ!",
     parryRicochet: "ՌԻԿՈՇԵՏ!",
     enraged: "ԿԱՏԱՂԵՑ!",
+    bossGagoCrew: "ՏՂԵ՛ՐՔ, ՇՐՋԱՊԱՏԵ՛Ք!",
+    bossMadoFury: "ՀԻՄԱ ԿՏԵՍՆԵՍ ՇՈՒԿԱՆ!",
+    bossVachoAim: "ՉԵՍ ՓԱԽՉԻ, ԴԱՎՈ!",
+    perkTitle: "ԿՈՆԴԻ ԱՆԿՅՈՒՆ",
+    perkSubtitle: "ԸՆՏՐԻՐ 1 ԱՆՎՃԱՐ ԲԱՐԵԼԱՎՈՒՄ ԱՅՍ ԽԱՂԻ ՀԱՄԱՐ",
+    perkSubtitleExtra: "ՈՒՆԵՍ {coins} ՄԵՏԱՂԱԴՐԱՄ · ԳՆԻՐ 2-ՐԴԸ ({cost} 🪙) ԿԱՄ ՇԱՐՈՒՆԱԿԻՐ",
+    perkFree: "ԱՆՎՃԱՐ",
+    perkCoinCost: "{cost} 🪙",
+    perkCoinsOwned: "ՄԵՏԱՂԱԴՐԱՄ՝ {coins} 🪙",
+    perkHint: "← / →  կամ  1–3  ·  ENTER / J — ընտրել",
+    perks: {
+      ironFist: { name: "ԵՐԿԱԹԵ ՀՈՒԿ", desc: "Հուկը, Բլիցը և Նետումը՝ +35% վնաս" },
+      craftsman: { name: "ՎԱՐՊԵՏԻ ՁԵՌՔ", desc: "+2 հարված/փամփուշտ բոլոր զենքերին" },
+      spark: { name: "ԿՈՆԴԻ ԿԱՅԾ", desc: "+40% ԿԱՅԾԱԿ լիցք · +35% հիմա" },
+      parryMaster: { name: "ՊՈՂՊԱՏԵ ԿԱՓԱԿ", desc: "+4 կադր պարրի · +50% ռիկոշետ + կափակ" },
+      alleyRunner: { name: "ԹԱՂԻ ՔԱՅԼ", desc: "Արագ գլորում · +12% արագություն" },
+      ironBelly: { name: "ՏԱՏԻԿԻ ՃԱՇ", desc: "+25 մաքս. HP, լիքը բուժում · +35% ուտելիք" },
+    },
     maxHpUp: "ԱՌԱՎ. ԿՅԱՆՔ +10",
     fullHpBonus: "+{bonus} ԼԻՔԸ ԿՅԱՆՔ",
     khorovatsFull: "ԽՈՐՈՎԱԾ · ԼԻՔԸ ԿՅԱՆՔ",
@@ -277,6 +295,24 @@ const STRINGS = {
     parryShout: "ПАРИРОВАНИЕ!",
     parryRicochet: "РИКОШЕТ!",
     enraged: "ЯРОСТЬ!",
+    bossGagoCrew: "ПАЦАНЫ, ОКРУЖАЙ!",
+    bossMadoFury: "ПОПРОБУЙ МОЙ МАНГАЛ!",
+    bossVachoAim: "НЕ УЙДЁШЬ, ДАВО!",
+    perkTitle: "УГОЛ КОНДА",
+    perkSubtitle: "ВЫБЕРИ 1 БЕСПЛАТНОЕ УЛУЧШЕНИЕ НА ЗАБЕГ",
+    perkSubtitleExtra: "МОНЕТ: {coins} · КУПИ 2-Е ({cost} 🪙) ИЛИ ПРОДОЛЖИ",
+    perkFree: "БЕСПЛАТНО",
+    perkCoinCost: "{cost} 🪙",
+    perkCoinsOwned: "МОНЕТЫ: {coins} 🪙",
+    perkHint: "← / →  или  1–3  ·  ENTER / J — выбрать",
+    perks: {
+      ironFist: { name: "ЖЕЛЕЗНЫЙ ХУК", desc: "Хук, Блиц и бросок: +35% урона" },
+      craftsman: { name: "КРЕПКИЙ ХВАТ", desc: "+2 прочности / патронов любому оружию" },
+      spark: { name: "ИСКРА КОНДА", desc: "+40% заряд Молнии · +35% сразу" },
+      parryMaster: { name: "СТАЛЬНОЙ ПАРРИ", desc: "Шире окно парри · +50% рикошет + крышка" },
+      alleyRunner: { name: "БЫСТРЫЙ ШАГ", desc: "Быстрый кувырок · +12% скорости" },
+      ironBelly: { name: "УЖИН БАБУШКИ", desc: "+25 макс. HP, полный хил · +35% от еды" },
+    },
     maxHpUp: "МАКС. HP +10",
     fullHpBonus: "+{bonus} ПОЛНОЕ HP",
     khorovatsFull: "ХОРОВАЦ · ПОЛНОЕ HP",
@@ -442,6 +478,24 @@ const STRINGS = {
     parryShout: "PERFECT PARRY!",
     parryRicochet: "RICOCHET!",
     enraged: "ENRAGED!",
+    bossGagoCrew: "BOYS, FLANK HIM!",
+    bossMadoFury: "TASTE THE MARKET!",
+    bossVachoAim: "NOWHERE TO RUN, DAVO!",
+    perkTitle: "KOND CORNER",
+    perkSubtitle: "CHOOSE 1 FREE RUN UPGRADE",
+    perkSubtitleExtra: "COINS: {coins} · BUY A 2ND ({cost} 🪙) OR CONTINUE",
+    perkFree: "FREE",
+    perkCoinCost: "{cost} 🪙",
+    perkCoinsOwned: "COINS: {coins} 🪙",
+    perkHint: "← / →  or  1–3  ·  ENTER / J — pick",
+    perks: {
+      ironFist: { name: "IRON HOOK", desc: "Hook, Blitz & Grab Throw deal +35% dmg" },
+      craftsman: { name: "STREET CRAFT", desc: "+2 uses / ammo on every weapon pickup" },
+      spark: { name: "KOND SPARK", desc: "+40% faster Lightning charge · +35% now" },
+      parryMaster: { name: "STEEL PARRY", desc: "+4f parry window · +50% ricochet + lid" },
+      alleyRunner: { name: "ALLEY RUNNER", desc: "Faster roll recovery · +12% move speed" },
+      ironBelly: { name: "TATIK'S FEAST", desc: "+25 max HP, full heal · +35% food heal" },
+    },
     maxHpUp: "MAX HP +10",
     fullHpBonus: "+{bonus} FULL HP",
     khorovatsFull: "KHOROVATS · FULL HP",
@@ -571,6 +625,11 @@ export function difficultyName(id = "normal", lang = currentLang) {
 export function weaponLabel(kind, fallback = "", lang = currentLang) {
   const dict = STRINGS[lang] ?? STRINGS.hy;
   return dict.weapons[kind] ?? fallback ?? kind;
+}
+
+export function perkInfo(perkId, lang = currentLang) {
+  const dict = STRINGS[lang] ?? STRINGS.hy;
+  return dict.perks?.[perkId] ?? STRINGS.hy.perks?.[perkId] ?? { name: perkId, desc: "" };
 }
 
 export function bossLabel(bossId, fallback = "", lang = currentLang) {

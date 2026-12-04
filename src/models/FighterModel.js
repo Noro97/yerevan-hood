@@ -1,6 +1,8 @@
 import { rng } from "../core/Random.js";
 import { GRAVITY, JUMP_VEL, BASE_SPEED, CHAR_SCALE, FLOOR_TOP, FLOOR_BOTTOM, WORLD_W } from "../core/Constants.js";
-import { ATTACKS, AIR_KICK, AI, BOSS_SPECIAL, COMBAT_DEPTH_BAND, GRAB, HIT, PARRY, RECOIL, RUN, TELEGRAPH } from "../data/combat.js";
+import {
+  ATTACKS, AIR_KICK, AI, BOSS_SPECIAL, BOSS_PHASE2, COMBAT_DEPTH_BAND, GRAB, HIT, PARRY, PERKS, RECOIL, RUN, TELEGRAPH,
+} from "../data/combat.js";
 import { steerAroundObstacles } from "../systems/obstacles.js";
 
 const DEFAULT_BOUNDS = { top: FLOOR_TOP, bottom: FLOOR_BOTTOM, left: 40, right: WORLD_W - 40 };
@@ -89,6 +91,7 @@ export class FighterModel {
     this.boss = false;
     this.bossId = null; // null | gago | mado | vacho
     this.specialCd = 0;
+    this.escapeCd = 0;
     this.burstLeft = 0;
     this.burstTimer = 0;
     this.gunner = false;
@@ -98,6 +101,7 @@ export class FighterModel {
     this.shootCd = 0;
     this.triggerShoot = false;
     this.triggerThrow = null;
+    this.triggerSweepWave = false;
     this.aiTimer = 0;
     this.aiSide = rng.next() < 0.5 ? -1 : 1;
     this.aiOffY = 0;
@@ -105,6 +109,11 @@ export class FighterModel {
     this.aiOrbitY = 0;
 
     this.weapon = null;
+    this.perks = new Set();
+  }
+
+  hasPerk(id) {
+    return this.perks?.has(id) ?? false;
   }
 
   setWeapon(weapon) {
@@ -131,9 +140,10 @@ export class FighterModel {
     if (!this.isPlayer || !this.alive || !this.weapon?.def?.shield) return false;
     if (this.state === "down" || this.state === "hurt" || this.state === "rise" || this.state === "roll") return false;
     if (this.parryWindow > 0) return true;
+    const swingWin = PARRY.swingWindow + (this.hasPerk("parryMaster") ? PERKS.parryExtraFrames : 0);
     return this.state === "attack"
       && (this.attackKind === "punch" || this.attackKind === "hook")
-      && this.attackTimer <= PARRY.swingWindow;
+      && this.attackTimer <= swingWin;
   }
 
   resetSprint() {
@@ -275,11 +285,11 @@ export class FighterModel {
     this.triggerThrow = null;
   }
 
-  tryRoll() {
+  tryRoll({ force = false, dirX = null } = {}) {
     // Allow 1-3 frame jump-takeoff cancel so simultaneous Jump+Throw (R1) chords roll cleanly
     const earlyJump = this.z > 0 && this.z <= 18 && this.vz > 0 && !this.airKick;
-    if ((this.z > 0 && !earlyJump) || this.rollCd > 0) return false;
-    if (this.state !== "idle" && this.state !== "walk" && this.state !== "run") return false;
+    if (!force && ((this.z > 0 && !earlyJump) || this.rollCd > 0)) return false;
+    if (!force && this.state !== "idle" && this.state !== "walk" && this.state !== "run") return false;
     if (earlyJump) {
       this.z = 0;
       this.vz = 0;
@@ -287,11 +297,11 @@ export class FighterModel {
     this.resetSprint();
     this.state = "roll";
     this.rollTimer = 14;
-    this.rollCd = 42;
-    this.rollDirX = this.moveX !== 0 ? Math.sign(this.moveX) : this.facing;
-    this.rollDirY = this.moveY !== 0 ? Math.sign(this.moveY) : 0;
+    this.rollCd = this.isPlayer && this.hasPerk("alleyRunner") ? PERKS.quickRollCd : 42;
+    this.rollDirX = dirX !== null ? Math.sign(dirX) || this.facing : (this.moveX !== 0 ? Math.sign(this.moveX) : this.facing);
+    this.rollDirY = dirX !== null ? 0 : (this.moveY !== 0 ? Math.sign(this.moveY) : 0);
     this.facing = this.rollDirX;
-    this.invul = 16;
+    this.invul = force ? 14 : 16;
     return true;
   }
 
@@ -349,6 +359,12 @@ export class FighterModel {
       range = w.def.range;
       dmg = w.def.dmg + hookBonus;
       kb = this.attackKind === "hook" ? Math.max(w.def.kb, a.kb) : w.def.kb;
+    }
+    if (this.isPlayer && this.hasPerk("ironFist") && (this.attackKind === "hook" || this.attackKind === "blitz")) {
+      dmg *= PERKS.heavyHookDmgMul;
+    }
+    if (this.boss && this.bossId === "mado" && this.enraged && this.attackKind === "sweep") {
+      range += BOSS_PHASE2.madoEnragedSweepBonus;
     }
     return {
       range: range * this.scaleF,
@@ -434,6 +450,7 @@ export class FighterModel {
 
     this.aiTimer -= dt;
     if (this.specialCd > 0) this.specialCd -= dt;
+    if (this.escapeCd > 0) this.escapeCd -= dt;
     const isHolding = !this.boss && !this.gunner && this.aiSlot === 0;
     if (this.aiTimer <= 0) {
       this.aiTimer = AI.retargetMin + rng.next() * AI.retargetRange;
@@ -480,7 +497,7 @@ export class FighterModel {
     }
 
     if (this.boss && this.bossId && this.specialCd <= 0 && this.cooldown <= 0 && Math.abs(pdx) <= BOSS_SPECIAL.maxRange) {
-      if (this.tryBossSpecial(pdx, laneDiff)) return;
+      if (this.tryBossSpecial(pdx, laneDiff, bounds)) return;
     }
 
     if (this.gunner) {
@@ -507,8 +524,8 @@ export class FighterModel {
     }
   }
 
-  /** Distinct chapter boss signature moves: Gago charge, Mado sweep/bottle toss, Vacho pistol burst/charge. */
-  tryBossSpecial(pdx, laneDiff) {
+  /** Distinct chapter boss signature moves: Gago charge, Mado sweep/bottle fan, Vacho burst/escape/charge. */
+  tryBossSpecial(pdx, laneDiff, bounds = DEFAULT_BOUNDS) {
     const absX = Math.abs(pdx);
     const cd = this.enraged ? BOSS_SPECIAL.enragedCooldown : BOSS_SPECIAL.cooldown;
     const laneTol = 42 * this.scaleF;
@@ -535,6 +552,18 @@ export class FighterModel {
         return true;
       }
     } else if (this.bossId === "vacho") {
+      // Phase 2: cornered enraged Sev Vacho executes a tactical evasive roll toward center arena
+      if (this.enraged && this.escapeCd <= 0 && absX < BOSS_PHASE2.vachoEscapeTriggerDist) {
+        const distL = this.x - bounds.left;
+        const distR = bounds.right - this.x;
+        if (Math.min(distL, distR) < BOSS_PHASE2.vachoEscapeEdge) {
+          const away = distL <= distR ? 1 : -1;
+          this.tryRoll({ force: true, dirX: away });
+          this.escapeCd = BOSS_PHASE2.vachoEscapeCd;
+          this.specialCd = 26;
+          return true;
+        }
+      }
       if (absX >= BOSS_SPECIAL.burstMinDist && laneDiff < 28 * this.scaleF) {
         this.facing = facing;
         this.specialCd = cd;
@@ -561,12 +590,15 @@ export class FighterModel {
       this.beginAttack("punch");
     } else if (kind === "charge" || kind === "sweep") {
       this.beginAttack(kind);
+      if (kind === "sweep" && this.bossId === "mado" && this.enraged) {
+        this.triggerSweepWave = true;
+      }
     } else if (kind === "shoot") {
       this.state = "idle";
       this.triggerShoot = true;
     } else if (kind === "toss") {
       this.state = "idle";
-      this.triggerThrow = "bottle";
+      this.triggerThrow = this.bossId === "mado" && this.enraged ? "bottleFan" : "bottle";
     } else if (kind === "burst") {
       this.state = "idle";
       const total = this.enraged ? BOSS_SPECIAL.enragedBurstShots : BOSS_SPECIAL.burstShots;
@@ -627,7 +659,7 @@ export class FighterModel {
         if (this.moveX !== 0) {
           const nextFacing = Math.sign(this.moveX);
           if (this.isPlayer && this.weapon?.def?.shield && nextFacing !== this.facing) {
-            this.parryWindow = PARRY.turnWindow;
+            this.parryWindow = PARRY.turnWindow + (this.hasPerk("parryMaster") ? PERKS.parryExtraFrames : 0);
           }
           this.facing = nextFacing;
         }
@@ -693,7 +725,9 @@ export class FighterModel {
         this.attackTimer += dt;
         const a = ATTACKS[this.attackKind];
         if (this.attackTimer >= a.from && this.attackTimer <= a.to) {
-          this.x += this.facing * a.lunge * this.lungeMul * dt;
+          const bossLungeMul = this.boss && this.bossId === "gago" && this.enraged && this.attackKind === "charge"
+            ? BOSS_PHASE2.gagoChargeLungeMul : 1;
+          this.x += this.facing * a.lunge * this.lungeMul * bossLungeMul * dt;
         }
         if (this.attackTimer >= a.dur) {
           this.state = "idle";
@@ -726,7 +760,8 @@ export class FighterModel {
       }
       case "roll": {
         this.rollTimer -= dt;
-        this.x += this.rollDirX * 5.4 * dt;
+        const rollSpeed = this.boss ? BOSS_PHASE2.vachoRollSpeed : 5.4;
+        this.x += this.rollDirX * rollSpeed * dt;
         this.y += this.rollDirY * 2.2 * dt;
         if (this.rollTimer <= 0) this.state = "idle";
         break;

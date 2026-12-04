@@ -2,19 +2,19 @@ import { Container, Graphics, ColorMatrixFilter } from "pixi.js";
 import { Scene } from "../core/Scene.js";
 import { ParticleSystem } from "../views/ParticleSystem.js";
 import { W, H, WORLD_W, BASE_SPEED, WEAPONS, STORY, CHAPTERS, chapterOf, zoneForChapter } from "../core/Constants.js";
-import { BOSS_SPECIAL, getDifficulty } from "../data/combat.js";
+import { BOSS_SPECIAL, BOSS_PHASE2, PERKS, getDifficulty } from "../data/combat.js";
 import { sfx } from "../core/SoundManager.js";
 import { rng } from "../core/Random.js";
 import { loadProgress, recordRun, recordBossRush, unlockChapter } from "../core/progress.js";
-import { t, bossLabel, setLang, onLangChange } from "../core/i18n.js";
-import { GameModel, computeRunRank } from "../models/GameModel.js";
+import { t, bossLabel, perkInfo, setLang, onLangChange } from "../core/i18n.js";
+import { GameModel, computeRunRank, rollPerkOffers } from "../models/GameModel.js";
 import { FighterModel, assignAttackSlots } from "../models/FighterModel.js";
 import { CrateModel } from "../models/CrateModel.js";
 import { BinModel } from "../models/BinModel.js";
 import { PickupModel } from "../models/PickupModel.js";
 import { BackgroundView } from "../views/BackgroundView.js";
 import level from "../data/level.js";
-import { bossNameFor, buildWaveQueue, BOSS_RUSH_WAVES, bossRushWaveFor, buildBossRushQueue } from "../data/enemies.js";
+import { ENEMY_ARCHETYPES, bossNameFor, buildWaveQueue, BOSS_RUSH_WAVES, bossRushWaveFor, buildBossRushQueue } from "../data/enemies.js";
 import { FighterView } from "../views/FighterView.js";
 import { CrateView } from "../views/CrateView.js";
 import { BinView } from "../views/BinView.js";
@@ -78,6 +78,8 @@ export class GameplayScene extends Scene {
     this.skipHold = 0;
     this.walkDustTimer = 0;
     this.afterimageTimer = 0;
+    this.bossTrailTimer = 0;
+    this.perkOnDone = null;
     this.onVisibility = () => {
       if (document.hidden && !this.studio) this.pause();
     };
@@ -168,6 +170,7 @@ export class GameplayScene extends Scene {
       this.hud?.refreshLanguage();
       this.dialogue?.refreshLanguage();
       if (this.paused) this.renderPauseOverlay(true);
+      else if (this.game.mode === "perk") this.renderPerkOverlay(true);
       else if (this.game.mode === "gameover") this.renderGameOverOverlay(true);
       else if (this.game.mode === "victory") this.renderVictoryOverlay(true);
     });
@@ -408,6 +411,8 @@ export class GameplayScene extends Scene {
     this.skipHold = 0;
     this.walkDustTimer = 0;
     this.afterimageTimer = 0;
+    this.bossTrailTimer = 0;
+    this.perkOnDone = null;
     this.overlay.hide();
     this.hud?.setObjective("");
     this.hud?.setEdgeIndicators(0, 0);
@@ -442,6 +447,8 @@ export class GameplayScene extends Scene {
     this.skipHold = 0;
     this.walkDustTimer = 0;
     this.afterimageTimer = 0;
+    this.bossTrailTimer = 0;
+    this.perkOnDone = null;
     this.overlay.hide();
     this.hud?.setObjective("");
     this.hud?.setEdgeIndicators(0, 0);
@@ -856,10 +863,72 @@ export class GameplayScene extends Scene {
       this.showDialogue(STORY.ending, () => this.showVictory());
     } else if (post) {
       const nextZone = zoneForChapter(chapterOf(w + 1));
-      this.showDialogue(post, () => this.startZoneAdvance(nextZone, w + 1));
+      this.showDialogue(post, () => this.openPerkDraft(() => this.startZoneAdvance(nextZone, w + 1)));
     } else {
       this.beginWave(w + 1);
     }
+  }
+
+  /** Opens the between-chapter Kond Corner 1-of-3 perk draft (plus optional coin-bought 2nd perk). */
+  openPerkDraft(onDone) {
+    const offers = rollPerkOffers(this.game.perks, 3);
+    if (!offers.length) {
+      onDone?.();
+      return;
+    }
+    this.playerModel?.resetSprint();
+    this.game.mode = "perk";
+    this.game.perkOffers = offers;
+    this.game.perkFreeTaken = false;
+    this.perkOnDone = onDone ?? null;
+    this.renderPerkOverlay(false);
+    sfx.wave();
+  }
+
+  renderPerkOverlay(preserveFocus = false) {
+    this.overlay.showPerkDraft(this.game.perkOffers, {
+      coins: this.game.coins ?? 0,
+      extraCost: PERKS.extraPerkCoins,
+      freeTaken: this.game.perkFreeTaken,
+      focusIndex: preserveFocus ? this.overlay.focusIndex : undefined,
+      onPick: (perkId) => this.selectPerk(perkId),
+      onContinue: () => this.finishPerkDraft(),
+    });
+  }
+
+  selectPerk(perkId) {
+    if (this.game.mode !== "perk" || !this.game.perkOffers.includes(perkId)) return false;
+    if (this.game.perkFreeTaken) {
+      if ((this.game.coins ?? 0) < PERKS.extraPerkCoins) return false;
+      this.game.coins -= PERKS.extraPerkCoins;
+    } else {
+      this.game.perkFreeTaken = true;
+    }
+    this.combat.applyPerk(perkId);
+    this.game.perkOffers = this.game.perkOffers.filter((id) => id !== perkId);
+    sfx.coin();
+    const pm = this.playerModel;
+    if (pm) {
+      this.spawnPopup(pm.x, pm.y - 122 * pm.scaleF, `★ ${perkInfo(perkId).name}`, 0xffe14a, 18);
+    }
+    if ((this.game.coins ?? 0) >= PERKS.extraPerkCoins && this.game.perkOffers.length > 0) {
+      this.renderPerkOverlay(false);
+    } else {
+      this.finishPerkDraft();
+    }
+    return true;
+  }
+
+  finishPerkDraft() {
+    if (this.game.mode !== "perk") return;
+    const cb = this.perkOnDone;
+    this.perkOnDone = null;
+    this.game.perkOffers = [];
+    this.game.perkFreeTaken = false;
+    this.overlay.hide();
+    this.app?.input?.clear?.();
+    if (cb) cb();
+    else this.game.mode = "playing";
   }
 
   buildRunSummary(victory) {
@@ -995,7 +1064,25 @@ export class GameplayScene extends Scene {
     }
 
     // NOTE: the key that closed the dialogue is still "just pressed" this frame;
-    // without this guard, Enter on the ending's last line would skip straight past victory.
+    // without this guard, Enter on the ending's last line would skip straight past victory or pick a perk immediately.
+    if (!dialogueJustClosed && this.game.mode === "perk") {
+      if (input.isPressed("ArrowLeft", "KeyA", "ArrowUp", "KeyW")) {
+        this.overlay.moveFocus(-1);
+      } else if (input.isPressed("ArrowRight", "KeyD", "ArrowDown", "KeyS")) {
+        this.overlay.moveFocus(1);
+      } else if (input.isPressed("Digit1") && this.game.perkOffers[0]) {
+        this.selectPerk(this.game.perkOffers[0]);
+      } else if (input.isPressed("Digit2") && this.game.perkOffers[1]) {
+        this.selectPerk(this.game.perkOffers[1]);
+      } else if (input.isPressed("Digit3") && this.game.perkOffers[2]) {
+        this.selectPerk(this.game.perkOffers[2]);
+      } else if (input.isPressed("Enter", "Space", "KeyJ", "KeyZ")) {
+        this.overlay.activateFocused();
+      } else if (this.game.perkFreeTaken && input.isPressed("KeyK", "Escape")) {
+        this.finishPerkDraft();
+      }
+    }
+
     if (!dialogueJustClosed && (this.game.mode === "gameover" || this.game.mode === "victory")) {
       if (input.isPressed("ArrowLeft", "KeyA", "ArrowUp", "KeyW")) {
         this.overlay.moveFocus(-1);
@@ -1101,7 +1188,8 @@ export class GameplayScene extends Scene {
           if (this.game.buffs.speed > 0) this.game.buffs.speed -= simDt;
           if (this.game.buffs.rage > 0) this.game.buffs.rage -= simDt;
 
-          this.playerModel.speed = (this.playerModel.baseSpeed ?? BASE_SPEED) * (this.game.buffs.speed > 0 ? 1.5 : 1);
+          const perkSpeedMul = this.playerModel.hasPerk("alleyRunner") ? PERKS.quickRollSpeedMul : 1;
+          this.playerModel.speed = (this.playerModel.baseSpeed ?? BASE_SPEED) * perkSpeedMul * (this.game.buffs.speed > 0 ? 1.5 : 1);
           this.playerModel.power = (this.playerModel.basePower ?? 1) * (this.game.buffs.rage > 0 ? 2 : 1);
         }
 
@@ -1162,9 +1250,16 @@ export class GameplayScene extends Scene {
               e.triggerThrow = null;
               this.combat.enemyThrow(e, kind);
             }
+            if (e.triggerSweepWave) {
+              e.triggerSweepWave = false;
+              this.particles.ring(e.x + e.facing * 24, e.y, { color: 0xff7b42, scale: 2.8, life: 16, flat: true });
+              this.particles.dust(e.x + e.facing * 24, e.y, 7);
+              this.game.shake = Math.max(this.game.shake, 7);
+            }
           } else {
             e.triggerShoot = false;
             e.triggerThrow = null;
+            e.triggerSweepWave = false;
           }
 
           if (e.x < minEnemyX) {
@@ -1217,17 +1312,36 @@ export class GameplayScene extends Scene {
         } else {
           this.walkDustTimer = 0;
         }
-        // boss enrage at half health
-        for (const e of this.enemies) {
+        // boss Phase 2 enrage at half health (with unique per-boss escalation!)
+        for (const e of [...this.enemies]) {
           if (e.boss && e.alive && !e.enraged && e.hp < e.maxHp * 0.5) {
             e.enraged = true;
             e.speed += 0.45;
             e.power *= 1.3;
             this.game.shake = 10;
-            this.spawnPopup(e.x, e.y - 120 * e.scaleF, t("enraged"), 0xff6a5e, 18);
-            this.bg?.triggerSkyFlash(0xff5a3c, 0.48, 28);
+            const shoutKey = e.bossId === "gago" ? "bossGagoCrew"
+              : e.bossId === "mado" ? "bossMadoFury"
+              : e.bossId === "vacho" ? "bossVachoAim"
+              : "enraged";
+            this.spawnPopup(e.x, e.y - 122 * e.scaleF, t(shoutKey), 0xff6a5e, 18);
+            this.bg?.triggerSkyFlash(e.bossId === "vacho" ? 0xff4848 : 0xff5a3c, 0.48, 28);
+            this.particles.ring(e.x, e.y, { color: 0xff5a3c, scale: 2.6, life: 18, flat: true });
             sfx.enrageRoar();
             this.app?.remotePad?.rumble(2);
+            // Gago Phase 2: summons flanking rushers in campaign waves (Boss Rush remains pure 1v1)
+            if (e.bossId === "gago" && !this.game.bossRush && !this.studio) {
+              const adds = Math.max(0, Math.round(BOSS_PHASE2.gagoAdds ?? 2));
+              for (let i = 0; i < adds; i++) {
+                const side = i % 2 === 0 ? -1 : 1;
+                const ax = Math.max(this.activeMinX - 60, Math.min(this.activeMaxX + 60, this.game.camX + (side < 0 ? -50 : W + 50)));
+                const ay = Math.max(this.floorTop + 10, Math.min(this.floorBottom - 10, e.y + (side * 24)));
+                this.createEnemy({
+                  ...ENEMY_ARCHETYPES.rusher,
+                  hp: 26 + this.game.wave * 4,
+                  power: 0.55 + this.game.wave * 0.03,
+                }, ax, ay);
+              }
+            }
           }
         }
 
@@ -1266,6 +1380,23 @@ export class GameplayScene extends Scene {
             }
           } else {
             this.afterimageTimer = 0;
+          }
+        }
+
+        // Boss Phase 2 motion trails (enraged Gago charge & Vacho evasive roll)
+        if (dt > 0) {
+          const trailingBoss = this.enemies.find((e) => e.boss && e.alive && e.enraged
+            && ((e.state === "attack" && e.attackKind === "charge") || e.state === "roll"));
+          if (trailingBoss) {
+            this.bossTrailTimer -= dt;
+            if (this.bossTrailTimer <= 0) {
+              this.bossTrailTimer = 3;
+              const bv = this.enemyViews.get(trailingBoss);
+              if (bv) this.particles.afterimage(bv, trailingBoss, trailingBoss.state === "roll" ? 0xff6a5e : 0xff9a44);
+              this.particles.dust(trailingBoss.x - trailingBoss.facing * 12, trailingBoss.y, 2);
+            }
+          } else {
+            this.bossTrailTimer = 0;
           }
         }
 

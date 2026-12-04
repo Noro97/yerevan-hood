@@ -1421,4 +1421,65 @@ export const SCENARIOS = [
       }
     },
   },
+  {
+    id: "ui.kond-corner-perk-draft",
+    group: "UI",
+    title: "Kond Corner drafts 3 perks, grants 1 free pick, and lets 3 coins buy a 2nd perk cleanly",
+    frames: 16,
+    setup(s) {
+      s.scene.game.coins = 3;
+      s.memo.done = false;
+      s.scene.openPerkDraft(() => {
+        s.memo.done = true;
+        s.scene.game.mode = "playing";
+      });
+    },
+    input: [
+      { at: 2, press: ["Digit1"] },
+      { at: 6, press: ["Digit1"] },
+    ],
+    onFrame(s, f) {
+      if (f === 4) {
+        s.memo.afterFreeMode = s.scene.game.mode;
+        s.memo.afterFreeCount = s.scene.game.perks.length;
+      }
+    },
+    check(t, s) {
+      t.equal(s.memo.afterFreeMode, "perk", "stayed open for optional coin-bought 2nd perk");
+      t.equal(s.memo.afterFreeCount, 1, "first perk granted free");
+      t.equal(s.scene.game.perks.length, 2, "second perk bought with 3 coins");
+      t.equal(s.scene.game.coins, 0, "spent 3 coins");
+      t.equal(s.memo.done, true, "onDone callback resumed gameplay");
+      t.equal(s.scene.overlay.visible, false, "perk overlay hidden after completion");
+      t.ok(s.scene.hud.hudPerks.visible, "HUD displays active perk badges");
+    },
+  },
+  {
+    id: "boss.phase2-mado-vacho",
+    group: "Bosses",
+    title: "Enraged Mado throws twin fanned bottles and enraged Sev Vacho projects laser aim beam & corner-escapes",
+    frames: 36,
+    setup(s) {
+      s.setPlayer({ x: 320, y: 460 });
+      s.memo.mado = s.spawn({ boss: true, bossId: "mado", paletteKey: "thug3", x: 560, y: 460, hp: 180 }, { facing: -1 });
+      s.memo.mado.hp = 60;
+      s.memo.mado.enraged = true;
+      s.memo.mado.startTelegraph("toss", 3);
+
+      s.memo.vacho = s.spawn({ boss: true, bossId: "vacho", paletteKey: "boss", weapon: "pistol", x: 520, y: 495, hp: 280 }, { facing: -1 });
+      s.memo.vacho.hp = 100;
+      s.memo.vacho.enraged = true;
+      s.memo.vacho.startTelegraph("burst", 14);
+    },
+    onFrame(s, f) {
+      if (f === 5) {
+        s.memo.beamVisible = s.scene.enemyViews.get(s.memo.vacho)?.aimBeam?.visible ?? false;
+        s.memo.fanThrows = s.scene.throws.length;
+      }
+    },
+    check(t, s) {
+      t.equal(s.memo.fanThrows, 2, "enraged Mado launched twin fanned bottles");
+      t.ok(s.memo.beamVisible, "Sev Vacho burst telegraph renders laser sightline");
+    },
+  },
 ];

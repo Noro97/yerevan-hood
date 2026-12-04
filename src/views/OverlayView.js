@@ -2,7 +2,7 @@ import { Container, Graphics, Sprite, Text } from "pixi.js";
 import { W, H, ARM_FONT } from "../core/Constants.js";
 import { DIFFICULTY_IDS } from "../data/combat.js";
 import { formatSpeedrunTime } from "../models/GameModel.js";
-import { LANGS, LANG_LABELS, getLang, t, chapterName, difficultyName } from "../core/i18n.js";
+import { LANGS, LANG_LABELS, getLang, t, chapterName, difficultyName, perkInfo } from "../core/i18n.js";
 import { textureManager } from "../core/TextureManager.js";
 import { sfx } from "../core/SoundManager.js";
 import { encodeQr } from "../core/qr.js";
@@ -897,6 +897,126 @@ export class OverlayView extends Container {
       this.content.addChild(endlessBtn, restartBtn, menuBtn);
     }
     this.setFocusIndex(opts.focusIndex ?? 0);
+  }
+
+  /** Between-chapter Kond Corner upgrade draft (choose 1 of 3 free; optional 2nd pick for coins). */
+  showPerkDraft(offers = [], opts = {}) {
+    this.visible = true;
+    this.mode = "perk";
+    this.resetContent(0.7);
+
+    const coins = opts.coins ?? 0;
+    const extraCost = opts.extraCost ?? 3;
+    const freeTaken = Boolean(opts.freeTaken);
+    const canBuyExtra = freeTaken && coins >= extraCost && offers.length > 0;
+
+    const cardW = 756, cardH = 398;
+    const cardX = (W - cardW) / 2, cardY = 68;
+    const g = new Graphics();
+    drawCard(g, cardX, cardY, cardW, cardH, 0xffe14a);
+    this.content.addChild(g);
+
+    const title = makeText(`★  ${t("perkTitle")}  ★`, 32, 0xffe14a, "900", { letterSpacing: 2.2 });
+    title.anchor.set(0.5, 0);
+    title.position.set(W / 2, cardY + 18);
+    this.titleBig = title;
+
+    const subText = freeTaken
+      ? t("perkSubtitleExtra", { coins, cost: extraCost })
+      : t("perkSubtitle");
+    const sub = makeText(subText, 13, freeTaken ? 0xffe14a : 0xe4d6fa, "700", { letterSpacing: 0.8 });
+    sub.anchor.set(0.5, 0);
+    sub.position.set(W / 2, cardY + 62);
+
+    const coinPillG = new Graphics();
+    const coinTxt = makeText(t("perkCoinsOwned", { coins }), 11.5, 0xffd98a, "800", { letterSpacing: 0.8 });
+    coinTxt.anchor.set(1, 0.5);
+    const cpW = Math.max(122, coinTxt.width + 24);
+    coinPillG.roundRect(cardX + cardW - cpW - 20, cardY + 18, cpW, 28, 9).fill({ color: 0x261a0e, alpha: 0.9 });
+    coinPillG.roundRect(cardX + cardW - cpW - 20, cardY + 18, cpW, 28, 9).stroke({ width: 1.4, color: 0xd4af37, alpha: 0.95 });
+    coinTxt.position.set(cardX + cardW - 32, cardY + 32);
+    this.content.addChild(title, sub, coinPillG, coinTxt);
+
+    const ICONS = {
+      ironFist: { glyph: "👊", color: 0xff9a44 },
+      craftsman: { glyph: "🔧", color: 0xe8cf9e },
+      spark: { glyph: "⚡", color: 0xffe14a },
+      parryMaster: { glyph: "🛡", color: 0x7ef3ff },
+      alleyRunner: { glyph: "💨", color: 0x9fd8ff },
+      ironBelly: { glyph: "🍖", color: 0x7ec850 },
+    };
+
+    const count = offers.length;
+    const itemW = 216, itemH = 204, gap = 18;
+    const totalW = count * itemW + Math.max(0, count - 1) * gap;
+    const startX = W / 2 - totalW / 2;
+    const rowY = cardY + 96;
+
+    offers.forEach((perkId, idx) => {
+      const info = perkInfo(perkId);
+      const ic = ICONS[perkId] ?? { glyph: "★", color: 0xffd98a };
+      const px = startX + idx * (itemW + gap);
+
+      const box = new Graphics();
+      drawInsetTray(box, px, rowY, itemW, itemH);
+      box.roundRect(px + 12, rowY + 1, itemW - 24, 3, 2).fill({ color: ic.color, alpha: 0.92 });
+      box.circle(px + itemW / 2, rowY + 42, 24).fill({ color: 0x1d1330, alpha: 0.95 });
+      box.circle(px + itemW / 2, rowY + 42, 24).stroke({ width: 2, color: ic.color, alpha: 0.9 });
+      this.content.addChild(box);
+
+      const numBadge = makeText(`${idx + 1}`, 11, 0xb8a3d8, "900");
+      numBadge.position.set(px + 10, rowY + 8);
+      const glyph = makeText(ic.glyph, 24, ic.color, "900", { letterSpacing: 0 });
+      glyph.anchor.set(0.5);
+      glyph.position.set(px + itemW / 2, rowY + 42);
+
+      const name = makeText(info.name, 13.5, 0xffffff, "900", { letterSpacing: 0.6, wordWrapWidth: itemW - 20 });
+      name.anchor.set(0.5, 0);
+      name.position.set(px + itemW / 2, rowY + 74);
+
+      const desc = makeText(info.desc, 11, 0xd8c8f0, "600", {
+        letterSpacing: 0.2, lineHeight: 16, wordWrapWidth: itemW - 24,
+      });
+      desc.anchor.set(0.5, 0);
+      desc.position.set(px + itemW / 2, rowY + 102);
+
+      const pickLabel = freeTaken ? t("perkCoinCost", { cost: extraCost }) : t("perkFree");
+      const pickBtn = this.registerNav(new UIButton({
+        label: pickLabel,
+        x: px + 18,
+        y: rowY + itemH - 44,
+        width: itemW - 36,
+        height: 34,
+        radius: 9,
+        variant: freeTaken ? "accent" : "primary",
+        fontSize: 12.5,
+        disabled: freeTaken && !canBuyExtra,
+        onClick: () => opts.onPick?.(perkId),
+      }));
+      this.content.addChild(numBadge, glyph, name, desc, pickBtn);
+    });
+
+    if (freeTaken) {
+      const contBtn = this.registerNav(new UIButton({
+        label: `▶  ${t("continueBtn")}`,
+        x: W / 2 - 120,
+        y: cardY + cardH - 64,
+        width: 240,
+        height: 44,
+        variant: "secondary",
+        fontSize: 15,
+        onClick: () => opts.onContinue?.(),
+      }));
+      this.content.addChild(contBtn);
+    } else {
+      const tip = makeText(t("perkHint"), 11.5, 0xb8a3d8, "700", { letterSpacing: 1 });
+      tip.anchor.set(0.5);
+      tip.position.set(W / 2, cardY + cardH - 36);
+      this.content.addChild(tip);
+    }
+
+    const defaultFocus = freeTaken ? Math.max(0, this.navButtons.length - 1) : 0;
+    this.setFocusIndex(opts.focusIndex ?? defaultFocus);
   }
 
   hide() {

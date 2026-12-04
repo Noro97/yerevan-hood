@@ -78,6 +78,11 @@ export class HUDView extends Container {
     this.hudName = makeText(t("playerName"), 15, 0xffd98a, "900", 1.2);
     this.hudName.position.set(74, 15);
 
+    this.hudPerks = makeText("", 11.5, 0xffe14a, "800", 1.2);
+    this.hudPerks.anchor.set(1, 0);
+    this.hudPerks.position.set(286, 16);
+    this.hudPerks.visible = false;
+
     this.hudBarBg = new Graphics();
     this.hudBarBg.roundRect(74, 38, 212, 15, 6).fill({ color: 0x07040d, alpha: 0.8 });
     this.hudBarBg.roundRect(74, 38, 212, 15, 6).stroke({ width: 1.5, color: 0xffd98a, alpha: 0.85 });
@@ -122,6 +127,11 @@ export class HUDView extends Container {
     this.hudWave = makeText("", 12.5, 0xd4b6ff, "800", 1);
     this.hudWave.anchor.set(1, 0);
     this.hudWave.position.set(scoreRight, 41);
+
+    this.hudCoins = makeText("", 11.5, 0xffe14a, "900", 0.6);
+    this.hudCoins.anchor.set(0, 0);
+    this.hudCoins.position.set(scoreCardX + 12, 42);
+    this.hudCoins.visible = false;
 
     this.fsBtn = null;
     this.isFullscreenFn = isFullscreen;
@@ -237,6 +247,7 @@ export class HUDView extends Container {
       this.playerCard,
       this.portraitGroup,
       this.hudName,
+      this.hudPerks,
       this.hudBarBg,
       this.hudBarFg,
       this.superBg,
@@ -250,6 +261,7 @@ export class HUDView extends Container {
       this.scoreCard,
       this.hudScore,
       this.hudWave,
+      this.hudCoins,
       this.hudMuted,
       this.hudMusicMuted,
       this.edgeLeft,
@@ -474,6 +486,19 @@ export class HUDView extends Container {
     pillX = this.updateBuffPill(this.speedPill, speedRem, PICKUP_EFFECTS.speedBuff, speedTxt, pillX);
     this.updateBuffPill(this.ragePill, rageRem, PICKUP_EFFECTS.rageBuff, rageTxt, pillX);
     this.hudBuffs.text = [speedTxt, rageTxt].filter(Boolean).join("  ·  ");
+
+    const coins = gameModel.coins ?? 0;
+    this.hudCoins.visible = coins > 0;
+    if (coins > 0) this.hudCoins.text = `🪙${coins}`;
+
+    const perks = gameModel.perks;
+    if (perks?.length) {
+      const PERK_GLYPH = { ironFist: "👊", craftsman: "🔧", spark: "⚡", parryMaster: "🛡", alleyRunner: "💨", ironBelly: "🍖" };
+      this.hudPerks.text = perks.map((id) => PERK_GLYPH[id] ?? "★").join(" ");
+      this.hudPerks.visible = true;
+    } else {
+      this.hudPerks.visible = false;
+    }
 
     if (gameModel.comboTimer > 0 && gameModel.combo >= 2) {
       const c = gameModel.combo;

@@ -1,6 +1,7 @@
 import {
   ATTACKS, WEAPONS, GRAB, COMBAT_DEPTH_BAND, PROJECTILE_DEPTH_BAND, HIT, KNOCKDOWN, COMBO_WINDOW,
-  SCORE, STYLE, PARRY, BIN, SUPER, BULLET, THROW, LOOT_TABLE, DROPS, PICKUP_EFFECTS, BOSS_SPECIAL, getDifficulty,
+  SCORE, STYLE, PARRY, PERKS, PERK_IDS, BIN, SUPER, BULLET, THROW, LOOT_TABLE, DROPS, PICKUP_EFFECTS,
+  BOSS_SPECIAL, BOSS_PHASE2, getDifficulty,
 } from "../data/combat.js";
 import { BulletModel } from "../models/BulletModel.js";
 import { WORLD_W } from "../core/Constants.js";
@@ -102,17 +103,51 @@ export class CombatSystem {
     else this.game.stats.damageDealt += dmg;
   }
 
+  addSuper(amount) {
+    const pm = this.world.playerModel;
+    const mul = pm?.hasPerk?.("spark") ? PERKS.superGainMul : 1;
+    this.game.super = Math.min(SUPER.max, this.game.super + (mul === 1 ? amount : Math.round(amount * mul)));
+  }
+
+  /** Grants a run-long Kond Corner perk to Davo and applies any immediate perk bonus. */
+  applyPerk(perkId) {
+    if (!PERK_IDS.includes(perkId)) return false;
+    const pm = this.world.playerModel;
+    if (!this.game.perks) this.game.perks = [];
+    if (this.game.perks.includes(perkId)) return false;
+    this.game.perks.push(perkId);
+    if (pm) {
+      if (!pm.perks) pm.perks = new Set();
+      pm.perks.add(perkId);
+      if (perkId === "craftsman" && pm.weapon) {
+        if (typeof pm.weapon.uses === "number") pm.weapon.uses += PERKS.weaponBonusUses;
+        if (typeof pm.weapon.ammo === "number") pm.weapon.ammo += PERKS.weaponBonusUses;
+        pm.weapon.crafted = true;
+      } else if (perkId === "spark") {
+        this.game.super = Math.min(SUPER.max, this.game.super + PERKS.sparkInstantSuper);
+      } else if (perkId === "parryMaster" && !pm.weapon) {
+        const bonus = pm.hasPerk("craftsman") ? PERKS.weaponBonusUses : 0;
+        pm.setWeapon({ kind: "lid", def: WEAPONS.lid, uses: WEAPONS.lid.uses + bonus, crafted: bonus > 0 });
+      } else if (perkId === "ironBelly") {
+        pm.maxHp += PERKS.ironBellyMaxHp;
+        pm.hp = pm.maxHp;
+      }
+    }
+    this.emit({ type: "perk", perkId });
+    return true;
+  }
+
   registerRangedHit() {
     this.bumpCombo();
     this.addScore(SCORE.ranged);
-    this.game.super = Math.min(SUPER.max, this.game.super + SUPER.gainRanged);
+    this.addSuper(SUPER.gainRanged);
   }
 
   throwWeapon() {
     const p = this.world.playerModel;
     const w = p.weapon;
     if (!w || !p.canAct) return false;
-    const meta = { uses: w.uses, ammo: w.ammo };
+    const meta = { uses: w.uses, ammo: w.ammo, crafted: Boolean(w.crafted) };
     p.setWeapon(null);
 
     this.world.spawnThrow({
@@ -133,24 +168,34 @@ export class CombatSystem {
     return true;
   }
 
-  /** Enemy/boss thrown projectile (e.g., Mado's bottle toss). */
+  /** Enemy/boss thrown projectile (Mado's single bottle or Phase 2 twin bottle fan). */
   enemyThrow(owner, type = "bottle", dmg = BOSS_SPECIAL.madoBottleDmg) {
     const dir = owner.facing;
     const scaledDmg = Math.max(1, Math.round(dmg * this.difficultyDef().enemyPower));
-    this.world.spawnThrow({
-      x: owner.x + dir * THROW.startX,
-      prevX: owner.x + dir * THROW.startX,
-      gy: owner.y,
-      ry: owner.y - THROW.height * owner.scaleF,
-      vx: dir * (THROW.speed * 0.9),
-      life: THROW.life,
-      spin: 0,
-      type,
-      fromPlayer: false,
-      owner,
-      dmg: scaledDmg,
-      meta: null,
-    });
+    const bounds = this.world.getFloorBounds?.() ?? { top: 420, bottom: 520 };
+    const shots = type === "bottleFan"
+      ? [
+        { type: "bottle", dy: -BOSS_PHASE2.madoFanSpread, speedMul: 0.96 },
+        { type: "bottle", dy: BOSS_PHASE2.madoFanSpread, speedMul: 0.82 },
+      ]
+      : [{ type, dy: 0, speedMul: 0.9 }];
+    for (const s of shots) {
+      const gy = Math.max(bounds.top, Math.min(bounds.bottom, owner.y + s.dy));
+      this.world.spawnThrow({
+        x: owner.x + dir * THROW.startX,
+        prevX: owner.x + dir * THROW.startX,
+        gy,
+        ry: gy - THROW.height * owner.scaleF,
+        vx: dir * (THROW.speed * s.speedMul),
+        life: THROW.life,
+        spin: 0,
+        type: s.type,
+        fromPlayer: false,
+        owner,
+        dmg: scaledDmg,
+        meta: null,
+      });
+    }
     this.fx.sound("swing");
     owner.startRecoil("throw");
   }
@@ -328,7 +373,8 @@ export class CombatSystem {
           if (!b.fromPlayer && this.tryParry(t, bulletDir)) {
             b.vx = -b.vx * PARRY.ricochetSpeedMul;
             b.fromPlayer = true;
-            b.dmg = Math.max(1, Math.round(b.dmg * PARRY.ricochetDmgMul));
+            const perkMul = t.hasPerk?.("parryMaster") ? PERKS.parryDmgMul : 1;
+            b.dmg = Math.max(1, Math.round(b.dmg * PARRY.ricochetDmgMul * perkMul));
             b.ricocheted = true;
             b.life = 110;
             b.prevX = b.x;
@@ -410,8 +456,9 @@ export class CombatSystem {
           this.fx.popup(px, py, tr("fullHpBonus", { bonus: PICKUP_EFFECTS.shawarmaFullBonus }), 0xd4af37);
           sound = "coin";
         } else {
-          pm.hp = Math.min(pm.maxHp, pm.hp + PICKUP_EFFECTS.shawarmaHeal);
-          this.fx.popup(px, py, `+${PICKUP_EFFECTS.shawarmaHeal}`, 0x7ec850);
+          const healAmt = Math.round(PICKUP_EFFECTS.shawarmaHeal * (pm.hasPerk?.("ironBelly") ? PERKS.foodHealMul : 1));
+          pm.hp = Math.min(pm.maxHp, pm.hp + healAmt);
+          this.fx.popup(px, py, `+${healAmt}`, 0x7ec850);
         }
         break;
       case "khorovats":
@@ -433,6 +480,7 @@ export class CombatSystem {
         this.fx.popup(px, py, tr("cognacPickup"), 0xffb347);
         break;
       case "coin":
+        this.game.coins = (this.game.coins ?? 0) + 1;
         this.addScore(PICKUP_EFFECTS.coinScore);
         this.fx.popup(px, py, `+${PICKUP_EFFECTS.coinScore}`, 0xd4af37);
         break;
@@ -448,11 +496,15 @@ export class CombatSystem {
         if (pm.weapon || pm.state === "grab") return false;
         const def = WEAPONS[p.type];
         if (!def) return false;
+        const bonus = pm.hasPerk?.("craftsman") && !p.meta?.crafted ? PERKS.weaponBonusUses : 0;
+        const baseUses = p.meta?.uses ?? def.uses;
+        const baseAmmo = p.meta?.ammo ?? def.ammo;
         pm.setWeapon({
           kind: p.type,
           def,
-          uses: p.meta?.uses ?? def.uses,
-          ammo: p.meta?.ammo ?? def.ammo,
+          uses: typeof baseUses === "number" ? baseUses + bonus : baseUses,
+          ammo: typeof baseAmmo === "number" ? baseAmmo + bonus : baseAmmo,
+          crafted: Boolean(p.meta?.crafted || bonus > 0),
         });
         this.fx.popup(px, py, weaponLabel(p.type, def.label), 0xe8cf9e);
         break;
@@ -659,7 +711,7 @@ export class CombatSystem {
     this.fx.particles("puff", hitX, hitY);
     this.world.hitstop = isFinal ? HIT.hitstopHeavy : HIT.hitstopPunch;
 
-    this.game.super = Math.min(SUPER.max, this.game.super + (isFinal ? SUPER.gainHeavy : SUPER.gainPunch));
+    this.addSuper(isFinal ? SUPER.gainHeavy : SUPER.gainPunch);
     this.bumpCombo();
     if (isFinal && this.game.stats) this.game.stats.finishers++;
     this.addScore(isFinal ? SCORE.finisher : SCORE.punch);
@@ -678,7 +730,8 @@ export class CombatSystem {
     }
     const dir = Math.sign(throwDir) || -p.facing;
     p.facing = dir;
-    const dmg = Math.round(GRAB.throwDmg * p.power);
+    const fistMul = p.hasPerk?.("ironFist") ? PERKS.heavyHookDmgMul : 1;
+    const dmg = Math.round(GRAB.throwDmg * p.power * fistMul);
     const z = e.z;
 
     p.releaseGrab(GRAB.breakCooldown);
@@ -704,7 +757,7 @@ export class CombatSystem {
     this.fx.particles("puff", e.x, e.y - 40 * e.scaleF);
     this.world.hitstop = HIT.hitstopHeavy;
 
-    this.game.super = Math.min(SUPER.max, this.game.super + SUPER.gainHeavy);
+    this.addSuper(SUPER.gainHeavy);
     this.bumpCombo();
     if (this.game.stats) this.game.stats.finishers++;
     this.addScore(SCORE.finisher);
@@ -737,7 +790,7 @@ export class CombatSystem {
         this.fx.popup(other.x, other.y - 75 * other.scaleF, `-${dmg}`, 0xffb347);
         this.fx.sound("bowling");
         this.fx.particles("puff", other.x, other.y - 42 * other.scaleF);
-        this.game.super = Math.min(SUPER.max, this.game.super + SUPER.gainHeavy);
+        this.addSuper(SUPER.gainHeavy);
         this.bumpCombo();
         this.addScore(SCORE.kick);
         if (killed) this.onKill(other);
@@ -851,7 +904,7 @@ export class CombatSystem {
     this.world.hitstop = PARRY.hitstop;
     this.game.zoomPunch = Math.max(this.game.zoomPunch ?? 0, 7);
     this.game.shake = Math.max(this.game.shake ?? 0, 6);
-    this.game.super = Math.min(SUPER.max, this.game.super + PARRY.superGain);
+    this.addSuper(PARRY.superGain);
     this.bumpCombo();
     this.addScore(SCORE.parry);
     if (this.game.stats) this.game.stats.parries++;
@@ -941,14 +994,14 @@ export class CombatSystem {
     // getting floored knocks the weapon out of your hands
     if (t.isPlayer && t.state === "down" && t.weapon) {
       const w = t.weapon;
-      this.world.spawnPickup(t.x + atk.facing * 38, t.y + 6, w.kind, { uses: w.uses, ammo: w.ammo });
+      this.world.spawnPickup(t.x + atk.facing * 38, t.y + 6, w.kind, { uses: w.uses, ammo: w.ammo, crafted: Boolean(w.crafted) });
       t.setWeapon(null);
     }
 
     if (atk.isPlayer) {
       // a block is a stalemate: it doesn't feed combo, score or the super meter
       if (!blocked) {
-        this.game.super = Math.min(SUPER.max, this.game.super + (hit.kind === "punch" ? SUPER.gainPunch : SUPER.gainHeavy));
+        this.addSuper(hit.kind === "punch" ? SUPER.gainPunch : SUPER.gainHeavy);
         this.bumpCombo();
         if (isFinisher && this.game.stats) this.game.stats.finishers++;
         this.addScore(isFinisher ? SCORE.finisher : hit.kind === "kick" ? SCORE.kick : SCORE.punch);
@@ -1063,7 +1116,7 @@ export class CombatSystem {
           this.fx.popup(e.x, e.y - 78 * e.scaleF, `-${dmg}`, 0xffb347, 16);
           this.fx.sound("bowling");
           this.fx.particles("puff", e.x, e.y - 36 * e.scaleF);
-          this.game.super = Math.min(SUPER.max, this.game.super + SUPER.gainHeavy);
+          this.addSuper(SUPER.gainHeavy);
           this.bumpCombo();
           this.addScore(SCORE.binBowl);
           if (killed) this.onKill(e);

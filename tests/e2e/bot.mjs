@@ -21,6 +21,7 @@ export async function playAndTrace({ frames, sampleEvery }) {
     const p = scene.playerModel;
 
     if (g.mode === "dialogue" && f % 6 === 0) pressed.add("Enter");
+    if (g.mode === "perk" && f % 12 === 0) pressed.add(g.perkFreeTaken ? "Escape" : "Enter");
     if (g.mode === "gameover" && f % 30 === 0) pressed.add("KeyR");
     if (g.mode === "victory" && f % 30 === 0) pressed.add("Enter");
 

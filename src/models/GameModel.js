@@ -1,5 +1,6 @@
 import { WORLD_W } from "../core/Constants.js";
-import { DIFFICULTIES } from "../data/combat.js";
+import { DIFFICULTIES, PERK_IDS } from "../data/combat.js";
+import { rng } from "../core/Random.js";
 
 const EMPTY_STATS = () => ({
   kos: 0,
@@ -59,12 +60,29 @@ export function formatSpeedrunTime(frames = 0) {
   return `${mins}:${secs}.${tenths}`;
 }
 
+/** Deterministically rolls up to `count` unowned perk IDs using the seeded gameplay RNG. */
+export function rollPerkOffers(owned = [], count = 3, rand = rng) {
+  const ownedSet = new Set(owned);
+  const pool = PERK_IDS.filter((id) => !ownedSet.has(id));
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(rand.next() * (i + 1));
+    const tmp = pool[i];
+    pool[i] = pool[j];
+    pool[j] = tmp;
+  }
+  return pool.slice(0, Math.max(0, count));
+}
+
 export class GameModel {
   constructor() {
-    this.mode = "title"; // title | dialogue | banner | playing | gameover | victory
+    this.mode = "title"; // title | dialogue | perk | banner | playing | gameover | victory
     this.difficulty = "normal";
     this.wave = 0;
     this.score = 0;
+    this.coins = 0;
+    this.perks = [];
+    this.perkOffers = [];
+    this.perkFreeTaken = false;
     this.combo = 0;
     this.comboTimer = 0;
     this.styleTier = 0;
@@ -100,6 +118,10 @@ export class GameModel {
     this.difficulty = DIFFICULTIES[difficulty] ? difficulty : "normal";
     this.wave = 0;
     this.score = 0;
+    this.coins = 0;
+    this.perks = [];
+    this.perkOffers = [];
+    this.perkFreeTaken = false;
     this.combo = 0;
     this.comboTimer = 0;
     this.styleTier = 0;
