@@ -4,6 +4,7 @@ import { ATTACKS, RECOIL, WEAPONS, HIT, SUPER } from "../data/combat.js";
 import { ITEMS, handLength } from "../data/items.js";
 import socketOverrides from "../data/tuning/sockets.js";
 import { textureManager } from "../core/TextureManager.js";
+import { t as tr } from "../core/i18n.js";
 import { ATTACK_FALLBACKS, resolveSheetClip, phaseFrameIndex, recoilFrameIndex, isClipWeaponBaked } from "./sheetClip.js";
 
 function createSprite(tex) {
@@ -15,10 +16,11 @@ function firstClip(atlas, candidates, weaponKind = null) {
 }
 
 export class FighterView extends Container {
-  constructor(paletteKey, isPlayer = false, scale = 1, name = "") {
+  constructor(paletteKey, isPlayer = false, scale = 1, name = "", opts = {}) {
     super();
     this.paletteKey = paletteKey;
     this.isPlayer = isPlayer;
+    this.playerSlot = opts.playerSlot ?? (isPlayer ? 1 : 0);
     this.baseScale = scale;
     this.scaleF = scale * CHAR_SCALE;
     this.currentWeaponKind = null;
@@ -32,6 +34,52 @@ export class FighterView extends Container {
     this.shadow.scale.set(this.scaleF);
     this.addChild(this.shadow);
 
+    // Subtle colored ring on floor in 2P co-op so P1 (gold) & P2 (cyan) read immediately in crowds
+    this.coopRing = null;
+    this.coopBadge = null;
+    this.reviveGroup = null;
+    if (isPlayer && opts.coopTag) {
+      const ringColor = this.playerSlot === 2 ? 0x62e6ff : 0xffd98a;
+      this.coopRing = new Graphics();
+      this.coopRing.ellipse(0, 0, 22 * this.scaleF, 8.5 * this.scaleF).stroke({ width: 2, color: ringColor, alpha: 0.72 });
+      this.addChild(this.coopRing);
+
+      this.coopBadge = new Text({
+        text: opts.coopTag,
+        style: {
+          fontFamily: ARM_FONT,
+          fontSize: 10.5,
+          fill: ringColor,
+          fontWeight: "900",
+          stroke: { color: 0x120d1d, width: 2.5 },
+          letterSpacing: 0.8,
+        },
+      });
+      this.coopBadge.anchor.set(0.5, 1);
+      this.coopBadge.y = -152 * this.scaleF;
+
+      this.reviveGroup = new Container();
+      this.reviveBg = new Graphics();
+      this.reviveBg.roundRect(-34, -18, 68, 22, 6).fill({ color: 0x0d2618, alpha: 0.9 });
+      this.reviveBg.roundRect(-34, -18, 68, 22, 6).stroke({ width: 1.5, color: 0x7ec850, alpha: 0.95 });
+      this.reviveBar = new Graphics();
+      this.reviveText = new Text({
+        text: tr("reviveTag"),
+        style: {
+          fontFamily: ARM_FONT,
+          fontSize: 9.5,
+          fill: 0x9ef078,
+          fontWeight: "900",
+          stroke: { color: 0x09160e, width: 2 },
+        },
+      });
+      this.reviveText.anchor.set(0.5, 0);
+      this.reviveText.position.set(0, -16);
+      this.reviveGroup.addChild(this.reviveBg, this.reviveBar, this.reviveText);
+      this.reviveGroup.y = -62 * this.scaleF;
+      this.reviveGroup.visible = false;
+    }
+
     this.body = new Container();
     this.body.scale.set(this.scaleF);
     this.addChild(this.body);
@@ -44,6 +92,8 @@ export class FighterView extends Container {
     this.tintables = [this.sprite];
 
     this.initVisualMode(paletteKey);
+    if (this.coopBadge) this.addChild(this.coopBadge);
+    if (this.reviveGroup) this.addChild(this.reviveGroup);
 
     this.hpBar = null;
     this.hpGhost = 1;
@@ -203,6 +253,8 @@ export class FighterView extends Container {
     if (!textureManager.textures.sprites?.[paletteKey]) return;
     this.paletteKey = paletteKey;
     this.initVisualMode(paletteKey);
+    if (this.coopBadge) this.addChild(this.coopBadge);
+    if (this.reviveGroup) this.addChild(this.reviveGroup);
   }
 
   setScaleMultiplier(mult) {
@@ -444,9 +496,10 @@ export class FighterView extends Container {
     this.shadow.scale.set(sh * this.scaleF);
     this.shadow.alpha = 0.35 * sh + 0.1;
 
-    // Tint pipeline: impact flash > enrage pulse > buffs > lamp glow
+    // Tint pipeline: impact flash > enrage pulse > buffs > lamp glow > P2 cool distinction
+    const defaultTint = model.isPlayer && model.playerSlot === 2 ? 0xbce8ff : 0xffffff;
     let baseTint = model.isPlayer
-      ? (model.power > (model.basePower ?? 1) ? 0xffc36b : (model.speed > (model.baseSpeed ?? BASE_SPEED) ? 0xc8e8ff : 0xffffff))
+      ? (model.power > (model.basePower ?? 1) ? 0xffc36b : (model.speed > (model.baseSpeed ?? BASE_SPEED) ? 0xc8e8ff : defaultTint))
       : 0xffffff;
     if (model.enraged) {
       baseTint = Math.sin(model.t * 0.2) > 0 ? 0xff9a8a : 0xffd0c0;
@@ -496,7 +549,25 @@ export class FighterView extends Container {
     }
 
     this.body.alpha = model.invul > 0 && Math.floor(model.t / 3) % 2 === 0 ? 0.5 : 1;
-    if (model.state !== "dead") this.alpha = 1;
+    if (model.state !== "dead" || model.coopDown) this.alpha = 1;
+
+    if (this.coopBadge) {
+      this.coopBadge.visible = model.alive;
+      this.coopBadge.y = -152 * this.scaleF - model.z;
+    }
+    if (this.reviveGroup) {
+      this.reviveGroup.visible = Boolean(model.coopDown);
+      if (model.coopDown) {
+        this.reviveText.text = tr("reviveTag");
+        const pct = Math.max(0, Math.min(1, (model.reviveProgress ?? 0) / 90));
+        this.reviveBar.clear();
+        this.reviveBar.roundRect(-29, -3, 58, 4, 2).fill({ color: 0x051009, alpha: 0.9 });
+        if (pct > 0) {
+          this.reviveBar.roundRect(-29, -3, 58 * pct, 4, 2).fill(0x7ec850);
+        }
+        this.reviveGroup.y = -58 * this.scaleF + Math.sin(model.t * 0.16) * 3;
+      }
+    }
 
     const weaponKind = model.weapon ? model.weapon.kind : null;
     if (this.currentWeaponKind !== weaponKind) {

@@ -1482,4 +1482,45 @@ export const SCENARIOS = [
       t.ok(s.memo.beamVisible, "Sev Vacho burst telegraph renders laser sightline");
     },
   },
+  {
+    id: "coop.two-player-brawl-and-revive",
+    group: "Flow",
+    title: "2P Co-op spawns Hayk (P2), displays P2 HUD card, fights via P2 input channel, and revives downed teammate",
+    frames: 115,
+    setup(s) {
+      const p2 = s.scene.enableCoop();
+      p2.x = 340;
+      p2.y = 460;
+      p2.facing = 1;
+      s.setPlayer({ x: 300, y: 460 });
+      s.memo.p2 = p2;
+      s.memo.dummy = s.dummy(378, { y: 460, hp: 200 });
+    },
+    onFrame(s, f) {
+      if (f === 2) {
+        // Trigger P2 punch via P2 input channel (simulating Phone Pad / Gamepad 2)
+        s.scene.app.input.p2.justPressed.add("KeyJ");
+        s.scene.app.input.p2.keys.add("KeyJ");
+      } else if (f === 3) {
+        s.scene.app.input.p2.keys.delete("KeyJ");
+      } else if (f === 16) {
+        s.memo.p2HitDmg = 200 - s.memo.dummy.hp;
+        s.memo.p2HudVisible = s.scene.hud.p2Group.visible;
+        // Knock out P2 and verify P1 standing nearby revives P2 after ~90 frames
+        s.memo.p2.kill();
+      } else if (f === 22) {
+        s.memo.p2Downed = s.memo.p2.coopDown;
+        s.memo.reviveUiVisible = s.scene.player2View?.reviveGroup?.visible ?? false;
+      }
+    },
+    check(t, s) {
+      t.ok(s.memo.p2HitDmg > 0, "P2 punched enemy via isolated P2 channel");
+      t.ok(s.memo.p2HudVisible, "P2 bottom-left HUD card rendered in co-op");
+      t.equal(s.memo.p2Downed, true, "fallen P2 entered coopDown state instead of instant Game Over");
+      t.ok(s.memo.reviveUiVisible, "overhead revive progress badge shown on downed P2");
+      t.equal(s.memo.p2.coopDown, false, "P1 proximity revived downed P2");
+      t.equal(s.memo.p2.alive, true, "revived P2 is back in action");
+      t.ok(s.memo.p2.hp > 0, "revived P2 restored partial HP");
+    },
+  },
 ];

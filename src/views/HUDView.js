@@ -224,7 +224,32 @@ export class HUDView extends Container {
 
     // Ghost bar & reactive UI animation states (all purely visual, dt-scaled)
     this.ghost = 1;
+    this.ghost2 = 1;
     this.bossGhost = 1;
+
+    // Compact P2 Co-op glass card at bottom-left (shown only in 2P Co-op)
+    this.p2Group = new Container();
+    this.p2Group.position.set(12, H - 94);
+    this.p2Group.visible = false;
+    const p2Card = new Graphics();
+    p2Card.roundRect(0, 0, 234, 66, 11).fill({ color: 0x0f1526, alpha: 0.8 });
+    p2Card.roundRect(0, 0, 234, 66, 11).stroke({ width: 1.5, color: 0x52c4e8, alpha: 0.9 });
+    p2Card.roundRect(12, 1, 210, 2, 1).fill({ color: 0x7ef3ff, alpha: 0.8 });
+    p2Card.roundRect(12, 26, 208, 12, 5).fill({ color: 0x060912, alpha: 0.85 });
+    p2Card.roundRect(12, 26, 208, 12, 5).stroke({ width: 1.2, color: 0x7ef3ff, alpha: 0.8 });
+    p2Card.roundRect(12, 43, 124, 7, 3).fill({ color: 0x060912, alpha: 0.85 });
+    p2Card.roundRect(12, 43, 124, 7, 3).stroke({ width: 1.2, color: 0xffe14a, alpha: 0.8 });
+    this.p2Name = makeText(`P2 · ${t("p2Name")}`, 12.5, 0x7ef3ff, "900", 1);
+    this.p2Name.position.set(12, 6);
+    this.p2Weapon = makeText("", 10.5, 0xe8dff5, "700", 0.4);
+    this.p2Weapon.anchor.set(1, 0);
+    this.p2Weapon.position.set(222, 8);
+    this.p2Status = makeText("", 10.5, 0x9ef078, "900", 0.5);
+    this.p2Status.anchor.set(1, 0);
+    this.p2Status.position.set(222, 41);
+    this.p2BarFg = new Graphics();
+    this.p2SuperFg = new Graphics();
+    this.p2Group.addChild(p2Card, this.p2Name, this.p2Weapon, this.p2Status, this.p2BarFg, this.p2SuperFg);
     this.bossIntro = 1;
     this.lastBossId = null;
     this.prevPlayerHp = null;
@@ -272,6 +297,7 @@ export class HUDView extends Container {
       this.hudGo,
       this.hudGrab,
       this.hudHint,
+      this.p2Group,
       this.banner,
       this.bannerSub,
       this.bossName,
@@ -290,7 +316,8 @@ export class HUDView extends Container {
     this.hudMusicMuted.text = t("musicMutedBadge");
     this.hudGo.text = t("goPrompt");
     this.hudGrab.text = t("grabPrompt");
-    this.hudHint.text = t("controlsHint");
+    this.hudHint.text = this.lastCoop ? t("coopHint") : t("controlsHint");
+    this.p2Name.text = `P2 · ${t("p2Name")}`;
   }
 
   updateBuffPill(pill, remaining, maxDuration, text, x) {
@@ -354,8 +381,38 @@ export class HUDView extends Container {
     }
   }
 
-  updateView(gameModel, playerModel, bossModel = null, dt = 1) {
+  updateView(gameModel, playerModel, bossModel = null, dt = 1, player2Model = null) {
     this.tick += dt;
+    const isCoop = Boolean(gameModel.coop && player2Model);
+    if (this.lastCoop !== isCoop) {
+      this.lastCoop = isCoop;
+      this.hudHint.text = isCoop ? t("coopHint") : t("controlsHint");
+    }
+    this.p2Group.visible = isCoop;
+    if (isCoop) {
+      const r2 = Math.max(0, player2Model.hp) / Math.max(1, player2Model.maxHp);
+      const rate2 = r2 > this.ghost2 ? 0.5 : 0.045;
+      this.ghost2 += (r2 - this.ghost2) * (1 - Math.pow(1 - rate2, dt));
+      this.p2BarFg.clear();
+      if (this.ghost2 > r2 + 0.002) {
+        this.p2BarFg.roundRect(14, 28, 204 * this.ghost2, 8, 3).fill({ color: 0xfff0c0, alpha: 0.55 });
+      }
+      if (r2 > 0) {
+        const fill2 = r2 > 0.35 ? 0x52d6f4 : 0xe65040;
+        this.p2BarFg.roundRect(14, 28, 204 * r2, 8, 3).fill(fill2);
+      }
+      const s2 = Math.max(0, Math.min(SUPER.max, gameModel.super2 ?? 0)) / Math.max(1, SUPER.max);
+      this.p2SuperFg.clear();
+      if (s2 > 0) {
+        const flash2 = s2 >= 1 && Math.sin(this.tick * 0.3) > 0;
+        this.p2SuperFg.roundRect(14, 45, 120 * s2, 3.5, 1.5).fill(flash2 ? 0xfff7c0 : 0xffe14a);
+      }
+      const w2 = player2Model.weapon;
+      this.p2Weapon.text = w2
+        ? `${weaponLabel(w2.kind, w2.def?.label)} ×${w2.def?.melee ? w2.uses : w2.ammo}`
+        : "";
+      this.p2Status.text = player2Model.coopDown ? t("reviveTag") : (s2 >= 1 ? "⚡" : "");
+    }
 
     const hpRatio = playerModel ? Math.max(0, playerModel.hp) / playerModel.maxHp : 0;
     const rate = hpRatio > this.ghost ? 0.5 : 0.045;

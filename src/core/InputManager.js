@@ -36,19 +36,83 @@ export function mapGamepadState(pad, prevOrDeadzone = null) {
   return codes;
 }
 
-export class InputManager {
-  constructor(target = globalThis.window ?? null) {
-    this.target = target;
+// Shared-keyboard P2 bindings used when coopMode is enabled (Arrows + punctuation/Numpad).
+const P2_KEY_MAP = {
+  ArrowLeft: "ArrowLeft",
+  ArrowRight: "ArrowRight",
+  ArrowUp: "ArrowUp",
+  ArrowDown: "ArrowDown",
+  Period: "KeyJ",
+  Numpad1: "KeyJ",
+  Slash: "KeyK",
+  Numpad2: "KeyK",
+  ShiftRight: "Space",
+  Numpad0: "Space",
+  Semicolon: "KeyE",
+  Numpad3: "KeyE",
+  Quote: "KeyL",
+  Numpad4: "KeyL",
+  BracketLeft: "KeyU",
+  Numpad5: "KeyU",
+};
+
+class InputChannel {
+  constructor() {
     this.keys = new Set();
     this.justPressed = new Set();
     this.physicalKeys = new Set();
     this.remoteKeys = new Set();
     this.padKeys = new Set();
     this.remoteSprintDir = 0;
+  }
+
+  isDown(...codes) {
+    return codes.some((code) => this.keys.has(code));
+  }
+
+  isPressed(...codes) {
+    return codes.some((code) => this.justPressed.has(code));
+  }
+
+  update() {
+    this.justPressed.clear();
+  }
+
+  clear() {
+    this.physicalKeys.clear();
+    this.remoteKeys.clear();
+    this.padKeys.clear();
+    this.keys.clear();
+    this.justPressed.clear();
+    this.remoteSprintDir = 0;
+  }
+}
+
+export class InputManager {
+  constructor(target = globalThis.window ?? null) {
+    this.target = target;
+    this.coopMode = false;
+    this.keys = new Set();
+    this.justPressed = new Set();
+    this.physicalKeys = new Set();
+    this.remoteKeys = new Set();
+    this.padKeys = new Set();
+    this.remoteSprintDir = 0;
+    this.p2 = new InputChannel();
 
     this.onKeyDown = (e) => {
       if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) {
         e.preventDefault();
+      }
+      if (this.coopMode && e.code in P2_KEY_MAP) {
+        const mapped = P2_KEY_MAP[e.code];
+        if (!e.repeat && !this.p2.physicalKeys.has(mapped)) {
+          this.p2.justPressed.add(mapped);
+        }
+        this.p2.physicalKeys.add(mapped);
+        this.p2.keys.add(mapped);
+        if (this.onAnyKeyPress && !e.repeat) this.onAnyKeyPress(e.code);
+        return;
       }
       if (!e.repeat && !this.physicalKeys.has(e.code)) {
         this.justPressed.add(e.code);
@@ -62,6 +126,14 @@ export class InputManager {
     };
 
     this.onKeyUp = (e) => {
+      if (this.coopMode && e.code in P2_KEY_MAP) {
+        const mapped = P2_KEY_MAP[e.code];
+        this.p2.physicalKeys.delete(mapped);
+        if (!this.p2.remoteKeys.has(mapped) && !this.p2.padKeys.has(mapped)) {
+          this.p2.keys.delete(mapped);
+        }
+        return;
+      }
       this.physicalKeys.delete(e.code);
       if (!this.remoteKeys.has(e.code) && !this.padKeys.has(e.code)) {
         this.keys.delete(e.code);
@@ -74,6 +146,7 @@ export class InputManager {
       this.keys.clear();
       this.justPressed.clear();
       this.remoteSprintDir = 0;
+      this.p2.clear();
     };
 
     if (this.target?.addEventListener) {
@@ -83,6 +156,13 @@ export class InputManager {
     }
 
     this.onAnyKeyPress = null;
+  }
+
+  setCoopMode(enabled) {
+    const next = Boolean(enabled);
+    if (next === this.coopMode) return;
+    this.coopMode = next;
+    this.clear();
   }
 
   /** Virtual button press: feeds the same key codes as keyboard without disturbing physical state. */
@@ -102,49 +182,69 @@ export class InputManager {
     }
   }
 
-  /** Reconciles full remote gamepad bitmask + sprint direction cleanly (zero stuck keys). */
+  /** Reconciles full remote gamepad bitmask + sprint direction cleanly (routes to P2 in coopMode). */
   applyRemoteState(mask, sprintDir = 0) {
+    const ch = this.coopMode ? this.p2 : this;
     const next = maskToCodes(mask);
     for (const code of next) {
-      if (!this.remoteKeys.has(code)) {
-        this.justPressed.add(code);
-        this.keys.add(code);
+      if (!ch.remoteKeys.has(code)) {
+        ch.justPressed.add(code);
+        ch.keys.add(code);
         if (this.onAnyKeyPress) this.onAnyKeyPress(code);
       }
     }
-    for (const code of this.remoteKeys) {
-      if (!next.has(code) && !this.physicalKeys.has(code) && !this.padKeys.has(code)) {
-        this.keys.delete(code);
+    for (const code of ch.remoteKeys) {
+      if (!next.has(code) && !ch.physicalKeys.has(code) && !ch.padKeys.has(code)) {
+        ch.keys.delete(code);
       }
     }
-    this.remoteKeys = next;
-    this.remoteSprintDir = sprintDir;
+    ch.remoteKeys = next;
+    ch.remoteSprintDir = sprintDir;
   }
 
   clearRemote() {
+    const prevCoop = this.coopMode;
+    this.coopMode = false;
     this.applyRemoteState(0, 0);
+    this.coopMode = true;
+    this.applyRemoteState(0, 0);
+    this.coopMode = prevCoop;
+  }
+
+  /** Reconciles a polled pad-code set onto a single input channel. */
+  reconcilePadChannel(ch, next) {
+    for (const code of next) {
+      if (!ch.padKeys.has(code)) {
+        ch.justPressed.add(code);
+        ch.keys.add(code);
+        if (this.onAnyKeyPress) this.onAnyKeyPress(code);
+      }
+    }
+    for (const code of ch.padKeys) {
+      if (!next.has(code) && !ch.physicalKeys.has(code) && !ch.remoteKeys.has(code)) {
+        ch.keys.delete(code);
+      }
+    }
+    ch.padKeys = next;
   }
 
   /** Polls connected Web Gamepads once per real-time ticker frame (never during synchronous step()). */
   pollGamepad(pads = globalThis.navigator?.getGamepads?.() ?? []) {
-    const next = new Set();
-    for (const pad of pads) {
-      if (!pad) continue;
-      for (const code of mapGamepadState(pad, this.padKeys)) next.add(code);
-    }
-    for (const code of next) {
-      if (!this.padKeys.has(code)) {
-        this.justPressed.add(code);
-        this.keys.add(code);
-        if (this.onAnyKeyPress) this.onAnyKeyPress(code);
+    const activePads = [...pads].filter((p) => p && p.connected !== false);
+    if (!this.coopMode) {
+      const next = new Set();
+      for (const pad of activePads) {
+        for (const code of mapGamepadState(pad, this.padKeys)) next.add(code);
       }
+      this.reconcilePadChannel(this, next);
+      return;
     }
-    for (const code of this.padKeys) {
-      if (!next.has(code) && !this.physicalKeys.has(code) && !this.remoteKeys.has(code)) {
-        this.keys.delete(code);
-      }
-    }
-    this.padKeys = next;
+    // In 2P Co-op: 2+ pads -> pad[0] drives P1, pad[1] drives P2; single pad -> drives P2 (Keyboard P1 + Controller P2)
+    const p1Next = activePads.length >= 2 ? mapGamepadState(activePads[0], this.padKeys) : new Set();
+    const p2Pad = activePads.length >= 2 ? activePads[1] : activePads[0] ?? null;
+    const p2Next = p2Pad ? mapGamepadState(p2Pad, this.p2.padKeys) : new Set();
+    this.reconcilePadChannel(this, p1Next);
+    this.reconcilePadChannel(this.p2, p2Next);
   }
 
   isDown(...codes) {
@@ -155,8 +255,18 @@ export class InputManager {
     return codes.some((code) => this.justPressed.has(code));
   }
 
+  /** True if either P1 or P2 just pressed one of `codes` (used for shared menus, pause, dialogue). */
+  isAnyPressed(...codes) {
+    return this.isPressed(...codes) || (this.coopMode && this.p2.isPressed(...codes));
+  }
+
+  isAnyDown(...codes) {
+    return this.isDown(...codes) || (this.coopMode && this.p2.isDown(...codes));
+  }
+
   update() {
     this.justPressed.clear();
+    this.p2.update();
   }
 
   clear() {
@@ -164,6 +274,7 @@ export class InputManager {
     this.keys.clear();
     this.justPressed.clear();
     this.remoteSprintDir = 0;
+    this.p2.clear();
   }
 
   destroy() {

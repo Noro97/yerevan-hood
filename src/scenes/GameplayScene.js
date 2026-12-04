@@ -8,7 +8,7 @@ import { rng } from "../core/Random.js";
 import { loadProgress, recordRun, recordBossRush, unlockChapter } from "../core/progress.js";
 import { t, bossLabel, perkInfo, setLang, onLangChange } from "../core/i18n.js";
 import { GameModel, computeRunRank, rollPerkOffers } from "../models/GameModel.js";
-import { FighterModel, assignAttackSlots } from "../models/FighterModel.js";
+import { FighterModel, assignAttackSlots, nearestAlivePlayer } from "../models/FighterModel.js";
 import { CrateModel } from "../models/CrateModel.js";
 import { BinModel } from "../models/BinModel.js";
 import { PickupModel } from "../models/PickupModel.js";
@@ -41,11 +41,12 @@ const ENTITY_KINDS = {
 };
 
 export class GameplayScene extends Scene {
-  /** @param {{ studio?: boolean, startChapter?: number, difficulty?: string, bossRush?: boolean }} options studio: no story or wave progression */
-  constructor({ studio = false, startChapter = 1, difficulty = null, bossRush = false } = {}) {
+  /** @param {{ studio?: boolean, startChapter?: number, difficulty?: string, bossRush?: boolean, coop?: boolean }} options studio: no story or wave progression */
+  constructor({ studio = false, startChapter = 1, difficulty = null, bossRush = false, coop = false } = {}) {
     super();
     this.studio = studio;
     this.bossRush = Boolean(bossRush);
+    this.coop = Boolean(coop);
     this.startChapter = Math.max(1, Math.min(3, startChapter));
     this.difficulty = studio ? (difficulty ?? "normal") : (difficulty ?? loadProgress().difficulty);
     this.app = null;
@@ -55,6 +56,9 @@ export class GameplayScene extends Scene {
     this.game = new GameModel();
     this.lastRunMeta = null;
     this.playerModel = null;
+    this.player2Model = null;
+    this.player2View = null;
+    this.players = [];
     this.enemies = [];
     this.crates = [];
     this.bins = [];
@@ -184,11 +188,16 @@ export class GameplayScene extends Scene {
     }) ?? null;
     document.addEventListener("visibilitychange", this.onVisibility);
 
+    if (!this.studio) {
+      this.app.input?.setCoopMode?.(this.coop);
+    }
+
     if (this.studio) this.startStudio();
     else this.startGame();
   }
 
   onExit() {
+    this.app?.input?.setCoopMode?.(false);
     this.offLang?.();
     this.offLang = null;
     this.offPad?.();
@@ -275,8 +284,11 @@ export class GameplayScene extends Scene {
   }
 
   clearWorld() {
-    this.playerModel?.releaseGrab(0);
+    for (const p of this.players) p?.releaseGrab?.(0);
     for (const e of this.enemies) e.releaseGrab(0);
+    this.player2Model = null;
+    this.player2View = null;
+    this.players = [];
     this.particles?.destroy();
     this.actors.removeChildren().forEach((c) => c.destroy({ children: true, texture: false }));
     this.fxTop?.removeChildren().forEach((c) => {
@@ -338,16 +350,43 @@ export class GameplayScene extends Scene {
     const startHp = this.bossRush ? 120 : 100 + (this.startChapter - 1) * 10;
     this.playerModel = new FighterModel({
       x: 300,
-      y: 460,
+      y: this.coop ? 448 : 460,
       isPlayer: true,
       scale: 1.08,
       hp: startHp,
       speed: BASE_SPEED,
       power: 1,
     });
+    this.playerModel.playerSlot = 1;
     this.playerModel.label = "Davo";
-    this.playerView = new FighterView("player", true, 1.08);
+    this.playerView = new FighterView("player", true, 1.08, "", this.coop ? { playerSlot: 1, coopTag: "P1" } : {});
     this.actors.addChild(this.playerView);
+    this.players = [this.playerModel];
+
+    if (this.coop) {
+      this.player2Model = new FighterModel({
+        x: 248,
+        y: 486,
+        isPlayer: true,
+        scale: 1.08,
+        hp: startHp,
+        speed: BASE_SPEED,
+        power: 1,
+      });
+      this.player2Model.playerSlot = 2;
+      this.player2Model.label = "Hayk";
+      this.player2View = new FighterView("player", true, 1.08, "", { playerSlot: 2, coopTag: "P2" });
+      this.actors.addChild(this.player2View);
+      this.players.push(this.player2Model);
+    } else {
+      this.player2Model = null;
+      this.player2View = null;
+    }
+  }
+
+  getPlayerView(pm) {
+    if (!pm) return null;
+    return pm.playerSlot === 2 ? this.player2View : this.playerView;
   }
 
   get activeMinX() {
@@ -384,7 +423,11 @@ export class GameplayScene extends Scene {
     this.game.pendingWave = 0;
     if (placePlayer && this.playerModel) {
       this.playerModel.x = zone.spawnX;
-      this.playerModel.y = Math.max(this.floorTop, Math.min(this.floorBottom, 460));
+      this.playerModel.y = Math.max(this.floorTop, Math.min(this.floorBottom, this.coop ? 448 : 460));
+      if (this.player2Model) {
+        this.player2Model.x = Math.max(zone.minX + 40, zone.spawnX - 52);
+        this.player2Model.y = Math.max(this.floorTop, Math.min(this.floorBottom, 486));
+      }
       const maxCam = Math.max(zone.minX, zone.maxX - W);
       this.game.camX = Math.max(zone.minX, Math.min(maxCam, zone.spawnX - W / 2));
     }
@@ -405,6 +448,7 @@ export class GameplayScene extends Scene {
 
     this.game.reset(this.difficulty);
     this.game.bossRush = this.bossRush;
+    this.game.coop = this.coop;
     this.lastRunMeta = null;
     this.lockZone(zoneForChapter(this.bossRush ? 1 : this.startChapter), { placePlayer: true });
     this.paused = false;
@@ -434,6 +478,8 @@ export class GameplayScene extends Scene {
 
   /** Empty street, player only, no waves: the studio sets up each scenario from here. */
   startStudio() {
+    this.coop = false;
+    this.app?.input?.setCoopMode?.(false);
     this.floorTop = level.floor.top;
     this.floorBottom = level.floor.bottom;
     this.clearWorld();
@@ -456,12 +502,38 @@ export class GameplayScene extends Scene {
     this.setChapterMood(1);
   }
 
+  /** Spawns Player 2 (Hayk) for 2P Co-op (also used by Studio co-op scenarios). */
+  enableCoop() {
+    if (this.player2Model) return this.player2Model;
+    this.coop = true;
+    this.game.coop = true;
+    this.app?.input?.setCoopMode?.(true);
+    const px = this.playerModel?.x ?? 300;
+    const py = this.playerModel?.y ?? 460;
+    this.player2Model = new FighterModel({
+      x: Math.max(this.activeMinX + 40, px - 52),
+      y: Math.max(this.floorTop, Math.min(this.floorBottom, py + 24)),
+      isPlayer: true,
+      scale: 1.08,
+      hp: this.playerModel?.maxHp ?? 100,
+      speed: BASE_SPEED,
+      power: 1,
+    });
+    this.player2Model.playerSlot = 2;
+    this.player2Model.label = "Hayk";
+    this.player2View = new FighterView("player", true, 1.08, "", { playerSlot: 2, coopTag: "P2" });
+    this.actors.addChild(this.player2View);
+    this.players = this.playerModel ? [this.playerModel, this.player2Model] : [this.player2Model];
+    return this.player2Model;
+  }
+
   startEndless() {
     this.game.endless = true;
     this.lockZone({ minX: 0, maxX: WORLD_W }, { placePlayer: false });
     this.overlay.hide();
-    if (this.playerModel) {
-      this.playerModel.hp = this.playerModel.maxHp;
+    for (const pm of this.players) {
+      if (pm.coopDown) pm.revive(1);
+      else pm.hp = pm.maxHp;
     }
     this.beginWave(10);
   }
@@ -755,8 +827,12 @@ export class GameplayScene extends Scene {
   updateCamera(dt) {
     const minCam = this.activeMinX;
     const maxCam = Math.max(minCam, this.activeMaxX - W);
-    if (this.playerModel) {
-      const target = Math.max(minCam, Math.min(maxCam, this.playerModel.x - W / 2));
+    const livingPlayers = this.players.filter((p) => p && p.alive);
+    const focusX = livingPlayers.length > 1
+      ? (livingPlayers[0].x + livingPlayers[1].x) / 2
+      : (livingPlayers[0]?.x ?? this.playerModel?.x ?? null);
+    if (focusX !== null) {
+      const target = Math.max(minCam, Math.min(maxCam, focusX - W / 2));
       this.game.camX += (target - this.game.camX) * Math.min(1, 0.12 * dt);
     }
     this.game.camX = Math.max(minCam, Math.min(maxCam, this.game.camX));
@@ -828,10 +904,14 @@ export class GameplayScene extends Scene {
   onWaveCleared() {
     this.hud?.setObjective("");
     const w = this.game.wave;
-    const pm = this.playerModel;
-    if (pm) {
-      const healMul = getDifficulty(this.game.difficulty).waveHeal;
-      const bossWave = !!this.bossNameFor(w);
+    const healMul = getDifficulty(this.game.difficulty).waveHeal;
+    const bossWave = !!this.bossNameFor(w);
+    for (const pm of this.players) {
+      if (!pm) continue;
+      if (pm.coopDown) {
+        pm.revive(0.5);
+        this.spawnPopup(pm.x, pm.y - 104 * pm.scaleF, t("revivedShout"), 0x7ec850, 17);
+      }
       if (bossWave) {
         // River City Ransom-style growth: beating a boss toughens you up
         const heal = Math.round(50 * healMul);
@@ -1003,13 +1083,69 @@ export class GameplayScene extends Scene {
     this.renderVictoryOverlay(false);
   }
 
+  /** Applies one frame of player input (movement, attacks, grab, roll, throw, super) for P1 or P2. */
+  drivePlayerInput(pm, ch) {
+    if (!pm || !pm.alive) return 0;
+    const mx = (ch.isDown("KeyD", "ArrowRight") ? 1 : 0) - (ch.isDown("KeyA", "ArrowLeft") ? 1 : 0);
+    const my = (ch.isDown("KeyS", "ArrowDown") ? 1 : 0) - (ch.isDown("KeyW", "ArrowUp") ? 1 : 0);
+
+    if (pm.state === "grab") {
+      if (ch.isPressed("Space")) {
+        pm.releaseGrab();
+        sfx.grabBreak();
+        pm.jump();
+      } else if (ch.isPressed("KeyU")) {
+        this.combat.trySuper(pm);
+      } else if (ch.isPressed("KeyK", "KeyX")) {
+        this.combat.grabThrow(mx !== 0 ? mx : pm.facing, pm);
+      } else if (ch.isPressed("KeyJ", "KeyZ")) {
+        if (mx === -pm.facing) this.combat.grabThrow(mx, pm);
+        else this.combat.grabKnee(pm);
+      }
+      return mx;
+    }
+
+    if (ch.remoteSprintDir && mx === ch.remoteSprintDir
+      && pm.z <= 0 && ["idle", "walk", "run"].includes(pm.state)) {
+      pm.running = true;
+      pm.runDir = mx;
+    }
+    pm.setMove(mx, my);
+
+    if (ch.isPressed("Space")) {
+      pm.jump();
+    } else if (ch.isPressed("KeyJ", "KeyZ")) {
+      const w = pm.weapon;
+      if (pm.z > 0) {
+        pm.tryAirKick();
+      } else if (w && w.kind === "pistol") {
+        this.combat.tryShoot(pm);
+      } else {
+        pm.tryAttack("punch");
+      }
+    } else if (ch.isPressed("KeyK", "KeyX")) {
+      if (pm.z > 0) pm.tryAirKick();
+      else pm.tryAttack("kick");
+    } else if (ch.isPressed("KeyE")) {
+      this.combat.throwWeapon(pm);
+    } else if (ch.isPressed("KeyL", "ShiftLeft", "ShiftRight")) {
+      if (pm.tryRoll()) {
+        this.particles.dust(pm.x, pm.y, 4);
+        sfx.swing();
+      }
+    } else if (ch.isPressed("KeyU")) {
+      this.combat.trySuper(pm);
+    }
+    return mx;
+  }
+
   update(dt) {
     const input = this.app.input;
     if (input.isPressed("KeyM")) this.toggleMute();
     if (input.isPressed("KeyB")) this.toggleMusic();
     if (!this.studio && input.isPressed("KeyF")) this.app?.toggleFullscreen?.();
     if (!this.studio && input.isPressed("KeyN")) this.toggleNightMode();
-    if (input.isPressed("Escape")) {
+    if (input.isAnyPressed("Escape")) {
       if (this.paused && this.showPadModal) {
         this.showPadModal = false;
         this.renderPauseOverlay(false);
@@ -1051,13 +1187,13 @@ export class GameplayScene extends Scene {
     if (this.game.mode === "dialogue") {
       this.dialogue.update(dt);
       // hold an advance key to skip the whole conversation
-      this.skipHold = input.isDown(...ADVANCE_KEYS) ? this.skipHold + dt : 0;
+      this.skipHold = input.isAnyDown(...ADVANCE_KEYS) ? this.skipHold + dt : 0;
       this.dialogue.setSkipProgress(this.skipHold / SKIP_HOLD_FRAMES);
       if (this.skipHold >= SKIP_HOLD_FRAMES) {
         this.skipHold = 0;
         this.dialogue.skip();
         dialogueJustClosed = this.game.mode !== "dialogue";
-      } else if (input.isPressed(...ADVANCE_KEYS)) {
+      } else if (input.isAnyPressed(...ADVANCE_KEYS)) {
         this.dialogue.advance();
         dialogueJustClosed = this.game.mode !== "dialogue";
       }
@@ -1066,9 +1202,9 @@ export class GameplayScene extends Scene {
     // NOTE: the key that closed the dialogue is still "just pressed" this frame;
     // without this guard, Enter on the ending's last line would skip straight past victory or pick a perk immediately.
     if (!dialogueJustClosed && this.game.mode === "perk") {
-      if (input.isPressed("ArrowLeft", "KeyA", "ArrowUp", "KeyW")) {
+      if (input.isAnyPressed("ArrowLeft", "KeyA", "ArrowUp", "KeyW")) {
         this.overlay.moveFocus(-1);
-      } else if (input.isPressed("ArrowRight", "KeyD", "ArrowDown", "KeyS")) {
+      } else if (input.isAnyPressed("ArrowRight", "KeyD", "ArrowDown", "KeyS")) {
         this.overlay.moveFocus(1);
       } else if (input.isPressed("Digit1") && this.game.perkOffers[0]) {
         this.selectPerk(this.game.perkOffers[0]);
@@ -1076,41 +1212,45 @@ export class GameplayScene extends Scene {
         this.selectPerk(this.game.perkOffers[1]);
       } else if (input.isPressed("Digit3") && this.game.perkOffers[2]) {
         this.selectPerk(this.game.perkOffers[2]);
-      } else if (input.isPressed("Enter", "Space", "KeyJ", "KeyZ")) {
+      } else if (input.isAnyPressed("Enter", "Space", "KeyJ", "KeyZ")) {
         this.overlay.activateFocused();
-      } else if (this.game.perkFreeTaken && input.isPressed("KeyK", "Escape")) {
+      } else if (this.game.perkFreeTaken && input.isAnyPressed("KeyK", "Escape")) {
         this.finishPerkDraft();
       }
     }
 
     if (!dialogueJustClosed && (this.game.mode === "gameover" || this.game.mode === "victory")) {
-      if (input.isPressed("ArrowLeft", "KeyA", "ArrowUp", "KeyW")) {
+      if (input.isAnyPressed("ArrowLeft", "KeyA", "ArrowUp", "KeyW")) {
         this.overlay.moveFocus(-1);
-      } else if (input.isPressed("ArrowRight", "KeyD", "ArrowDown", "KeyS")) {
+      } else if (input.isAnyPressed("ArrowRight", "KeyD", "ArrowDown", "KeyS")) {
         this.overlay.moveFocus(1);
-      } else if (input.isPressed("Enter", "Space", "KeyJ", "KeyZ")) {
+      } else if (input.isAnyPressed("Enter", "Space", "KeyJ", "KeyZ")) {
         this.overlay.activateFocused();
-      } else if (input.isPressed("KeyR")) {
+      } else if (input.isAnyPressed("KeyR")) {
         if (this.studio) this.startStudio();
         else this.startGame();
-      } else if (input.isPressed("KeyT", "KeyK")) {
+      } else if (input.isAnyPressed("KeyT", "KeyK")) {
         this.returnToTitle();
       }
     }
 
     if (this.game.mode === "banner" || this.game.mode === "playing" || this.game.mode === "gameover") {
       // Read horizontal tap edges BEFORE hitstop skip so rapid double-taps are never dropped
-      if (this.playerModel && this.playerModel.alive && this.game.mode === "playing") {
-        const tapR = input.isPressed("KeyD", "ArrowRight");
-        const tapL = input.isPressed("KeyA", "ArrowLeft");
-        if (tapR && !tapL) this.playerModel.feedTap(1);
-        else if (tapL && !tapR) this.playerModel.feedTap(-1);
+      if (this.game.mode === "playing") {
+        for (const pm of this.players) {
+          if (!pm || !pm.alive) continue;
+          const ch = pm.playerSlot === 2 ? input.p2 : input;
+          const tapR = ch.isPressed("KeyD", "ArrowRight");
+          const tapL = ch.isPressed("KeyA", "ArrowLeft");
+          if (tapR && !tapL) pm.feedTap(1);
+          else if (tapL && !tapR) pm.feedTap(-1);
+        }
       }
 
       if (this.hitstop > 0) {
         this.hitstop -= dt;
-        if (this.playerModel && this.playerView) {
-          this.playerView.applyHitstopShake(this.hitstop, this.playerModel);
+        for (const pm of this.players) {
+          this.getPlayerView(pm)?.applyHitstopShake(this.hitstop, pm);
         }
         for (const e of this.enemies) {
           this.enemyViews.get(e)?.applyHitstopShake(this.hitstop, e);
@@ -1129,68 +1269,26 @@ export class GameplayScene extends Scene {
           }
         }
 
-        let playerMoveX = 0;
-        if (this.playerModel && this.playerModel.alive && this.game.mode === "playing") {
+        const playerMoves = new Map();
+        const anyPlayerAlive = this.players.some((p) => p && p.alive);
+        if (anyPlayerAlive && this.game.mode === "playing") {
           this.game.stats.elapsedFrames += simDt;
-          const mx = (this.app.input.isDown("KeyD", "ArrowRight") ? 1 : 0) - (this.app.input.isDown("KeyA", "ArrowLeft") ? 1 : 0);
-          const my = (this.app.input.isDown("KeyS", "ArrowDown") ? 1 : 0) - (this.app.input.isDown("KeyW", "ArrowUp") ? 1 : 0);
-          playerMoveX = mx;
-
-          if (this.playerModel.state === "grab") {
-            if (this.app.input.isPressed("Space")) {
-              this.playerModel.releaseGrab();
-              sfx.grabBreak();
-              this.playerModel.jump();
-            } else if (this.app.input.isPressed("KeyU")) {
-              this.combat.trySuper();
-            } else if (this.app.input.isPressed("KeyK", "KeyX")) {
-              this.combat.grabThrow(mx !== 0 ? mx : this.playerModel.facing);
-            } else if (this.app.input.isPressed("KeyJ", "KeyZ")) {
-              if (mx === -this.playerModel.facing) this.combat.grabThrow(mx);
-              else this.combat.grabKnee();
-            }
-          } else {
-            if (this.app.input.remoteSprintDir && mx === this.app.input.remoteSprintDir
-              && this.playerModel.z <= 0 && ["idle", "walk", "run"].includes(this.playerModel.state)) {
-              this.playerModel.running = true;
-              this.playerModel.runDir = mx;
-            }
-            this.playerModel.setMove(mx, my);
-
-            if (this.app.input.isPressed("Space")) {
-              this.playerModel.jump();
-            } else if (this.app.input.isPressed("KeyJ", "KeyZ")) {
-              const w = this.playerModel.weapon;
-              if (this.playerModel.z > 0) {
-                this.playerModel.tryAirKick();
-              } else if (w && w.kind === "pistol") {
-                this.combat.tryShoot();
-              } else {
-                this.playerModel.tryAttack("punch");
-              }
-            } else if (this.app.input.isPressed("KeyK", "KeyX")) {
-              if (this.playerModel.z > 0) this.playerModel.tryAirKick();
-              else this.playerModel.tryAttack("kick");
-            } else if (this.app.input.isPressed("KeyE")) {
-              this.combat.throwWeapon();
-            } else if (this.app.input.isPressed("KeyL", "ShiftLeft", "ShiftRight")) {
-              if (this.playerModel.tryRoll()) {
-                this.particles.dust(this.playerModel.x, this.playerModel.y, 4);
-                sfx.swing();
-              }
-            } else if (this.app.input.isPressed("KeyU")) {
-              this.combat.trySuper();
-            }
+          for (const pm of this.players) {
+            const ch = pm.playerSlot === 2 ? input.p2 : input;
+            playerMoves.set(pm, this.drivePlayerInput(pm, ch));
           }
         }
 
-        if (this.playerModel) {
-          if (this.game.buffs.speed > 0) this.game.buffs.speed -= simDt;
-          if (this.game.buffs.rage > 0) this.game.buffs.rage -= simDt;
-
-          const perkSpeedMul = this.playerModel.hasPerk("alleyRunner") ? PERKS.quickRollSpeedMul : 1;
-          this.playerModel.speed = (this.playerModel.baseSpeed ?? BASE_SPEED) * perkSpeedMul * (this.game.buffs.speed > 0 ? 1.5 : 1);
-          this.playerModel.power = (this.playerModel.basePower ?? 1) * (this.game.buffs.rage > 0 ? 2 : 1);
+        if (this.game.buffs.speed > 0) this.game.buffs.speed -= simDt;
+        if (this.game.buffs.rage > 0) this.game.buffs.rage -= simDt;
+        if (this.game.buffs2.speed > 0) this.game.buffs2.speed -= simDt;
+        if (this.game.buffs2.rage > 0) this.game.buffs2.rage -= simDt;
+        for (const pm of this.players) {
+          if (!pm) continue;
+          const b = pm.playerSlot === 2 ? this.game.buffs2 : this.game.buffs;
+          const perkSpeedMul = pm.hasPerk("alleyRunner") ? PERKS.quickRollSpeedMul : 1;
+          pm.speed = (pm.baseSpeed ?? BASE_SPEED) * perkSpeedMul * (b.speed > 0 ? 1.5 : 1);
+          pm.power = (pm.basePower ?? 1) * (b.rage > 0 ? 2 : 1);
         }
 
         if (this.game.mode === "playing" && this.game.spawnQueue.length > 0) {
@@ -1204,30 +1302,56 @@ export class GameplayScene extends Scene {
         }
 
         const obstacles = this.getObstacles();
-        const pMinX = this.activeMinX + 30;
-        const pMaxX = this.activeMaxX - 30;
-        if (this.playerModel) {
-          this.playerModel.update(simDt);
-          if (this.playerModel.x <= pMinX) {
-            this.playerModel.x = pMinX;
-            if (this.playerModel.kbX < 0) {
-              this.playerModel.kbX = 0;
-              this.particles.dust(this.playerModel.x, this.playerModel.y, 4);
+        const pMinX = this.coop ? Math.max(this.activeMinX + 30, this.game.camX + 26) : this.activeMinX + 30;
+        const pMaxX = this.coop ? Math.min(this.activeMaxX - 30, this.game.camX + W - 26) : this.activeMaxX - 30;
+        for (const pm of this.players) {
+          if (!pm) continue;
+          pm.update(simDt);
+          if (pm.x <= pMinX) {
+            pm.x = pMinX;
+            if (pm.kbX < 0) {
+              pm.kbX = 0;
+              this.particles.dust(pm.x, pm.y, 4);
               this.game.shake = Math.max(this.game.shake, 4);
             }
-          } else if (this.playerModel.x >= pMaxX) {
-            this.playerModel.x = pMaxX;
-            if (this.playerModel.kbX > 0) {
-              this.playerModel.kbX = 0;
-              this.particles.dust(this.playerModel.x, this.playerModel.y, 4);
+          } else if (pm.x >= pMaxX) {
+            pm.x = pMaxX;
+            if (pm.kbX > 0) {
+              pm.kbX = 0;
+              this.particles.dust(pm.x, pm.y, 4);
               this.game.shake = Math.max(this.game.shake, 4);
             }
           }
-          this.playerModel.y = Math.max(this.floorTop, Math.min(this.floorBottom, this.playerModel.y));
-          const phb = this.playerModel.hurtbox;
-          resolvePropCollisions(this.playerModel, phb.rx, phb.ry, obstacles, {
+          pm.y = Math.max(this.floorTop, Math.min(this.floorBottom, pm.y));
+          const phb = pm.hurtbox;
+          resolvePropCollisions(pm, phb.rx, phb.ry, obstacles, {
             top: this.floorTop, bottom: this.floorBottom, left: pMinX, right: pMaxX,
           });
+        }
+
+        // Co-op teammate downed state & proximity revive (~1.5s standing beside fallen partner)
+        if (this.coop && this.players.length > 1) {
+          const aliveTeammates = this.players.filter((p) => p.alive);
+          for (const pm of this.players) {
+            if (!pm.alive && !pm.coopDown && aliveTeammates.length > 0) {
+              pm.coopDown = true;
+              pm.reviveProgress = 0;
+            }
+            if (pm.coopDown && aliveTeammates.length > 0) {
+              const helper = aliveTeammates.find((h) => Math.abs(h.x - pm.x) < 58 && Math.abs(h.y - pm.y) < 34);
+              if (helper) {
+                pm.reviveProgress = Math.min(90, pm.reviveProgress + simDt);
+                if (pm.reviveProgress >= 90) {
+                  pm.revive(0.45);
+                  this.particles.ring(pm.x, pm.y, { color: 0x7ec850, scale: 2.0, life: 16, flat: true });
+                  this.spawnPopup(pm.x, pm.y - 104 * pm.scaleF, t("revivedShout"), 0x7ec850, 17);
+                  sfx.pickup();
+                }
+              } else if (pm.reviveProgress > 0) {
+                pm.reviveProgress = Math.max(0, pm.reviveProgress - simDt * 0.5);
+              }
+            }
+          }
         }
 
         const minEnemyX = Math.max(this.activeMinX + 10, this.game.camX - 35);
@@ -1235,9 +1359,11 @@ export class GameplayScene extends Scene {
 
         const aiBounds = { top: this.floorTop, bottom: this.floorBottom, left: this.activeMinX + 40, right: this.activeMaxX - 40 };
         const enemyObsBounds = { top: this.floorTop, bottom: this.floorBottom, left: minEnemyX, right: maxEnemyX };
-        assignAttackSlots(this.enemies, this.playerModel, aiBounds);
+        const slotTarget = this.coop ? this.players : this.playerModel;
+        assignAttackSlots(this.enemies, slotTarget, aiBounds);
         for (const e of this.enemies) {
-          e.updateAI(simDt, this.playerModel, this.enemies, aiBounds, obstacles);
+          const aiTarget = this.coop ? (nearestAlivePlayer(e, this.players) ?? this.playerModel) : this.playerModel;
+          e.updateAI(simDt, aiTarget, this.enemies, aiBounds, obstacles);
           e.update(simDt);
 
           // Dispatch telegraph/burst-triggered projectiles after update(), guarded against hit/death.
@@ -1281,16 +1407,18 @@ export class GameplayScene extends Scene {
           }
         }
 
-        // Auto-clinch grab runs before body separation so Davo can step into clinch distance
+        // Auto-clinch grab runs before body separation so players can step into clinch distance
         if (this.game.mode === "playing") {
-          this.combat.tryAutoGrab(playerMoveX);
+          for (const pm of this.players) {
+            this.combat.tryAutoGrab(playerMoves.get(pm) ?? 0, pm);
+          }
         }
 
         // Apply physical 2.5D body separation, then keep everyone on the street and outside parked cars
         this.combat.resolveBodyCollisions();
         this.clampToStreet(minEnemyX, maxEnemyX, obstacles);
 
-        const allFighters = this.playerModel ? [this.playerModel, ...this.enemies] : this.enemies;
+        const allFighters = [...this.players, ...this.enemies];
         for (const f of allFighters) {
           // warm pool of light when standing near a street lamp
           let nearest = 1e9;
@@ -1404,12 +1532,14 @@ export class GameplayScene extends Scene {
           this.despawn("enemy", e);
         }
 
+        const anyAlivePlayer = this.players.some((p) => p && p.alive);
         const waveDefeated = !this.studio && !this.game.advancingZone && this.game.mode === "playing" && this.game.spawnQueue.length === 0
-          && this.enemies.length === 0 && this.playerModel && this.playerModel.alive;
+          && this.enemies.length === 0 && anyAlivePlayer;
         const pendingMedal = waveDefeated ? this.pickups.find((p) => p.type === "medal") ?? null : null;
         if (pendingMedal) {
-          const left = pendingMedal.x < this.playerModel.x - 40 ? "← " : "";
-          const right = pendingMedal.x > this.playerModel.x + 40 ? " →" : "";
+          const refP = this.players.find((p) => p.alive) ?? this.playerModel;
+          const left = pendingMedal.x < refP.x - 40 ? "← " : "";
+          const right = pendingMedal.x > refP.x + 40 ? " →" : "";
           this.hud.setObjective(`${left}${t("pickupMedalObj")}${right}`);
         } else {
           this.hud.setObjective("");
@@ -1423,7 +1553,7 @@ export class GameplayScene extends Scene {
           }
         }
 
-        if (this.playerModel && !this.playerModel.alive && this.game.mode !== "gameover") {
+        if (this.players.length > 0 && !anyAlivePlayer && this.game.mode !== "gameover") {
           this.game.deathTimer += dt;
           if (this.game.deathTimer > 70) {
             this.showGameOver();
@@ -1451,14 +1581,16 @@ export class GameplayScene extends Scene {
       const desiredTrack = boss ? (boss.enraged ? "bossEnraged" : "boss") : activeChapter;
       sfx.startMusic(desiredTrack);
     }
-    this.hud.updateView(this.game, this.playerModel, boss, dt);
+    this.hud.updateView(this.game, this.playerModel, boss, dt, this.player2Model);
     if (!this.studio && this.app?.remotePad) {
-      const pm = this.playerModel;
+      // In 2P Co-op, phone gamepad controls P2 and displays P2's own live HP / Super / Weapon telemetry!
+      const pm = this.coop && this.player2Model ? this.player2Model : this.playerModel;
       const w = pm?.weapon;
+      const superVal = pm?.playerSlot === 2 ? (this.game.super2 || 0) : (this.game.super || 0);
       const inGame = this.game.mode === "playing" || this.game.mode === "banner";
       this.app.remotePad.sendTelemetry({
         hpPct: pm && pm.maxHp > 0 ? (Math.max(0, pm.hp) / pm.maxHp) * 100 : 0,
-        superPct: this.game.super || 0,
+        superPct: superVal,
         weaponKind: w?.kind ?? null,
         weaponCount: w ? (w.def?.melee ? w.uses : w.ammo) : 0,
         inGame,
@@ -1472,6 +1604,9 @@ export class GameplayScene extends Scene {
   syncViews(dt) {
     if (this.playerModel && this.playerView) {
       this.playerView.updateView(dt, this.playerModel);
+    }
+    if (this.player2Model && this.player2View) {
+      this.player2View.updateView(dt, this.player2Model);
     }
 
     for (const e of this.enemies) {
@@ -1511,10 +1646,10 @@ export class GameplayScene extends Scene {
     const clampY = (f) => {
       f.y = Math.max(this.floorTop, Math.min(this.floorBottom, f.y));
     };
-    const pMinX = this.activeMinX + 30;
-    const pMaxX = this.activeMaxX - 30;
-    const p = this.playerModel;
-    if (p) {
+    const pMinX = this.coop ? Math.max(this.activeMinX + 30, this.game.camX + 26) : this.activeMinX + 30;
+    const pMaxX = this.coop ? Math.min(this.activeMaxX - 30, this.game.camX + W - 26) : this.activeMaxX - 30;
+    for (const p of this.players) {
+      if (!p) continue;
       p.x = Math.max(pMinX, Math.min(pMaxX, p.x));
       clampY(p);
       const phb = p.hurtbox;
@@ -1538,8 +1673,8 @@ export class GameplayScene extends Scene {
   setFloorBounds(top, bottom) {
     this.floorTop = top;
     this.floorBottom = bottom;
-    if (this.playerModel) {
-      this.playerModel.y = Math.max(this.floorTop, Math.min(this.floorBottom, this.playerModel.y));
+    for (const p of this.players) {
+      if (p) p.y = Math.max(this.floorTop, Math.min(this.floorBottom, p.y));
     }
     for (const e of this.enemies) {
       e.y = Math.max(this.floorTop, Math.min(this.floorBottom, e.y));

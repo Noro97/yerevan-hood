@@ -36,6 +36,26 @@ export class CombatSystem {
     return this.world.game;
   }
 
+  /** All active player fighters (1 in solo, 2 in local co-op). */
+  getPlayers() {
+    if (this.world.players?.length) return this.world.players;
+    return this.world.playerModel ? [this.world.playerModel] : [];
+  }
+
+  getSuper(p = this.world.playerModel) {
+    return p?.playerSlot === 2 ? (this.game.super2 ?? 0) : (this.game.super ?? 0);
+  }
+
+  setSuper(p, val) {
+    const clamped = Math.max(0, Math.min(SUPER.max, val));
+    if (p?.playerSlot === 2) this.game.super2 = clamped;
+    else this.game.super = clamped;
+  }
+
+  getBuffs(p = this.world.playerModel) {
+    return p?.playerSlot === 2 ? (this.game.buffs2 ?? this.game.buffs) : this.game.buffs;
+  }
+
   getObstacles() {
     return this.world.getObstacles?.() ?? this.world.obstacles ?? [];
   }
@@ -103,20 +123,19 @@ export class CombatSystem {
     else this.game.stats.damageDealt += dmg;
   }
 
-  addSuper(amount) {
-    const pm = this.world.playerModel;
+  addSuper(amount, pm = this.world.playerModel) {
     const mul = pm?.hasPerk?.("spark") ? PERKS.superGainMul : 1;
-    this.game.super = Math.min(SUPER.max, this.game.super + (mul === 1 ? amount : Math.round(amount * mul)));
+    const gain = mul === 1 ? amount : Math.round(amount * mul);
+    this.setSuper(pm, this.getSuper(pm) + gain);
   }
 
-  /** Grants a run-long Kond Corner perk to Davo and applies any immediate perk bonus. */
+  /** Grants a run-long Kond Corner perk to all active players and applies any immediate bonus. */
   applyPerk(perkId) {
     if (!PERK_IDS.includes(perkId)) return false;
-    const pm = this.world.playerModel;
     if (!this.game.perks) this.game.perks = [];
     if (this.game.perks.includes(perkId)) return false;
     this.game.perks.push(perkId);
-    if (pm) {
+    for (const pm of this.getPlayers()) {
       if (!pm.perks) pm.perks = new Set();
       pm.perks.add(perkId);
       if (perkId === "craftsman" && pm.weapon) {
@@ -124,7 +143,7 @@ export class CombatSystem {
         if (typeof pm.weapon.ammo === "number") pm.weapon.ammo += PERKS.weaponBonusUses;
         pm.weapon.crafted = true;
       } else if (perkId === "spark") {
-        this.game.super = Math.min(SUPER.max, this.game.super + PERKS.sparkInstantSuper);
+        this.setSuper(pm, this.getSuper(pm) + PERKS.sparkInstantSuper);
       } else if (perkId === "parryMaster" && !pm.weapon) {
         const bonus = pm.hasPerk("craftsman") ? PERKS.weaponBonusUses : 0;
         pm.setWeapon({ kind: "lid", def: WEAPONS.lid, uses: WEAPONS.lid.uses + bonus, crafted: bonus > 0 });
@@ -137,15 +156,14 @@ export class CombatSystem {
     return true;
   }
 
-  registerRangedHit() {
+  registerRangedHit(attacker = this.world.playerModel) {
     this.bumpCombo();
     this.addScore(SCORE.ranged);
-    this.addSuper(SUPER.gainRanged);
+    this.addSuper(SUPER.gainRanged, attacker);
   }
 
-  throwWeapon() {
-    const p = this.world.playerModel;
-    const w = p.weapon;
+  throwWeapon(p = this.world.playerModel) {
+    const w = p?.weapon;
     if (!w || !p.canAct) return false;
     const meta = { uses: w.uses, ammo: w.ammo, crafted: Boolean(w.crafted) };
     p.setWeapon(null);
@@ -201,8 +219,7 @@ export class CombatSystem {
   }
 
   /** Player pistol shot: enforces canAct (grounded, idle/walk, cooldown <= 0) and ammo consumption. */
-  tryShoot() {
-    const p = this.world.playerModel;
+  tryShoot(p = this.world.playerModel) {
     const w = p?.weapon;
     if (!w || w.kind !== "pistol" || !p.canAct) return false;
     this.fireBullet(p, p.facing);
@@ -227,6 +244,7 @@ export class CombatSystem {
 
   updateThrows(dt) {
     const { throws, enemies, crates, playerModel } = this.world;
+    const players = this.getPlayers();
     for (let i = throws.length - 1; i >= 0; i--) {
       const th = throws[i];
       const fromPlayer = th.fromPlayer !== false;
@@ -240,7 +258,7 @@ export class CombatSystem {
       if (!stopped) {
         const targets = fromPlayer
           ? enemies
-          : (playerModel && playerModel.vulnerable ? [playerModel] : []);
+          : players.filter((p) => p && p.vulnerable);
         const t = this.findSweptTarget(
           targets, prevX, th.x, th.gy, THROW.sweepPad,
           (e) => e.vulnerable && e.z <= THROW.maxTargetZ * e.scaleF,
@@ -280,7 +298,7 @@ export class CombatSystem {
             this.fx.popup(t.x, t.y - 75 * t.scaleF, `-${dmg}`, fromPlayer ? 0xffe7b0 : 0xff6a5e);
             this.fx.spark(th.x, th.ry, true, th.type === "bottle" ? 0x9fe8d8 : 0xffb347);
             this.fx.sound(th.type === "bottle" ? "glassBreak" : "heavyHit");
-            if (fromPlayer) this.registerRangedHit();
+            if (fromPlayer) this.registerRangedHit(th.owner ?? playerModel);
           }
           if (fromPlayer) {
             if (killed) this.onKill(t);
@@ -344,6 +362,7 @@ export class CombatSystem {
       vx: dir * BULLET.speed,
       dmg: owner.isPlayer ? WEAPONS.pistol.dmg : enemyDmg,
       fromPlayer: owner.isPlayer,
+      owner,
     }));
 
     this.fx.spark(owner.x + dir * 30, ry, false, 0xfff3c0);
@@ -354,6 +373,7 @@ export class CombatSystem {
 
   updateBullets(dt) {
     const { bullets, enemies, crates, playerModel } = this.world;
+    const players = this.getPlayers();
     for (let i = bullets.length - 1; i >= 0; i--) {
       const b = bullets[i];
       b.update(dt, this.game.camX);
@@ -362,7 +382,7 @@ export class CombatSystem {
       if (!dead) {
         const targets = b.fromPlayer
           ? enemies.filter((e) => e.vulnerable)
-          : (playerModel && playerModel.vulnerable ? [playerModel] : []);
+          : players.filter((p) => p && p.vulnerable);
 
         const t = this.findSweptTarget(
           targets, b.prevX, b.x, b.gy, BULLET.sweepPad,
@@ -373,6 +393,7 @@ export class CombatSystem {
           if (!b.fromPlayer && this.tryParry(t, bulletDir)) {
             b.vx = -b.vx * PARRY.ricochetSpeedMul;
             b.fromPlayer = true;
+            b.owner = t;
             const perkMul = t.hasPerk?.("parryMaster") ? PERKS.parryDmgMul : 1;
             b.dmg = Math.max(1, Math.round(b.dmg * PARRY.ricochetDmgMul * perkMul));
             b.ricocheted = true;
@@ -401,7 +422,7 @@ export class CombatSystem {
             this.fx.sound("heavyHit");
           }
           if (b.fromPlayer) {
-            if (!blocked) this.registerRangedHit();
+            if (!blocked) this.registerRangedHit(b.owner ?? playerModel);
             if (killed) this.onKill(t);
           } else if (killed) {
             this.game.shake = 12;
@@ -445,9 +466,10 @@ export class CombatSystem {
     }
   }
 
-  applyPickup(p) {
-    const pm = this.world.playerModel;
+  applyPickup(p, pm = this.world.playerModel) {
+    if (!pm) return false;
     const px = pm.x, py = pm.y - 95 * pm.scaleF;
+    const buffs = this.getBuffs(pm);
     let sound = p.type === "coin" ? "coin" : "pickup";
     switch (p.type) {
       case "shawarma":
@@ -472,11 +494,11 @@ export class CombatSystem {
         }
         break;
       case "tan":
-        this.game.buffs.speed = PICKUP_EFFECTS.speedBuff;
+        buffs.speed = PICKUP_EFFECTS.speedBuff;
         this.fx.popup(px, py, tr("tanPickup"), 0x9fd8ff);
         break;
       case "cognac":
-        this.game.buffs.rage = PICKUP_EFFECTS.rageBuff;
+        buffs.rage = PICKUP_EFFECTS.rageBuff;
         this.fx.popup(px, py, tr("cognacPickup"), 0xffb347);
         break;
       case "coin":
@@ -516,15 +538,22 @@ export class CombatSystem {
   }
 
   updatePickups(dt) {
-    const { pickups, playerModel } = this.world;
+    const { pickups } = this.world;
+    const alivePlayers = this.getPlayers().filter((pm) => pm && pm.alive);
     for (let i = pickups.length - 1; i >= 0; i--) {
       const p = pickups[i];
       p.update(dt);
 
-      if (playerModel && playerModel.alive && Math.abs(playerModel.x - p.x) < 30 && Math.abs(playerModel.y - p.y) < 24) {
-        if (this.applyPickup(p)) {
-          p.removed = true;
-          this.world.despawn("pickup", p);
+      const ordered = alivePlayers.length > 1
+        ? [...alivePlayers].sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))
+        : alivePlayers;
+      for (const pm of ordered) {
+        if (Math.abs(pm.x - p.x) < 30 && Math.abs(pm.y - p.y) < 24) {
+          if (this.applyPickup(p, pm)) {
+            p.removed = true;
+            this.world.despawn("pickup", p);
+            break;
+          }
         }
       }
     }
@@ -535,10 +564,9 @@ export class CombatSystem {
     return LOOT_TABLE.find(([limit]) => r < limit)[1];
   }
 
-  // ԿԱՅԾԱԿ: whirlwind super — costs a full meter, clears the space around Davo
-  trySuper() {
-    const p = this.world.playerModel;
-    if (this.game.super < SUPER.max || !p || !p.alive || p.z > 0) return;
+  // ԿԱՅԾԱԿ: whirlwind super — costs a full meter, clears the space around the player
+  trySuper(p = this.world.playerModel) {
+    if (this.getSuper(p) < SUPER.max || !p || !p.alive || p.z > 0) return;
     // Allow canceling early attack startup (<= 5 frames before hit) so simultaneous Punch+Kick chords fire Super cleanly
     const earlyAttack = p.state === "attack" && !p.hitDone && p.attackTimer <= 5;
     if (!["idle", "walk", "run", "grab"].includes(p.state) && !earlyAttack) return;
@@ -550,7 +578,7 @@ export class CombatSystem {
     }
     if (p.state === "grab") p.releaseGrab(GRAB.breakCooldown);
     p.resetSprint();
-    this.game.super = 0;
+    this.setSuper(p, 0);
     p.superSpin = SUPER.spin;
     p.invul = Math.max(p.invul, SUPER.invul);
     this.game.shake = SUPER.shake;
@@ -624,9 +652,8 @@ export class CombatSystem {
     }
   }
 
-  /** Streets of Rage auto-clinch: unarmed Davo walking/sprinting into a standing enemy locks a grab. */
-  tryAutoGrab(moveX) {
-    const p = this.world.playerModel;
+  /** Streets of Rage auto-clinch: unarmed player walking/sprinting into a standing enemy locks a grab. */
+  tryAutoGrab(moveX, p = this.world.playerModel) {
     const dir = Math.sign(moveX || 0);
     if (!p || !p.alive || p.weapon || p.z > 0 || p.grabCd > 0 || dir === 0) return false;
     if (p.state !== "walk" && p.state !== "run") return false;
@@ -682,8 +709,7 @@ export class CombatSystem {
   }
 
   /** Knee strike inside a clinch grab; final knee knocks down and releases. */
-  grabKnee() {
-    const p = this.world.playerModel;
+  grabKnee(p = this.world.playerModel) {
     if (!p || p.state !== "grab" || !p.grabTarget || p.grabKneeTimer > 0) return false;
     const e = p.grabTarget;
     if (!e.alive || e.state !== "grabbed") {
@@ -711,7 +737,7 @@ export class CombatSystem {
     this.fx.particles("puff", hitX, hitY);
     this.world.hitstop = isFinal ? HIT.hitstopHeavy : HIT.hitstopPunch;
 
-    this.addSuper(isFinal ? SUPER.gainHeavy : SUPER.gainPunch);
+    this.addSuper(isFinal ? SUPER.gainHeavy : SUPER.gainPunch, p);
     this.bumpCombo();
     if (isFinal && this.game.stats) this.game.stats.finishers++;
     this.addScore(isFinal ? SCORE.finisher : SCORE.punch);
@@ -720,8 +746,7 @@ export class CombatSystem {
   }
 
   /** Overhead shoulder throw out of a clinch: launches victim as a bowling projectile. */
-  grabThrow(throwDir = 0) {
-    const p = this.world.playerModel;
+  grabThrow(throwDir = 0, p = this.world.playerModel) {
     if (!p || p.state !== "grab" || !p.grabTarget) return false;
     const e = p.grabTarget;
     if (!e.alive || e.state !== "grabbed") {
@@ -742,6 +767,7 @@ export class CombatSystem {
     e.kbX = 0;
     e.thrownVx = dir * GRAB.throwSpeed;
     e.thrownByPlayer = true;
+    e.thrownOwner = p;
     e.thrownHitIds = new Set();
 
     p.grabThrowTimer = 14;
@@ -757,7 +783,7 @@ export class CombatSystem {
     this.fx.particles("puff", e.x, e.y - 40 * e.scaleF);
     this.world.hitstop = HIT.hitstopHeavy;
 
-    this.addSuper(SUPER.gainHeavy);
+    this.addSuper(SUPER.gainHeavy, p);
     this.bumpCombo();
     if (this.game.stats) this.game.stats.finishers++;
     this.addScore(SCORE.finisher);
@@ -777,20 +803,21 @@ export class CombatSystem {
         const maxY = COMBAT_DEPTH_BAND * Math.min(proj.scaleF, other.scaleF);
         if (Math.abs(other.x - proj.x) > maxX || Math.abs(other.y - proj.y) > maxY) continue;
         proj.thrownHitIds.add(other.id);
-        const dmg = Math.round(GRAB.bowlingDmg * (playerModel?.power ?? 1));
+        const owner = proj.thrownOwner ?? playerModel;
+        const dmg = Math.round(GRAB.bowlingDmg * (owner?.power ?? 1));
         const kd = !(other.boss && rng.next() < KNOCKDOWN.bossResist);
         const z = other.z;
         const killed = other.applyHit(dmg, dir, 7, kd);
         this.recordDamage(other, dmg);
         this.emit({
           type: "hit", source: "bowling", kind: "throw", weapon: null,
-          attacker: playerModel, target: other, dmg, z, knockdown: kd, killed,
+          attacker: owner, target: other, dmg, z, knockdown: kd, killed,
         });
         this.fx.spark(other.x, other.y - 42 * other.scaleF, true);
         this.fx.popup(other.x, other.y - 75 * other.scaleF, `-${dmg}`, 0xffb347);
         this.fx.sound("bowling");
         this.fx.particles("puff", other.x, other.y - 42 * other.scaleF);
-        this.addSuper(SUPER.gainHeavy);
+        this.addSuper(SUPER.gainHeavy, owner);
         this.bumpCombo();
         this.addScore(SCORE.kick);
         if (killed) this.onKill(other);
@@ -799,8 +826,9 @@ export class CombatSystem {
   }
 
   resolveBodyCollisions() {
-    const { playerModel, enemies } = this.world;
-    const fighters = playerModel && playerModel.alive ? [playerModel, ...enemies] : [...enemies];
+    const { enemies } = this.world;
+    const alivePlayers = this.getPlayers().filter((p) => p && p.alive);
+    const fighters = [...alivePlayers, ...enemies];
 
     for (let i = 0; i < fighters.length; i++) {
       const f1 = fighters[i];
@@ -846,14 +874,15 @@ export class CombatSystem {
 
   /** Every active swing hits every target and crate in reach once (getActiveHit stops after hitDone). */
   resolveHits() {
-    const { playerModel, enemies } = this.world;
-    const all = [playerModel, ...enemies];
+    const { enemies } = this.world;
+    const players = this.getPlayers();
+    const all = [...players, ...enemies];
     for (const atk of all) {
       if (!atk || (atk.state !== "attack" && !atk.airKick)) continue;
       const hit = atk.getActiveHit();
       if (!hit) continue;
 
-      const targets = atk.isPlayer ? enemies : [playerModel];
+      const targets = atk.isPlayer ? enemies : players;
       let landed = null;
       for (const t of targets) {
         if (t && this.inReach(atk, hit, t)) {
@@ -904,7 +933,7 @@ export class CombatSystem {
     this.world.hitstop = PARRY.hitstop;
     this.game.zoomPunch = Math.max(this.game.zoomPunch ?? 0, 7);
     this.game.shake = Math.max(this.game.shake ?? 0, 6);
-    this.addSuper(PARRY.superGain);
+    this.addSuper(PARRY.superGain, t);
     this.bumpCombo();
     this.addScore(SCORE.parry);
     if (this.game.stats) this.game.stats.parries++;
@@ -1001,7 +1030,7 @@ export class CombatSystem {
     if (atk.isPlayer) {
       // a block is a stalemate: it doesn't feed combo, score or the super meter
       if (!blocked) {
-        this.addSuper(hit.kind === "punch" ? SUPER.gainPunch : SUPER.gainHeavy);
+        this.addSuper(hit.kind === "punch" ? SUPER.gainPunch : SUPER.gainHeavy, atk);
         this.bumpCombo();
         if (isFinisher && this.game.stats) this.game.stats.finishers++;
         this.addScore(isFinisher ? SCORE.finisher : hit.kind === "kick" ? SCORE.kick : SCORE.punch);
@@ -1061,6 +1090,7 @@ export class CombatSystem {
   kickBin(bin, dir = 1, kickerY = null, attacker = null, speedMul = 1) {
     const bounds = this.world.getFloorBounds?.() ?? null;
     if (!bin.kick(dir, kickerY, bounds, speedMul)) return false;
+    bin.kicker = attacker ?? this.world.playerModel;
     this.fx.spark(bin.x, bin.y - 20, true, 0xc8d4e0);
     this.fx.particles("dust", bin.x, bin.y, 5);
     this.fx.sound("binKick");
@@ -1103,20 +1133,21 @@ export class CombatSystem {
           const maxYDist = COMBAT_DEPTH_BAND * e.scaleF;
           if (Math.abs(e.x - bin.x) > maxXDist || Math.abs(e.y - bin.y) > maxYDist) continue;
           bin.hitIds.add(e.id);
-          const dmg = Math.round(BIN.dmg * (playerModel?.power ?? 1));
+          const owner = bin.kicker ?? playerModel;
+          const dmg = Math.round(BIN.dmg * (owner?.power ?? 1));
           const kd = !(e.boss && rng.next() < KNOCKDOWN.bossResist);
           const z = e.z;
           const killed = e.applyHit(dmg, dir, BIN.kb, kd);
           this.recordDamage(e, dmg);
           this.emit({
             type: "hit", source: "bin", kind: "bin", weapon: null,
-            attacker: playerModel, target: e, dmg, z, knockdown: kd, killed,
+            attacker: owner, target: e, dmg, z, knockdown: kd, killed,
           });
           this.fx.spark(e.x, e.y - 38 * e.scaleF, true, 0xc8d4e0);
           this.fx.popup(e.x, e.y - 78 * e.scaleF, `-${dmg}`, 0xffb347, 16);
           this.fx.sound("bowling");
           this.fx.particles("puff", e.x, e.y - 36 * e.scaleF);
-          this.addSuper(SUPER.gainHeavy);
+          this.addSuper(SUPER.gainHeavy, owner);
           this.bumpCombo();
           this.addScore(SCORE.binBowl);
           if (killed) this.onKill(e);

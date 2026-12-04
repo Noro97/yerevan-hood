@@ -22,7 +22,7 @@ export class TitleScene extends Scene {
     this.selectedChapter = 1;
     this.difficulty = "normal";
     this.focusRow = 0;
-    this.playCol = 0; // 0: Play, 1: Boss Rush
+    this.playCol = 0; // 0: Play, 1: 2P Co-op, 2: Boss Rush
     this.utilCol = 0;
     this.showMoves = false;
     this.showPad = false;
@@ -106,6 +106,7 @@ export class TitleScene extends Scene {
       showPad: this.showPad,
       padInfo: this.app?.remotePad?.getPairInfo() ?? null,
       onStart: () => this.startGame(),
+      onStartCoop: () => this.startCoop(),
       onStartBossRush: () => this.startBossRush(),
       onSelectDifficulty: (id) => {
         this.focusRow = 1;
@@ -206,7 +207,7 @@ export class TitleScene extends Scene {
     if (code === "ArrowLeft" || code === "KeyA" || code === "ArrowRight" || code === "KeyD") {
       const delta = (code === "ArrowLeft" || code === "KeyA") ? -1 : 1;
       if (this.focusRow === 0) {
-        this.playCol = (this.playCol + delta + 2) % 2;
+        this.playCol = (this.playCol + delta + 3) % 3;
         this.navTick();
         this.renderOverlay();
       } else if (this.focusRow === 1) {
@@ -253,6 +254,8 @@ export class TitleScene extends Scene {
         this.navTick();
         this.cycleLang(1);
       } else if (this.focusRow === 0 && this.playCol === 1) {
+        this.startCoop();
+      } else if (this.focusRow === 0 && this.playCol === 2) {
         this.startBossRush();
       } else {
         this.startGame();
@@ -286,6 +289,14 @@ export class TitleScene extends Scene {
     this.app.scenes.switchScene(new GameplayScene({
       startChapter: this.selectedChapter,
       difficulty: this.difficulty,
+    }));
+  }
+
+  startCoop() {
+    this.app.scenes.switchScene(new GameplayScene({
+      startChapter: this.selectedChapter,
+      difficulty: this.difficulty,
+      coop: true,
     }));
   }
 

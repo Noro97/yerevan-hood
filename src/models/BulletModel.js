@@ -1,7 +1,7 @@
 import { W } from "../core/Constants.js";
 
 export class BulletModel {
-  constructor({ x, gy, ry, vx, dmg, fromPlayer }) {
+  constructor({ x, gy, ry, vx, dmg, fromPlayer, owner = null }) {
     this.x = x;
     this.prevX = x;
     this.gy = gy; // Ground height (for z-depth matching)
@@ -9,6 +9,7 @@ export class BulletModel {
     this.vx = vx;
     this.dmg = dmg;
     this.fromPlayer = fromPlayer;
+    this.owner = owner;
     this.ricocheted = false;
     this.life = 110;
     this.removed = false;

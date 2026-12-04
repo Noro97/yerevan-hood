@@ -20,6 +20,9 @@ export class FighterModel {
     this.vx = 0;
     this.vy = 0;
     this.isPlayer = isPlayer;
+    this.playerSlot = isPlayer ? 1 : 0; // 1 = P1 Davo, 2 = P2 Hayk, 0 = enemy
+    this.coopDown = false;
+    this.reviveProgress = 0;
     this.scaleF = scale * CHAR_SCALE;
     this.hp = hp;
     this.maxHp = hp;
@@ -313,6 +316,20 @@ export class FighterModel {
     this.recoilTimer = RECOIL[kind];
     this.attackKind = null;
     this.hitDone = true;
+  }
+
+  /** Revives a downed co-op teammate back into action with wake-up invulnerability. */
+  revive(hpFraction = 0.45) {
+    this.coopDown = false;
+    this.reviveProgress = 0;
+    this.removed = false;
+    this.deadTimer = 0;
+    this.hp = Math.max(1, Math.round(this.maxHp * hpFraction));
+    this.state = "rise";
+    this.riseTimer = 0;
+    this.invul = 65;
+    this.flash = 0;
+    this.kbX = 0;
   }
 
   /** Immediate death regardless of invulnerability or knockdown (studio, kill-all). */
@@ -813,8 +830,10 @@ export class FighterModel {
           this.thrownByPlayer = false;
           this.thrownHitIds = null;
         }
-        this.deadTimer += dt;
-        if (this.deadTimer > 85) this.removed = true;
+        if (!this.coopDown) {
+          this.deadTimer += dt;
+          if (this.deadTimer > 85) this.removed = true;
+        }
         break;
       }
     }
@@ -824,33 +843,26 @@ export class FighterModel {
   }
 }
 
-/**
- * Assigns deterministic Streets-of-Rage flanking attack slots to melee enemies each frame:
- * at most `AI.maxAttackers` non-boss melee fighters engage directly (splitting left & right
- * flanks around the player), while extra enemies orbit at `AI.flankOrbitX` and step in the
- * moment an active attacker is floored, grabbed, or defeated. Zero RNG calls.
- */
-export function assignAttackSlots(enemies, playerModel, bounds = DEFAULT_BOUNDS) {
-  if (!playerModel || !playerModel.alive || !enemies?.length) return;
-  const maxActive = Math.max(1, Math.round(AI.maxAttackers ?? 2));
+/** Picks the closest living player to `enemy` deterministically (for 2P co-op targeting). */
+export function nearestAlivePlayer(enemy, playersOrSingle) {
+  if (!playersOrSingle) return null;
+  if (!Array.isArray(playersOrSingle)) return playersOrSingle.alive ? playersOrSingle : null;
+  let best = null;
+  let bestDist = Infinity;
+  for (const p of playersOrSingle) {
+    if (!p || !p.alive) continue;
+    const d = Math.hypot(enemy.x - p.x, (enemy.y - p.y) * 1.6);
+    if (d < bestDist || (d === bestDist && p.id < (best?.id ?? Infinity))) {
+      best = p;
+      bestDist = d;
+    }
+  }
+  return best;
+}
+
+function assignSlotsForTarget(eligible, playerModel, bounds, maxActive) {
   const leftPinned = playerModel.x - bounds.left < 90;
   const rightPinned = bounds.right - playerModel.x < 90;
-
-  const eligible = [];
-  for (const e of enemies) {
-    if (!e || !e.alive || e.dummy || e.archetype === "dummy") continue;
-    if (e.boss || e.gunner) {
-      e.aiSlot = 1;
-      e.aiOrbitY = 0;
-      continue;
-    }
-    // Downed, grabbed, or rising enemies temporarily yield their attack slot to a fresh fighter
-    if (e.state === "down" || e.state === "grabbed" || e.state === "rise") {
-      e.aiSlot = 0;
-      continue;
-    }
-    eligible.push(e);
-  }
 
   eligible.sort((a, b) => {
     const da = Math.hypot(a.x - playerModel.x, (a.y - playerModel.y) * 1.6);
@@ -883,5 +895,38 @@ export function assignAttackSlots(enemies, playerModel, bounds = DEFAULT_BOUNDS)
       e.aiSide = side;
       e.aiOrbitY = (rank % 2 === 0 ? -1 : 1) * AI.flankOrbitY * e.scaleF;
     }
+  }
+}
+
+/**
+ * Assigns deterministic Streets-of-Rage flanking attack slots to melee enemies each frame:
+ * at most `AI.maxAttackers` non-boss melee fighters engage each living player directly
+ * (splitting left & right flanks), while extra enemies orbit at `AI.flankOrbitX`. Zero RNG calls.
+ */
+export function assignAttackSlots(enemies, playersOrSingle, bounds = DEFAULT_BOUNDS) {
+  if (!playersOrSingle || !enemies?.length) return;
+  const alivePlayers = Array.isArray(playersOrSingle)
+    ? playersOrSingle.filter((p) => p && p.alive)
+    : (playersOrSingle.alive ? [playersOrSingle] : []);
+  if (!alivePlayers.length) return;
+
+  const maxActive = Math.max(1, Math.round(AI.maxAttackers ?? 2));
+  const groups = new Map(alivePlayers.map((p) => [p, []]));
+  for (const e of enemies) {
+    if (!e || !e.alive || e.dummy || e.archetype === "dummy") continue;
+    if (e.boss || e.gunner) {
+      e.aiSlot = 1;
+      e.aiOrbitY = 0;
+      continue;
+    }
+    if (e.state === "down" || e.state === "grabbed" || e.state === "rise") {
+      e.aiSlot = 0;
+      continue;
+    }
+    const target = alivePlayers.length === 1 ? alivePlayers[0] : nearestAlivePlayer(e, alivePlayers);
+    if (target) groups.get(target).push(e);
+  }
+  for (const [player, list] of groups) {
+    if (list.length) assignSlotsForTarget(list, player, bounds, maxActive);
   }
 }

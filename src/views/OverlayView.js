@@ -430,49 +430,63 @@ export class OverlayView extends Container {
     }
 
     const hasPadBtn = Boolean(opts.onTogglePad);
-    const row0Shift = hasPadBtn ? 0 : 62;
+    const row0Shift = hasPadBtn ? 0 : 48;
     // Davo portrait badge anchored left of Play CTA inside the card
     const davoTex = textureManager.textures.portraits?.davo;
     if (davoTex) {
       const pFrame = new Graphics();
-      pFrame.roundRect(cardX + 20 + row0Shift, cardY + 19, 52, 52, 10).fill({ color: 0x201533 });
-      pFrame.roundRect(cardX + 20 + row0Shift, cardY + 19, 52, 52, 10).stroke({ width: 2, color: 0xffd98a });
+      pFrame.roundRect(cardX + 18 + row0Shift, cardY + 21, 48, 48, 10).fill({ color: 0x201533 });
+      pFrame.roundRect(cardX + 18 + row0Shift, cardY + 21, 48, 48, 10).stroke({ width: 2, color: 0xffd98a });
       const sp = new Sprite(davoTex);
       sp.anchor.set(0, 0);
-      sp.position.set(cardX + 24 + row0Shift, cardY + 23);
-      sp.width = 44;
-      sp.height = 44;
+      sp.position.set(cardX + 22 + row0Shift, cardY + 25);
+      sp.width = 40;
+      sp.height = 40;
       this.content.addChild(pFrame, sp);
     }
 
     const playCol = opts.playCol ?? 0;
-    // Row 0: Hero Play CTA + Boss Rush CTA + Phone Pad QR trigger
+    // Row 0: Hero Play CTA + 2P Co-op CTA + Boss Rush CTA + Phone Pad QR trigger
     this.playBtn = new UIButton({
       label: `▶  ${t("play")}`,
-      x: cardX + 86 + row0Shift,
+      x: cardX + 76 + row0Shift,
       y: cardY + 20,
-      width: 216,
+      width: 146,
       height: 50,
       radius: 12,
       variant: "primary",
-      fontSize: 19.5,
+      fontSize: 17.5,
       onClick: () => opts.onStart?.(),
     });
     this.playBtn.setFocused(focusRow === 0 && playCol === 0);
     this.content.addChild(this.playBtn);
 
+    const coopBtn = new UIButton({
+      label: t("coopBtn"),
+      x: cardX + 230 + row0Shift,
+      y: cardY + 20,
+      width: 136,
+      height: 50,
+      radius: 12,
+      variant: "secondary",
+      fontSize: 13.5,
+      onClick: () => opts.onStartCoop?.(),
+    });
+    coopBtn.setFocused(focusRow === 0 && playCol === 1);
+    this.content.addChild(coopBtn);
+
     const rushBtn = new UIButton({
       label: t("bossRushBtn"),
-      x: cardX + 314 + row0Shift,
+      x: cardX + 374 + row0Shift,
       y: cardY + 20,
-      width: 166,
+      width: 130,
       height: 50,
       radius: 12,
       variant: "accent",
-      fontSize: 14.5,
+      fontSize: 13,
       onClick: () => opts.onStartBossRush?.(),
     });
-    rushBtn.setFocused(focusRow === 0 && playCol === 1);
+    rushBtn.setFocused(focusRow === 0 && playCol === 2);
     this.content.addChild(rushBtn);
 
     // Compact Phone Gamepad QR trigger balanced on the right side
@@ -480,13 +494,13 @@ export class OverlayView extends Container {
       const linked = Boolean(opts.padInfo?.isPhoneConnected);
       const padBtn = new UIButton({
         label: linked ? t("padBtnLinked") : t("padBtn"),
-        x: cardX + 492,
+        x: cardX + 512,
         y: cardY + 24,
-        width: 124,
+        width: 108,
         height: 42,
         radius: 10,
         variant: "chip",
-        fontSize: 11,
+        fontSize: 10.5,
         active: linked,
         onClick: () => opts.onTogglePad?.(true),
       });

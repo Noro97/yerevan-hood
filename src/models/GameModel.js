@@ -92,6 +92,10 @@ export class GameModel {
       speed: 0,
       rage: 0,
     };
+    this.buffs2 = {
+      speed: 0,
+      rage: 0,
+    };
 
     this.spawnQueue = [];
     this.spawnTimer = 0;
@@ -104,13 +108,15 @@ export class GameModel {
     this.shake = 0;
     this.zoomPunch = 0; // camera zoom kick on boss / wave-finisher KOs
     this.koSlowMo = 0;  // dramatic slow-motion frames on boss / final-enemy KOs
-    this.super = 0;     // ԿԱՅԾԱԿ meter, 0..100
+    this.super = 0;     // P1 ԿԱՅԾԱԿ meter, 0..100
+    this.super2 = 0;    // P2 ԿԱՅԾԱԿ meter, 0..100
     this.bannerTimer = 0;
     this.waveClearDelay = 0;
     this.deathTimer = 0;
     this.endless = false;
     this.bossRush = false;
     this.bossRushRound = 0;
+    this.coop = false;
   }
 
   reset(difficulty = this.difficulty) {
@@ -128,6 +134,8 @@ export class GameModel {
     this.stats = EMPTY_STATS();
     this.buffs.speed = 0;
     this.buffs.rage = 0;
+    this.buffs2.speed = 0;
+    this.buffs2.rage = 0;
     this.spawnQueue = [];
     this.spawnTimer = 0;
     this.camX = 0;
@@ -140,11 +148,13 @@ export class GameModel {
     this.zoomPunch = 0;
     this.koSlowMo = 0;
     this.super = 0;
+    this.super2 = 0;
     this.bannerTimer = 0;
     this.waveClearDelay = 0;
     this.deathTimer = 0;
     this.endless = false;
     this.bossRush = false;
     this.bossRushRound = 0;
+    this.coop = false;
   }
 }
