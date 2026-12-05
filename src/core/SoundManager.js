@@ -121,6 +121,7 @@ export class SoundManager {
     this.ambienceChapter = 1;
     this.ambienceActive = false;
     this.ambienceBuf = null;
+    this.unlockedOnce = false;
     this.lastAlarmAt = -10;
     if (typeof globalThis.window !== "undefined") {
       try {
@@ -136,11 +137,24 @@ export class SoundManager {
     }
   }
 
+  applyGain(param, value) {
+    if (!param) return;
+    if (this.ctx) {
+      try {
+        param.cancelScheduledValues(this.ctx.currentTime);
+        param.setValueAtTime(value, this.ctx.currentTime);
+      } catch { /* fallback below */ }
+    }
+    param.value = value;
+  }
+
   setVolume(volume) {
     const v = Math.max(0, Math.min(1, Math.round(volume * 100) / 100));
     this.volume = v;
     if (v > 0 && this.muted) this.muted = false;
-    if (this.master) this.master.gain.value = this.muted ? 0 : v;
+    if (v > 0) this.unlock();
+    this.applyGain(this.master?.gain, this.muted ? 0 : v);
+    this.syncAmbienceGain();
     try {
       localStorage.setItem(VOLUME_KEY, String(v));
       if (v > 0) localStorage.setItem(MUTE_KEY, "0");
@@ -153,7 +167,12 @@ export class SoundManager {
 
   setMuted(muted) {
     this.muted = muted;
-    if (this.master) this.master.gain.value = muted ? 0 : this.volume;
+    if (!muted && this.volume <= 0) {
+      this.volume = 1;
+      try { localStorage.setItem(VOLUME_KEY, "1"); } catch { /* ignore */ }
+    }
+    if (!muted) this.unlock();
+    this.applyGain(this.master?.gain, muted ? 0 : this.volume);
     this.syncAmbienceGain();
     try {
       localStorage.setItem(MUTE_KEY, muted ? "1" : "0");
@@ -166,7 +185,8 @@ export class SoundManager {
     const v = Math.max(0, Math.min(1, Math.round(volume * 100) / 100));
     this.musicVolume = v;
     if (v > 0 && this.musicMuted) this.musicMuted = false;
-    if (this.bgmGain) this.bgmGain.gain.value = this.musicMuted ? 0 : v;
+    if (v > 0) this.unlock();
+    this.applyGain(this.bgmGain?.gain, this.musicMuted ? 0 : v);
     try {
       localStorage.setItem(MUSIC_VOLUME_KEY, String(v));
       if (v > 0) localStorage.setItem(MUSIC_MUTE_KEY, "0");
@@ -179,7 +199,12 @@ export class SoundManager {
 
   setMusicMuted(muted) {
     this.musicMuted = muted;
-    if (this.bgmGain) this.bgmGain.gain.value = muted ? 0 : this.musicVolume;
+    if (!muted && this.musicVolume <= 0) {
+      this.musicVolume = 0.55;
+      try { localStorage.setItem(MUSIC_VOLUME_KEY, "0.55"); } catch { /* ignore */ }
+    }
+    if (!muted) this.unlock();
+    this.applyGain(this.bgmGain?.gain, muted ? 0 : this.musicVolume);
     try {
       localStorage.setItem(MUSIC_MUTE_KEY, muted ? "1" : "0");
     } catch {
@@ -193,19 +218,37 @@ export class SoundManager {
     this.syncAmbienceGain();
   }
 
+  onRunning() {
+    if (!this.ctx || this.ctx.state !== "running") return;
+    this.applyGain(this.master?.gain, this.muted ? 0 : this.volume);
+    this.applyGain(this.bgmGain?.gain, this.musicMuted ? 0 : this.musicVolume);
+    if (this.ambienceActive) {
+      this.ensureAmbienceNodes();
+      this.syncAmbienceGain();
+    }
+    if (this.bgmTimer !== null) {
+      this.nextNoteTime = 0;
+    }
+  }
+
   ac() {
     try {
-      if (!this.ctx) {
-        this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const AudioCtx = globalThis.window?.AudioContext || globalThis.window?.webkitAudioContext;
+      if (!AudioCtx) return null;
+      if (!this.ctx || this.ctx.state === "closed") {
+        this.ctx = new AudioCtx();
         this.master = this.ctx.createGain();
         this.master.gain.value = this.muted ? 0 : this.volume;
         this.master.connect(this.ctx.destination);
         this.bgmGain = this.ctx.createGain();
         this.bgmGain.gain.value = this.musicMuted ? 0 : this.musicVolume;
         this.bgmGain.connect(this.master);
+        this.ctx.onstatechange = () => {
+          if (this.ctx?.state === "running") this.onRunning();
+        };
       }
-      if (this.ctx.state === "suspended") {
-        this.ctx.resume()?.catch(() => {});
+      if (this.ctx.state !== "running") {
+        this.ctx.resume?.()?.then(() => this.onRunning()).catch(() => {});
       }
     } catch {
       this.ctx = null;
@@ -220,11 +263,22 @@ export class SoundManager {
     return a && a.state === "running" ? a : null;
   }
 
+  /** Unlocks/resumes WebAudio inside a user gesture (including Safari/WebKit 1-sample silent kick). */
   unlock() {
-    this.ac();
-    if (this.ambienceActive) {
-      this.ensureAmbienceNodes();
-      this.syncAmbienceGain();
+    const a = this.ac();
+    if (!a) return;
+    if (!this.unlockedOnce) {
+      this.unlockedOnce = true;
+      try {
+        const buf = a.createBuffer(1, 1, 22050);
+        const src = a.createBufferSource();
+        src.buffer = buf;
+        src.connect(a.destination);
+        src.start(0);
+      } catch { /* ignore */ }
+    }
+    if (a.state === "running") {
+      this.onRunning();
     }
   }
 
@@ -239,11 +293,16 @@ export class SoundManager {
   stopAmbience() {
     this.ambienceActive = false;
     if (this.ambienceNodes) {
-      const { src, lfo, gain } = this.ambienceNodes;
+      const { src, lfo, gain, rainSrc, rainGain } = this.ambienceNodes;
       try {
-        if (this.ctx) gain.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.05);
-        src.stop(this.ctx ? this.ctx.currentTime + 0.12 : 0);
-        lfo.stop(this.ctx ? this.ctx.currentTime + 0.12 : 0);
+        const stopAt = this.ctx ? this.ctx.currentTime + 0.12 : 0;
+        if (this.ctx) {
+          gain?.gain?.setTargetAtTime(0.0001, this.ctx.currentTime, 0.05);
+          rainGain?.gain?.setTargetAtTime(0.0001, this.ctx.currentTime, 0.05);
+        }
+        src?.stop(stopAt);
+        lfo?.stop(stopAt);
+        rainSrc?.stop(stopAt);
       } catch { /* ignore already stopped */ }
       this.ambienceNodes = null;
     }

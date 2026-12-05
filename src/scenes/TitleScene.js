@@ -340,6 +340,7 @@ export class TitleScene extends Scene {
   }
 
   startGame() {
+    sfx.unlock();
     this.app.scenes.switchScene(new GameplayScene({
       startChapter: this.selectedChapter,
       difficulty: this.difficulty,
@@ -348,6 +349,7 @@ export class TitleScene extends Scene {
   }
 
   startCoop() {
+    sfx.unlock();
     this.app.scenes.switchScene(new GameplayScene({
       startChapter: this.selectedChapter,
       difficulty: this.difficulty,
@@ -357,6 +359,7 @@ export class TitleScene extends Scene {
   }
 
   startBossRush() {
+    sfx.unlock();
     this.app.scenes.switchScene(new GameplayScene({
       startChapter: 1,
       difficulty: this.difficulty,
@@ -366,6 +369,7 @@ export class TitleScene extends Scene {
   }
 
   startTraining() {
+    sfx.unlock();
     this.app.scenes.switchScene(new GameplayScene({
       startChapter: 1,
       difficulty: this.difficulty,

@@ -253,6 +253,7 @@ export class GameplayScene extends Scene {
     this.offPad = null;
     document.removeEventListener("visibilitychange", this.onVisibility);
     if (!this.studio) {
+      sfx.setMusicPaused(false);
       sfx.stopMusic();
       sfx.stopAmbience();
     }
@@ -318,6 +319,7 @@ export class GameplayScene extends Scene {
   resume() {
     this.paused = false;
     this.showPadModal = false;
+    sfx.unlock();
     sfx.setMusicPaused(false);
     this.overlay.hide();
   }

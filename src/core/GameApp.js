@@ -44,13 +44,17 @@ export class GameApp {
     this.input = new InputManager();
     this.scenes = new SceneManager(this);
 
+    // Persistent lightweight audio unlocker: keeps WebAudio alive across Chrome/Safari/WebView
+    // autoplay policies, modifier-only first keypresses, tab switches, and OS audio sleep.
     const unlockAudio = () => {
-      sfx.unlock();
-      window.removeEventListener("keydown", unlockAudio);
-      window.removeEventListener("pointerdown", unlockAudio);
+      if (!sfx.ctx || sfx.ctx.state !== "running") sfx.unlock();
     };
-    window.addEventListener("keydown", unlockAudio, { once: true });
-    window.addEventListener("pointerdown", unlockAudio, { once: true });
+    for (const ev of ["keydown", "pointerdown", "pointerup", "click", "touchend"]) {
+      window.addEventListener(ev, unlockAudio, { capture: true, passive: true });
+    }
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && sfx.ctx && sfx.ctx.state !== "running") sfx.unlock();
+    });
 
     this.pixiApp.ticker.add((tk) => {
       let dt = this.fixedStep ? 1 : Math.min(tk.deltaTime, 2.5);

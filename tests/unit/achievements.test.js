@@ -59,6 +59,14 @@ describe("12 Kond Legend Achievements & Audio Volume Controls", () => {
       assert.equal(sfx.musicVolume, 0.55);
       sfx.stepMusicVolume(-1);
       assert.equal(sfx.musicVolume, 0);
+
+      // Unmuting restores audible default volume if saved at 0
+      sfx.setMuted(true);
+      sfx.setMuted(false);
+      assert.equal(sfx.volume, 1);
+      sfx.setMusicMuted(true);
+      sfx.setMusicMuted(false);
+      assert.equal(sfx.musicVolume, 0.55);
     } finally {
       sfx.setVolume(prevVol);
       sfx.setMusicVolume(prevMus);
