@@ -78,7 +78,8 @@
     "anchorY": 0.91503,
     "facadeWidth": 260,
     "facadeHeight": 256,
-    "solidBottom": 280
+    "solidBottom": 280,
+    "res": 2
   },
   "buildings/building_3": {
     "png": "assets/textures/buildings/building_3.png",
@@ -88,7 +89,8 @@
     "anchorY": 0.94309,
     "facadeWidth": 220,
     "facadeHeight": 224,
-    "solidBottom": 232
+    "solidBottom": 232,
+    "res": 2
   },
   "buildings/building_4": {
     "png": "assets/textures/buildings/building_4.png",
@@ -98,7 +100,8 @@
     "anchorY": 0.95522,
     "facadeWidth": 260,
     "facadeHeight": 239,
-    "solidBottom": 256
+    "solidBottom": 256,
+    "res": 2
   },
   "buildings/building_5": {
     "png": "assets/textures/buildings/building_5.png",
@@ -119,7 +122,8 @@
     "anchorY": 0.9085,
     "facadeWidth": 227,
     "facadeHeight": 255,
-    "solidBottom": 278
+    "solidBottom": 278,
+    "res": 2
   },
   "buildings/building_7": {
     "png": "assets/textures/buildings/building_7.png",
@@ -129,7 +133,8 @@
     "anchorY": 0.95522,
     "facadeWidth": 182,
     "facadeHeight": 246,
-    "solidBottom": 256
+    "solidBottom": 256,
+    "res": 2
   },
   "buildings/building_8": {
     "png": "assets/textures/buildings/building_8.png",
@@ -139,7 +144,8 @@
     "anchorY": 0.9292,
     "facadeWidth": 290,
     "facadeHeight": 202,
-    "solidBottom": 210
+    "solidBottom": 210,
+    "res": 2
   },
   "buildings/building_9": {
     "png": "assets/textures/buildings/building_9.png",
