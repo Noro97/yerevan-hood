@@ -52,8 +52,8 @@ Each chapter shifts the lighting mood (dusk → night → dawn).
 | N | Toggle Deep Kond Night lighting override (`GameplayScene.toggleNightMode`; Chapter 2 enables Night automatically) |
 | F | Borderless fullscreen toggle (`GameApp.toggleFullscreen`, also `⛶` button in HUD) |
 | J / Space / Enter | Advance dialogue — **hold** to skip the whole conversation |
-| R / Enter / T | Restart after game over · Enter on victory → Endless mode · T → Title screen |
-| ← → / 1–3 (title) | Select unlocked chapter (progress & top-5 high scores saved in `localStorage`) |
+| R / Enter / T | Restart after game over · Enter on victory → Endless mode · T → Trophies cabinet (Title) / Title screen (Game Over) |
+| ← → / 1–3 (title) | Select hero (**Davo / Hayk / Vardan**), difficulty, or unlocked chapter (progress, hero, top-5 scores & 12 achievements saved in `localStorage`) |
 
 - **Gamepad API (`InputManager.pollGamepad`):** standard controller layout polled per
   real-time frame (skipped during synchronous `app.step()` replays for determinism):
@@ -242,11 +242,15 @@ A lightweight 2.5D model on `FighterModel`:
   at `res: 2` with logical-unit metrics (`scripts/measure_items.py`), subtle
   shared-`GraphicsContext` additive floor halos (hidden while thrown), and matching
   floor/in-hand sizing (`src/data/items.js`).
-- **Street, `res: 2` Landmarks, Wet Night Asphalt & True Night Lightmap:** sky / far / mid layers scroll with parallax (`0.18 / 0.40`), street / fences /
-  cables / fore tile seamlessly via PixiJS v8 `TilingSprite`; flagship Kond facades (`building_0` `ԿՈՆԴ`, `building_1` `ՇԱՈՒՐՄԱ`, `building_5` courtyard block) render at crisp **`res: 2`**; buildings anchor to their
+- **3 Playable Kond Heroes (`HEROES` in `src/data/combat.js`) & Kond Training Yard (`GameplayScene({ training: true })`):**
+  Choose **Davo** (100 HP, 1.0× speed/power — exact golden-trace baseline), **Hayk** (90 HP, 1.18× speed, fast 28f roll cooldown & quicker attacks, cyan super), or **Vardan** (125 HP, 1.22× power, guaranteed 100% hook knockdown, orange super) on the Title screen (persisted in `progress.js`; 2P Co-op automatically spawns the next distinct hero as P2). Launching **`🥊 DOJO`** opens an isolated Zone 1 training yard with a self-healing sparring dummy, low-damage practice gunner for Perfect Lid Parry drills, 4-weapon rack, auto-refilling super/HP, and live HUD combo/damage/parry readout.
+- **12 Persistent Achievements (`src/core/achievements.js` + `progress.js`) & Pause Volume Steppers:**
+  12 localized Kond Legend trophies (`firstParry`, `combo15`, `mangalChef`, `hydrantBlast`, `binStrike`, `noHitWave`, `gagoDown`, `madoDown`, `vachoDown`, `bossRush`, `rankS`, `coopBrothers`) hooked via non-exclusive `CombatSystem.onEvent` (so Studio's `combat.listener` is never overwritten). Newly unlocked trophies queue into a non-blocking gold top-center toast (`HUDView.showTrophy`, FIFO queued, `dt`-scaled) and populate the Title **`🏆 TROPHIES`** 2×6 cabinet (`OverlayView.addTrophiesModal`). Pause menu includes live **SFX** and **Music** volume `− / +` steppers (`SoundManager.stepVolume` / `stepMusicVolume`, persisted in `localStorage`).
+- **Street, 100% `res: 2` Kond Facades, Yerevan Night Rain, Hydrants & Alley Cats:** sky / far / mid layers scroll with parallax (`0.18 / 0.40`), street / fences /
+  cables / fore tile seamlessly via PixiJS v8 `TilingSprite`; **all 9 visible Kond building facades** (`building_0`..`building_8`) render at native **`res: 2` Retina resolution** anchored to their
   measured `solidBottom` foundation line over a soft ambient-occlusion contact shadow
   (`groundShadow`); **feathered wet-asphalt night reflections** (`wetAsphaltLayer`) shimmer softly beneath every streetlamp and glowing Market storefront; warm additive **night window glows** (`nightWindowLayer`) live behind `actors`
-  and fade in during Chapter 2 (Night). **11 calibrated streetlamps** (`scale: 1.52`, aligned to
+  and fade in during Chapter 2 (Night) alongside **pooled diagonal Yerevan Night Rain** (`rainLayer` streaks, `rainSplashLayer` expanding asphalt splash rings, occasional distant night lightning flashes, and a gentle filtered rain patter ambience bed). **3 interactive curb fire hydrants** (`level.hydrants`, `HYDRANT`, `CombatSystem.triggerHydrant` / `updateHydrants`) pop open on melee/bullet/throw hits to erupt pressurized cyan water geysers that blast & knock down nearby enemies (`sfx.waterJet()`). **Perched Kond alley cats** (`alleyCatLayer`) idle on courtyard walls and leap away when nearby combat erupts (`triggerCatSpook`). **11 calibrated streetlamps** (`scale: 1.52`, aligned to
   building seams) power a 1/4-res **multiplicative world lightmap** (`BackgroundView.lightmap`,
   `blendMode: "multiply"`, mounted inside `GameplayScene.worldOverlay` above `world` so it
   composites cleanly onto the opaque framebuffer without filter-buffer artifacts): buildings,
@@ -270,7 +274,7 @@ A lightweight 2.5D model on `FighterModel`:
 ### 3.9 Audio
 `SoundManager` (singleton `sfx`) synthesizes every sound effect with oscillators and a
 cached filtered-noise buffer (`swing`, `hit`, `heavyHit`, `comboFinisher`, `woodHit`,
-`bottleHit`, `grab`, `grabThrow`, `grabBreak`, `bowling`, `binKick`, `sizzle`, `weaponLow`, `clang`, `parry`,
+`bottleHit`, `grab`, `grabThrow`, `grabBreak`, `bowling`, `binKick`, `sizzle`, `waterJet`, `weaponLow`, `clang`, `parry`,
 `carAlarm`, `gunshot`, `crateBreak`, `glassBreak`, `coin`, `pickup`, `super`, `voiceKiai`, `voiceSuper`, `voiceMilestone`, `hurt`,
 `ko`, `koSlowMo`, `enrageRoar`, `wave`) plus five procedural WebAudio BGM grooves (`BGM_TRACKS`): three
 16-step chapter street tracks (dusk / night / dawn with an **Armenian dhol** percussion
@@ -298,7 +302,7 @@ assets/icons/              # PNG app icons (192x192, 512x512, maskable 512x512, 
 src/main.js                # game entry: GameApp.init() → TitleScene + SW registration (skipped on ?test)
 src/core/                  # GameApp (ticker, fixed step, step(n), Retina resolution),
                            # SceneManager, Scene, InputManager, SoundManager, TextureManager,
-                           # i18n (single-language HY/RU/EN), Random (seeded), Constants
+                           # i18n (single-language HY/RU/EN), achievements, progress, Random (seeded), Constants
 src/data/                  # combat.js (tuning defaults + live API), enemies.js (archetypes,
                            # bosses, wave queue), items.js (size table), level.js (street
                            # layout), tuning/*.js (studio-saved overrides)
