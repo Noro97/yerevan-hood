@@ -136,7 +136,7 @@ export class GameplayScene extends Scene {
     if (!unlockedNow) return false;
     const meta = getAchievement(id);
     const info = achievementInfo(id);
-    this.hud?.showTrophy?.(meta?.icon ?? "🏆", info.name, info.desc);
+    this.hud?.showTrophy?.(meta?.icon ?? "01", info.name, info.desc);
     sfx.voiceMilestone(3);
     return true;
   }
@@ -1109,7 +1109,7 @@ export class GameplayScene extends Scene {
     sfx.coin();
     const pm = this.playerModel;
     if (pm) {
-      this.spawnPopup(pm.x, pm.y - 122 * pm.scaleF, `★ ${perkInfo(perkId).name}`, 0xffe14a, 18);
+      this.spawnPopup(pm.x, pm.y - 122 * pm.scaleF, `+ ${perkInfo(perkId).name}`, 0xffe14a, 18);
     }
     if ((this.game.coins ?? 0) >= PERKS.extraPerkCoins && this.game.perkOffers.length > 0) {
       this.renderPerkOverlay(false);

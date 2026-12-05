@@ -1615,8 +1615,8 @@ export const SCENARIOS = [
     title: "Gold Trophy toast queues & animates cleanly in HUD without blocking combat",
     frames: 26,
     setup(s) {
-      s.scene.hud.showTrophy("🛡", "Steel Lid", "Land a Perfect Lid Parry", 50);
-      s.scene.hud.showTrophy("🔥", "Fire of Kond", "Reach a ×15 hit combo", 50);
+      s.scene.hud.showTrophy("01", "Steel Lid", "Land a Perfect Lid Parry", 50);
+      s.scene.hud.showTrophy("02", "Fire of Kond", "Reach a ×15 hit combo", 50);
     },
     onFrame(s, f) {
       if (f === 14) {

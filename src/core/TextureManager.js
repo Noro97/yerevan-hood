@@ -2,7 +2,7 @@ import { Assets, Rectangle, Sprite, Texture } from "pixi.js";
 import { CHARACTERS, PORTRAITS, LAYERS } from "./Constants.js";
 
 const MANIFEST_URL = "./assets/textures/manifest.json";
-const SINGLES = ["characters/shadow", "objects/crate", "objects/bullet", "pickups/pickup_shadow"];
+const SINGLES = ["characters/shadow", "objects/crate", "objects/bullet", "pickups/pickup_shadow", "ui/logo"];
 
 /** Keys under `prefix/` in manifest order, without the prefix. */
 const namesUnder = (keys, prefix) => keys.filter((k) => k.startsWith(`${prefix}/`)).map((k) => k.slice(prefix.length + 1));
@@ -12,7 +12,7 @@ class TextureManager {
     this.textures = {
       sky: null, far: null, mid: null, street: null, fore: null, fences: null, cables: null,
       buildings: [], props: {}, sprites: {}, shadow: null, crate: null,
-      pickups: {}, pickupShadow: null, weapons: {}, bullet: null, portraits: {},
+      pickups: {}, pickupShadow: null, weapons: {}, bullet: null, portraits: {}, logo: null,
     };
     this.manifest = null;
     this.initialized = false;
@@ -99,6 +99,7 @@ class TextureManager {
     t.pickupShadow = texMap["pickups/pickup_shadow"];
     t.weapons = Object.fromEntries(namesUnder(keys, "weapons").map((n) => [n, texMap[`weapons/${n}`]]));
     t.portraits = Object.fromEntries(PORTRAITS.map((f) => [f, texMap[`portraits/${f}`]]));
+    t.logo = texMap["ui/logo"];
 
     this.initialized = true;
   }

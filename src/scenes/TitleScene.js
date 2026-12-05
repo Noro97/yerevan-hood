@@ -1,9 +1,12 @@
+import { Container } from "pixi.js";
 import { Scene } from "../core/Scene.js";
-import { DIFFICULTY_IDS, HERO_IDS } from "../data/combat.js";
+import { DIFFICULTY_IDS, HERO_IDS, getHero } from "../data/combat.js";
 import { loadProgress, setDifficulty, setHero } from "../core/progress.js";
 import { sfx } from "../core/SoundManager.js";
-import { LANGS, getLang, setLang, onLangChange } from "../core/i18n.js";
+import { setLang, onLangChange } from "../core/i18n.js";
+import { FighterModel } from "../models/FighterModel.js";
 import { BackgroundView } from "../views/BackgroundView.js";
+import { FighterView } from "../views/FighterView.js";
 import { OverlayView } from "../views/OverlayView.js";
 import { GameplayScene } from "./GameplayScene.js";
 
@@ -11,7 +14,9 @@ const IGNORED_KEYS = new Set([
   "ShiftLeft", "ShiftRight", "ControlLeft", "ControlRight",
   "AltLeft", "AltRight", "MetaLeft", "MetaRight", "Tab",
 ]);
-const MENU_ROWS = 6; // 0: Play, 1: Hero, 2: Difficulty, 3: Chapter, 4: Utilities, 5: Language
+const MAIN_ITEMS = 4; // 0: Play, 1: Trophies, 2: Controls, 3: Settings
+const PLAY_MODES = ["story", "coop", "rush", "training"];
+const SETUP_ROWS = 5; // 0: Mode, 1: Fighter, 2: Chapter, 3: Difficulty, 4: Start Fight
 
 export class TitleScene extends Scene {
   constructor() {
@@ -19,15 +24,16 @@ export class TitleScene extends Scene {
     this.app = null;
     this.frame = 0;
     this.progress = null;
+    this.screen = "main"; // "main" | "play" | "trophies" | "moves" | "settings" | "pad"
+    this.menuIndex = 0;
+    this.setupFocus = 4; // defaults to Start Fight CTA for 1-click/1-Enter launch
+    this.playMode = "story";
     this.selectedChapter = 1;
     this.difficulty = "normal";
     this.hero = "davo";
-    this.focusRow = 0;
-    this.playCol = 0; // 0: Play, 1: 2P Co-op, 2: Boss Rush
-    this.utilCol = 0;
-    this.showMoves = false;
-    this.showPad = false;
-    this.showTrophies = false;
+    this.heroStage = null;
+    this.previewModel = null;
+    this.previewView = null;
     this.offLang = null;
     this.offPad = null;
     this.wasPadConnected = false;
@@ -37,23 +43,25 @@ export class TitleScene extends Scene {
     this.app = app;
     this.frame = 0;
     this.progress = loadProgress();
+    this.screen = "main";
+    this.menuIndex = 0;
+    this.setupFocus = 4;
+    this.playMode = "story";
     this.selectedChapter = 1;
     this.difficulty = this.progress.difficulty ?? "normal";
     this.hero = this.progress.hero ?? "davo";
-    this.focusRow = 0;
-    this.playCol = 0;
-    this.utilCol = 0;
-    this.showMoves = false;
-    this.showPad = false;
-    this.showTrophies = false;
     this.wasPadConnected = Boolean(app.remotePad?.isPhoneConnected);
     app.remotePad?.sendTelemetry({ inGame: false });
 
     this.bg = new BackgroundView();
-    this.addChild(this.bg.sky, this.bg.far, this.bg.skyFx, this.bg.mid, this.bg.scenery, this.bg.fore);
+    this.heroStage = new Container();
+    this.buildHeroPreview(false);
 
     this.overlay = new OverlayView();
-    this.addChild(this.overlay);
+    this.addChild(
+      this.bg.sky, this.bg.far, this.bg.skyFx, this.bg.mid,
+      this.bg.scenery, this.bg.fore, this.overlay, this.heroStage,
+    );
     this.renderOverlay();
 
     this.offLang = onLangChange(() => this.renderOverlay());
@@ -67,17 +75,59 @@ export class TitleScene extends Scene {
     this.app.input.onAnyKeyPress = (code) => this.handleKey(code);
   }
 
+  /** Spawns or refreshes the live standing Kond hero preview on the right sidewalk. */
+  buildHeroPreview(flex = false) {
+    if (!this.heroStage) return;
+    for (const c of this.heroStage.removeChildren()) {
+      if (!c.destroyed) c.destroy({ children: true, texture: false });
+    }
+    const cfg = getHero(this.hero);
+    const sc = cfg.scale * 1.42;
+    this.previewModel = new FighterModel({
+      x: 745,
+      y: 472,
+      isPlayer: true,
+      heroId: this.hero,
+      scale: sc,
+    });
+    this.previewModel.facing = -1;
+    if (flex) this.previewModel.tryAttack("punch");
+    this.previewView = new FighterView("player", true, sc);
+    this.previewView.updateView(0, this.previewModel);
+    this.heroStage.addChild(this.previewView);
+  }
+
+  setScreen(next) {
+    this.screen = next;
+    if (next === "trophies") this.progress = loadProgress();
+    if (next === "pad") this.app?.remotePad?.startP2P?.();
+    if (next === "play") this.setupFocus = 4;
+    this.renderOverlay();
+  }
+
+  selectMode(id) {
+    if (!PLAY_MODES.includes(id)) return;
+    this.playMode = id;
+    this.renderOverlay();
+  }
+
+  cycleMode(delta) {
+    const idx = PLAY_MODES.indexOf(this.playMode);
+    this.selectMode(PLAY_MODES[(idx + delta + PLAY_MODES.length) % PLAY_MODES.length]);
+  }
+
   selectHero(id) {
     if (!HERO_IDS.includes(id)) return;
+    const changed = id !== this.hero;
     this.hero = id;
     this.progress = setHero(id);
+    if (changed) this.buildHeroPreview(true);
     this.renderOverlay();
   }
 
   cycleHero(delta) {
     const idx = HERO_IDS.indexOf(this.hero);
-    const next = HERO_IDS[(idx + delta + HERO_IDS.length) % HERO_IDS.length];
-    this.selectHero(next);
+    this.selectHero(HERO_IDS[(idx + delta + HERO_IDS.length) % HERO_IDS.length]);
   }
 
   selectDifficulty(id) {
@@ -89,8 +139,7 @@ export class TitleScene extends Scene {
 
   cycleDifficulty(delta) {
     const idx = DIFFICULTY_IDS.indexOf(this.difficulty);
-    const next = DIFFICULTY_IDS[(idx + delta + DIFFICULTY_IDS.length) % DIFFICULTY_IDS.length];
-    this.selectDifficulty(next);
+    this.selectDifficulty(DIFFICULTY_IDS[(idx + delta + DIFFICULTY_IDS.length) % DIFFICULTY_IDS.length]);
   }
 
   cycleChapter(delta) {
@@ -100,47 +149,60 @@ export class TitleScene extends Scene {
     this.renderOverlay();
   }
 
-  cycleLang(delta) {
-    const idx = LANGS.indexOf(getLang());
-    const next = LANGS[(idx + delta + LANGS.length) % LANGS.length];
-    setLang(next);
-  }
-
   navTick() {
     try { sfx.unlock(); sfx.pickup(); } catch { /* ignore in headless */ }
   }
 
+  launchSelectedMode() {
+    if (this.playMode === "coop") this.startCoop();
+    else if (this.playMode === "rush") this.startBossRush();
+    else if (this.playMode === "training") this.startTraining();
+    else this.startGame();
+  }
+
   renderOverlay() {
     if (!this.overlay || this.overlay.destroyed) return;
+    const showPreview = this.screen === "main" || this.screen === "play";
+    if (this.heroStage) this.heroStage.visible = showPreview;
+
     this.overlay.showTitle(this.progress, this.selectedChapter, {
+      screen: this.screen,
+      menuIndex: this.menuIndex,
+      setupFocus: this.setupFocus,
+      playMode: this.playMode,
       difficulty: this.difficulty,
       hero: this.hero,
-      focusRow: this.focusRow,
-      playCol: this.playCol,
-      utilCol: this.utilCol,
+      showHeroBadge: this.screen === "play",
       muted: sfx.muted,
       musicMuted: sfx.musicMuted,
-      showMoves: this.showMoves,
-      showPad: this.showPad,
-      showTrophies: this.showTrophies,
+      volume: sfx.volume,
+      musicVolume: sfx.musicVolume,
       padInfo: this.app?.remotePad?.getPairInfo() ?? null,
-      onStart: () => this.startGame(),
-      onStartCoop: () => this.startCoop(),
-      onStartBossRush: () => this.startBossRush(),
-      onStartTraining: () => this.startTraining(),
+      onSetScreen: (sc) => this.setScreen(sc),
+      onHoverMenu: (idx) => {
+        if (this.menuIndex !== idx) {
+          this.menuIndex = idx;
+          this.renderOverlay();
+        }
+      },
+      onSelectMode: (id) => {
+        this.setupFocus = 0;
+        this.selectMode(id);
+      },
       onSelectHero: (id) => {
-        this.focusRow = 1;
+        this.setupFocus = 1;
         this.selectHero(id);
       },
-      onSelectDifficulty: (id) => {
-        this.focusRow = 2;
-        this.selectDifficulty(id);
-      },
       onSelectChapter: (ch) => {
-        this.focusRow = 3;
+        this.setupFocus = 2;
         this.selectedChapter = ch;
         this.renderOverlay();
       },
+      onSelectDifficulty: (id) => {
+        this.setupFocus = 3;
+        this.selectDifficulty(id);
+      },
+      onLaunch: () => this.launchSelectedMode(),
       onToggleMute: () => {
         sfx.setMuted(!sfx.muted);
         this.renderOverlay();
@@ -149,30 +211,20 @@ export class TitleScene extends Scene {
         sfx.setMusicMuted(!sfx.musicMuted);
         this.renderOverlay();
       },
+      onStepVolume: (d) => {
+        sfx.stepVolume(d);
+        this.navTick();
+        this.renderOverlay();
+      },
+      onStepMusicVolume: (d) => {
+        sfx.stepMusicVolume(d);
+        this.renderOverlay();
+      },
       onChangeLang: (code) => {
         setLang(code);
       },
-      onToggleMoves: (open) => {
-        this.showPad = false;
-        this.showTrophies = false;
-        this.showMoves = Boolean(open);
-        this.renderOverlay();
-      },
-      onToggleTrophies: (open) => {
-        this.showPad = false;
-        this.showMoves = false;
-        this.showTrophies = Boolean(open);
-        if (this.showTrophies) this.progress = loadProgress();
-        this.renderOverlay();
-      },
       onTogglePad: this.app?.remotePad
-        ? (open) => {
-          this.showMoves = false;
-          this.showTrophies = false;
-          this.showPad = Boolean(open);
-          if (this.showPad) this.app.remotePad.startP2P();
-          this.renderOverlay();
-        }
+        ? (open) => this.setScreen(open ? "pad" : "settings")
         : null,
       onNewPadCode: this.app?.remotePad
         ? () => {
@@ -189,40 +241,6 @@ export class TitleScene extends Scene {
       this.app?.toggleFullscreen?.();
       return;
     }
-    if (this.showPad) {
-      if (code === "Escape" || code === "Enter" || code === "Space" || code === "KeyP" || code === "KeyK" || code === "KeyJ") {
-        this.showPad = false;
-        this.renderOverlay();
-      }
-      return;
-    }
-    if (this.showTrophies) {
-      if (code === "Escape" || code === "Enter" || code === "Space" || code === "KeyT" || code === "KeyK" || code === "KeyJ") {
-        this.showTrophies = false;
-        this.renderOverlay();
-      }
-      return;
-    }
-    if (this.showMoves) {
-      if (code === "Escape" || code === "Enter" || code === "Space" || code === "KeyH" || code === "KeyK" || code === "KeyJ") {
-        this.showMoves = false;
-        this.renderOverlay();
-      }
-      return;
-    }
-    if (code === "Escape") return;
-    if (code === "KeyT") {
-      this.progress = loadProgress();
-      this.showTrophies = true;
-      this.renderOverlay();
-      return;
-    }
-    if (code === "KeyP" && this.app?.remotePad) {
-      this.showPad = true;
-      this.app.remotePad.startP2P();
-      this.renderOverlay();
-      return;
-    }
     if (code === "KeyM") {
       sfx.setMuted(!sfx.muted);
       this.renderOverlay();
@@ -233,87 +251,94 @@ export class TitleScene extends Scene {
       this.renderOverlay();
       return;
     }
+
+    // Modal sub-screens: Esc / Back closes cleanly
+    if (this.screen === "pad") {
+      if (code === "Escape" || code === "Enter" || code === "Space" || code === "KeyK" || code === "KeyJ") {
+        this.setScreen("settings");
+      }
+      return;
+    }
+    if (this.screen === "trophies" || this.screen === "moves" || this.screen === "settings") {
+      if (code === "Escape" || code === "KeyK" || (this.screen !== "settings" && (code === "Enter" || code === "Space" || code === "KeyJ"))) {
+        this.setScreen("main");
+      }
+      return;
+    }
+
+    // PLAY SETUP sub-screen keyboard navigation
+    if (this.screen === "play") {
+      if (code === "Escape") {
+        this.navTick();
+        this.setScreen("main");
+        return;
+      }
+      if (code === "ArrowUp" || code === "KeyW") {
+        this.setupFocus = (this.setupFocus - 1 + SETUP_ROWS) % SETUP_ROWS;
+        this.navTick();
+        this.renderOverlay();
+        return;
+      }
+      if (code === "ArrowDown" || code === "KeyS") {
+        this.setupFocus = (this.setupFocus + 1) % SETUP_ROWS;
+        this.navTick();
+        this.renderOverlay();
+        return;
+      }
+      if (code === "ArrowLeft" || code === "KeyA" || code === "ArrowRight" || code === "KeyD") {
+        const delta = (code === "ArrowLeft" || code === "KeyA") ? -1 : 1;
+        this.navTick();
+        if (this.setupFocus === 0) this.cycleMode(delta);
+        else if (this.setupFocus === 1) this.cycleHero(delta);
+        else if (this.setupFocus === 2) this.cycleChapter(delta);
+        else if (this.setupFocus === 3) this.cycleDifficulty(delta);
+        return;
+      }
+      if (code === "Digit1" || code === "Digit2" || code === "Digit3") {
+        const pick = Number(code.slice(5));
+        if (pick <= (this.progress?.unlockedChapter ?? 1)) {
+          this.selectedChapter = pick;
+          this.renderOverlay();
+        }
+        return;
+      }
+      if (code === "Enter" || code === "Space" || code === "KeyJ" || code === "KeyZ") {
+        this.launchSelectedMode();
+      }
+      return;
+    }
+
+    // MAIN TITLE SCREEN navigation (4 clean items)
+    if (code === "KeyT") {
+      this.setScreen("trophies");
+      return;
+    }
     if (code === "KeyH") {
-      this.showMoves = true;
-      this.renderOverlay();
+      this.setScreen("moves");
+      return;
+    }
+    if (code === "KeyP" && this.app?.remotePad) {
+      this.setScreen("pad");
       return;
     }
     if (code === "ArrowUp" || code === "KeyW") {
-      this.focusRow = (this.focusRow - 1 + MENU_ROWS) % MENU_ROWS;
+      this.menuIndex = (this.menuIndex - 1 + MAIN_ITEMS) % MAIN_ITEMS;
       this.navTick();
       this.renderOverlay();
       return;
     }
     if (code === "ArrowDown" || code === "KeyS") {
-      this.focusRow = (this.focusRow + 1) % MENU_ROWS;
+      this.menuIndex = (this.menuIndex + 1) % MAIN_ITEMS;
       this.navTick();
       this.renderOverlay();
       return;
     }
-    if (code === "ArrowLeft" || code === "KeyA" || code === "ArrowRight" || code === "KeyD") {
-      const delta = (code === "ArrowLeft" || code === "KeyA") ? -1 : 1;
-      if (this.focusRow === 0) {
-        this.playCol = (this.playCol + delta + 3) % 3;
-        this.navTick();
-        this.renderOverlay();
-      } else if (this.focusRow === 1) {
-        this.navTick();
-        this.cycleHero(delta);
-      } else if (this.focusRow === 2) {
-        this.navTick();
-        this.cycleDifficulty(delta);
-      } else if (this.focusRow === 4) {
-        this.utilCol = (this.utilCol + delta + 4) % 4;
-        this.navTick();
-        this.renderOverlay();
-      } else if (this.focusRow === 5) {
-        this.navTick();
-        this.cycleLang(delta);
-      } else {
-        this.cycleChapter(delta);
-      }
-      return;
-    }
-    if (code === "Digit1" || code === "Digit2" || code === "Digit3") {
-      const maxCh = this.progress?.unlockedChapter ?? 1;
-      const pick = Number(code.slice(5));
-      if (pick <= maxCh) {
-        this.selectedChapter = pick;
-        this.renderOverlay();
-      }
-      return;
-    }
     if (code === "Enter" || code === "Space" || code === "KeyJ" || code === "KeyZ") {
-      if (this.focusRow === 1) {
-        this.navTick();
-        this.cycleHero(1);
-      } else if (this.focusRow === 2) {
-        this.navTick();
-        this.cycleDifficulty(1);
-      } else if (this.focusRow === 4) {
-        this.navTick();
-        if (this.utilCol === 0) {
-          this.startTraining();
-        } else if (this.utilCol === 1) {
-          this.showMoves = true;
-          this.renderOverlay();
-        } else if (this.utilCol === 2) {
-          sfx.setMuted(!sfx.muted);
-          this.renderOverlay();
-        } else {
-          sfx.setMusicMuted(!sfx.musicMuted);
-          this.renderOverlay();
-        }
-      } else if (this.focusRow === 5) {
-        this.navTick();
-        this.cycleLang(1);
-      } else if (this.focusRow === 0 && this.playCol === 1) {
-        this.startCoop();
-      } else if (this.focusRow === 0 && this.playCol === 2) {
-        this.startBossRush();
-      } else {
-        this.startGame();
-      }
+      this.navTick();
+      if (this.menuIndex === 0) this.setScreen("play");
+      else if (this.menuIndex === 1) this.setScreen("trophies");
+      else if (this.menuIndex === 2) this.setScreen("moves");
+      else this.setScreen("settings");
     }
   }
 
@@ -331,11 +356,14 @@ export class TitleScene extends Scene {
 
   update(dt) {
     this.frame += dt;
-    // Gentle atmospheric Kond street parallax drift behind the menu card
     const drift = (Math.sin(this.frame * 0.004) * 0.5 + 0.5) * 420;
     this.bg.scenery.x = -drift;
     this.bg.updateCamera(drift);
     this.bg.update(dt, 1);
+    if (this.previewModel && this.previewView && this.heroStage?.visible) {
+      this.previewModel.update(dt);
+      this.previewView.updateView(dt, this.previewModel);
+    }
     this.overlay.updateView(this.frame, "title");
   }
 

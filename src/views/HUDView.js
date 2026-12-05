@@ -249,7 +249,11 @@ export class HUDView extends Container {
     trBg.roundRect(-164, 0, 328, 48, 12).fill({ color: 0x1e1328, alpha: 0.94 });
     trBg.roundRect(-164, 0, 328, 48, 12).stroke({ width: 2, color: 0xffe14a, alpha: 0.96 });
     trBg.roundRect(-152, 1, 304, 2, 1).fill({ color: 0xfff5b8, alpha: 0.9 });
-    this.trophyIcon = makeText("🏆", 22, 0xffe14a, "900", 0);
+    // Crisp vector hexagonal medal badge (zero OS emoji)
+    const trCrest = new Graphics();
+    trCrest.poly([-136, 9, -123, 16, -123, 32, -136, 39, -149, 32, -149, 16]).fill({ color: 0x3b2810 });
+    trCrest.poly([-136, 9, -123, 16, -123, 32, -136, 39, -149, 32, -149, 16]).stroke({ width: 1.8, color: 0xffe14a });
+    this.trophyIcon = makeText("01", 11.5, 0xffe14a, "900", 0.5);
     this.trophyIcon.anchor.set(0.5);
     this.trophyIcon.position.set(-136, 24);
     this.trophyHdr = makeText(t("trophyUnlocked"), 9.5, 0xffe14a, "900", 1.2);
@@ -258,7 +262,7 @@ export class HUDView extends Container {
     this.trophyTitle.position.set(-112, 20);
     this.trophyDesc = makeText("", 9.5, 0xd4c4ec, "600", 0.2);
     this.trophyDesc.position.set(-112, 34);
-    this.trophyGroup.addChild(trBg, this.trophyIcon, this.trophyHdr, this.trophyTitle, this.trophyDesc);
+    this.trophyGroup.addChild(trBg, trCrest, this.trophyIcon, this.trophyHdr, this.trophyTitle, this.trophyDesc);
     this.trophyGroup.position.set(W / 2, 14);
     this.trophyTimer = 0;
     this.trophyMax = 1;
@@ -465,7 +469,7 @@ export class HUDView extends Container {
       this.p2Weapon.text = w2
         ? `${weaponLabel(w2.kind, w2.def?.label)} ×${w2.def?.melee ? w2.uses : w2.ammo}`
         : "";
-      this.p2Status.text = player2Model.coopDown ? t("reviveTag") : (s2 >= 1 ? "⚡" : "");
+      this.p2Status.text = player2Model.coopDown ? t("reviveTag") : (s2 >= 1 ? t("superReady") : "");
     }
 
     const hpRatio = playerModel ? Math.max(0, playerModel.hp) / playerModel.maxHp : 0;
@@ -530,7 +534,7 @@ export class HUDView extends Container {
       this.hudScore.text = formatSpeedrunTime(gameModel.stats?.elapsedFrames ?? 0);
       this.hudScore.style.fill = 0xffe14a;
       const roundText = t("bossRushRound", { n: Math.max(1, gameModel.bossRushRound || 1) });
-      this.hudWave.text = `⚡ ${roundText}${diffBadge}`;
+      this.hudWave.text = `${roundText}${diffBadge}`;
     } else {
       this.hudScore.text = String(gameModel.score);
       this.hudScore.style.fill = 0xffffff;
@@ -600,12 +604,12 @@ export class HUDView extends Container {
 
     const coins = gameModel.coins ?? 0;
     this.hudCoins.visible = coins > 0;
-    if (coins > 0) this.hudCoins.text = `🪙${coins}`;
+    if (coins > 0) this.hudCoins.text = `${coins} C`;
 
     const perks = gameModel.perks;
     if (perks?.length) {
-      const PERK_GLYPH = { ironFist: "👊", craftsman: "🔧", spark: "⚡", parryMaster: "🛡", alleyRunner: "💨", ironBelly: "🍖" };
-      this.hudPerks.text = perks.map((id) => PERK_GLYPH[id] ?? "★").join(" ");
+      const PERK_TAG = { ironFist: "HK", craftsman: "CR", spark: "SP", parryMaster: "PR", alleyRunner: "RN", ironBelly: "HP" };
+      this.hudPerks.text = perks.map((id) => PERK_TAG[id] ?? "UP").join(" · ");
       this.hudPerks.visible = true;
     } else {
       this.hudPerks.visible = false;
@@ -757,7 +761,7 @@ export class HUDView extends Container {
 
   /** Queues a non-blocking gold Achievement / Trophy toast at top-center. */
   showTrophy(icon, title, desc = "", duration = 195) {
-    const item = { icon: icon || "🏆", title: title || "", desc: desc || "", duration: Math.max(40, duration) };
+    const item = { icon: icon || "01", title: title || "", desc: desc || "", duration: Math.max(40, duration) };
     if (this.trophyTimer > 0) {
       this.trophyQueue.push(item);
     } else {

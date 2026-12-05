@@ -1,6 +1,6 @@
 # Yerevan Hood — Kond Street Brawler
 
-A 2D side-scrolling beat-'em-up (with a shooter twist) built with [PixiJS v8](https://pixijs.com), set in a Yerevan neighborhood: 100% `res: 2` Retina pink tuff buildings, Mount Ararat and the TV tower on the horizon, a parked Lada, laundry lines, Armenian shop signs. All 7 characters run on crisp `res: 2` multi-frame sprite-sheet atlases alongside `res: 2` buildings, props, and pickups (`assets/textures/manifest.json`, 52 textures), and all sounds are synthesized with WebAudio.
+A 2D side-scrolling beat-'em-up (with a shooter twist) built with [PixiJS v8](https://pixijs.com), set in a Yerevan neighborhood: 100% `res: 2` Retina pink tuff buildings, Mount Ararat and the TV tower on the horizon, a parked Lada, laundry lines, Armenian shop signs. All 7 characters run on crisp `res: 2` multi-frame sprite-sheet atlases alongside `res: 2` buildings, props, pickups, and a hand-painted arcade title logo (`assets/textures/manifest.json`, 53 textures), and all sounds are synthesized with WebAudio.
 
 ## The story
 

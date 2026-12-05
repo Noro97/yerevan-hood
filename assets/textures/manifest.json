@@ -4279,5 +4279,13 @@
         ]
       }
     }
+  },
+  "ui/logo": {
+    "png": "assets/textures/ui/logo.png",
+    "width": 400,
+    "height": 222,
+    "anchorX": 0.5,
+    "anchorY": 0.5,
+    "res": 2
   }
 }
