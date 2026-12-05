@@ -1,5 +1,7 @@
 const MUTE_KEY = "yerevan-hood.muted";
 const MUSIC_MUTE_KEY = "yerevan-hood.musicMuted";
+const VOLUME_KEY = "yerevan-hood.volume";
+const MUSIC_VOLUME_KEY = "yerevan-hood.musicVolume";
 
 // Compact procedural chapter & boss grooves (frequencies in Hz, 0 = rest) + Armenian dhol & duduk:
 // Ch.1 Dusk (Kond yard), Ch.2 Night (Market), Ch.3 Dawn (Gorge), Boss (Hijaz duduk + battle dhol),
@@ -124,6 +126,10 @@ export class SoundManager {
       try {
         this.muted = globalThis.window.localStorage?.getItem(MUTE_KEY) === "1";
         this.musicMuted = globalThis.window.localStorage?.getItem(MUSIC_MUTE_KEY) === "1";
+        const savedVol = Number.parseFloat(globalThis.window.localStorage?.getItem(VOLUME_KEY) ?? "");
+        if (Number.isFinite(savedVol)) this.volume = Math.max(0, Math.min(1, savedVol));
+        const savedMusicVol = Number.parseFloat(globalThis.window.localStorage?.getItem(MUSIC_VOLUME_KEY) ?? "");
+        if (Number.isFinite(savedMusicVol)) this.musicVolume = Math.max(0, Math.min(1, savedMusicVol));
       } catch {
         // storage unavailable (private mode, sandboxed iframe): start unmuted
       }
@@ -131,8 +137,18 @@ export class SoundManager {
   }
 
   setVolume(volume) {
-    this.volume = volume;
-    if (this.master) this.master.gain.value = this.muted ? 0 : volume;
+    const v = Math.max(0, Math.min(1, Math.round(volume * 100) / 100));
+    this.volume = v;
+    if (v > 0 && this.muted) this.muted = false;
+    if (this.master) this.master.gain.value = this.muted ? 0 : v;
+    try {
+      localStorage.setItem(VOLUME_KEY, String(v));
+      if (v > 0) localStorage.setItem(MUTE_KEY, "0");
+    } catch { /* ignore */ }
+  }
+
+  stepVolume(delta) {
+    this.setVolume(this.volume + delta);
   }
 
   setMuted(muted) {
@@ -147,8 +163,18 @@ export class SoundManager {
   }
 
   setMusicVolume(volume) {
-    this.musicVolume = volume;
-    if (this.bgmGain) this.bgmGain.gain.value = this.musicMuted ? 0 : volume;
+    const v = Math.max(0, Math.min(1, Math.round(volume * 100) / 100));
+    this.musicVolume = v;
+    if (v > 0 && this.musicMuted) this.musicMuted = false;
+    if (this.bgmGain) this.bgmGain.gain.value = this.musicMuted ? 0 : v;
+    try {
+      localStorage.setItem(MUSIC_VOLUME_KEY, String(v));
+      if (v > 0) localStorage.setItem(MUSIC_MUTE_KEY, "0");
+    } catch { /* ignore */ }
+  }
+
+  stepMusicVolume(delta) {
+    this.setMusicVolume(this.musicVolume + delta);
   }
 
   setMusicMuted(muted) {

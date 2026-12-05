@@ -5,8 +5,9 @@ import { W, H, WORLD_W, BASE_SPEED, WEAPONS, STORY, CHAPTERS, chapterOf, zoneFor
 import { BOSS_SPECIAL, BOSS_PHASE2, PERKS, HERO_IDS, getDifficulty, getHero } from "../data/combat.js";
 import { sfx } from "../core/SoundManager.js";
 import { rng } from "../core/Random.js";
-import { loadProgress, recordRun, recordBossRush, unlockChapter } from "../core/progress.js";
-import { t, bossLabel, perkInfo, setLang, onLangChange } from "../core/i18n.js";
+import { loadProgress, recordRun, recordBossRush, unlockChapter, unlockAchievement } from "../core/progress.js";
+import { getAchievement } from "../core/achievements.js";
+import { t, bossLabel, perkInfo, achievementInfo, setLang, onLangChange } from "../core/i18n.js";
 import { GameModel, computeRunRank, rollPerkOffers } from "../models/GameModel.js";
 import { FighterModel, assignAttackSlots, nearestAlivePlayer } from "../models/FighterModel.js";
 import { CrateModel } from "../models/CrateModel.js";
@@ -89,6 +90,7 @@ export class GameplayScene extends Scene {
     this.bossTrailTimer = 0;
     this.perkOnDone = null;
     this.mangalDropped = new Set();
+    this.waveDamageTaken = 0;
     this.onVisibility = () => {
       if (document.hidden && !this.studio) this.pause();
     };
@@ -124,6 +126,38 @@ export class GameplayScene extends Scene {
       mangalFlare: () => this.bg?.triggerMangalFlare?.(),
       hydrantBurst: (_id, x) => this.bg?.triggerCatSpook?.(x),
     });
+    this.combat.onEvent = (ev) => this.handleCombatEvent(ev);
+  }
+
+  /** Unlocks a persistent Kond achievement and displays a non-blocking gold trophy toast once. */
+  grantAchievement(id) {
+    if (this.studio || this.training) return false;
+    const { unlockedNow } = unlockAchievement(id);
+    if (!unlockedNow) return false;
+    const meta = getAchievement(id);
+    const info = achievementInfo(id);
+    this.hud?.showTrophy?.(meta?.icon ?? "🏆", info.name, info.desc);
+    sfx.voiceMilestone(3);
+    return true;
+  }
+
+  /** Observes CombatSystem events via non-exclusive onEvent hook (never collides with Studio listener). */
+  handleCombatEvent(ev) {
+    if (!ev) return;
+    if (ev.type === "hit" && ev.target?.isPlayer && ev.dmg > 0) {
+      this.waveDamageTaken += ev.dmg;
+    }
+    if (this.studio || this.training) return;
+    if (ev.type === "parry") this.grantAchievement("firstParry");
+    if (ev.type === "mangal") this.grantAchievement("mangalChef");
+    if (ev.type === "hydrant" && ev.action === "hit") this.grantAchievement("hydrantBlast");
+    if (ev.type === "hit" && ev.source === "bin") this.grantAchievement("binStrike");
+    if (ev.type === "kill" && ev.target?.boss) {
+      if (ev.target.bossId === "gago") this.grantAchievement("gagoDown");
+      else if (ev.target.bossId === "mado") this.grantAchievement("madoDown");
+      else if (ev.target.bossId === "vacho") this.grantAchievement("vachoDown");
+    }
+    if ((this.game?.combo ?? 0) >= 15) this.grantAchievement("combo15");
   }
 
   onEnter(app) {
@@ -230,6 +264,8 @@ export class GameplayScene extends Scene {
   renderPauseOverlay(preserveFocus = false) {
     this.overlay.showPause(sfx.muted, sfx.musicMuted, {
       focusIndex: preserveFocus ? this.overlay.focusIndex : 0,
+      volume: sfx.volume,
+      musicVolume: sfx.musicVolume,
       showPad: this.showPadModal,
       padInfo: this.app?.remotePad?.getPairInfo() ?? null,
       onResume: () => this.resume(),
@@ -241,6 +277,17 @@ export class GameplayScene extends Scene {
       onTitle: () => this.returnToTitle(),
       onToggleMute: () => this.toggleMute(),
       onToggleMusic: () => this.toggleMusic(),
+      onStepVolume: (d) => {
+        sfx.stepVolume(d);
+        this.hud.setMuted(sfx.muted);
+        try { sfx.unlock(); sfx.pickup(); } catch { /* ignore */ }
+        this.renderPauseOverlay(true);
+      },
+      onStepMusicVolume: (d) => {
+        sfx.stepMusicVolume(d);
+        this.hud.setMusicMuted(sfx.musicMuted);
+        this.renderPauseOverlay(true);
+      },
       onChangeLang: (code) => setLang(code),
       onTogglePad: this.app?.remotePad
         ? (open) => {
@@ -271,8 +318,6 @@ export class GameplayScene extends Scene {
   resume() {
     this.paused = false;
     this.showPadModal = false;
-    this.nightOverride = false;
-    this.lightingChapter = 1;
     sfx.setMusicPaused(false);
     this.overlay.hide();
   }
@@ -485,7 +530,9 @@ export class GameplayScene extends Scene {
     this.bossTrailTimer = 0;
     this.perkOnDone = null;
     this.mangalDropped.clear();
+    this.waveDamageTaken = 0;
     this.hud?.hideBark?.();
+    this.hud?.hideTrophy?.();
     this.overlay.hide();
     this.hud?.setObjective("");
     this.hud?.setEdgeIndicators(0, 0);
@@ -555,7 +602,9 @@ export class GameplayScene extends Scene {
     this.bossTrailTimer = 0;
     this.perkOnDone = null;
     this.mangalDropped.clear();
+    this.waveDamageTaken = 0;
     this.hud?.hideBark?.();
+    this.hud?.hideTrophy?.();
     this.overlay.hide();
     this.hud?.setObjective("");
     this.hud?.setEdgeIndicators(0, 0);
@@ -633,6 +682,7 @@ export class GameplayScene extends Scene {
   beginWave(n) {
     this.game.wave = n;
     this.mangalDropped.clear();
+    this.waveDamageTaken = 0;
     const ch = chapterOf(Math.min(n, 9));
     this.setChapterMood(ch);
     if (!this.studio) {
@@ -967,6 +1017,11 @@ export class GameplayScene extends Scene {
   onWaveCleared() {
     this.hud?.setObjective("");
     const w = this.game.wave;
+    if (this.waveDamageTaken === 0) this.grantAchievement("noHitWave");
+    if (this.coop) this.grantAchievement("coopBrothers");
+    if (w === 3) this.grantAchievement("gagoDown");
+    else if (w === 6) this.grantAchievement("madoDown");
+    else if (w === 9) this.grantAchievement("vachoDown");
     const healMul = getDifficulty(this.game.difficulty).waveHeal;
     const bossWave = !!this.bossNameFor(w);
     for (const pm of this.players) {
@@ -1087,6 +1142,9 @@ export class GameplayScene extends Scene {
     });
     let saved = null;
     if (!this.studio) {
+      if (grade.rank === "S") this.grantAchievement("rankS");
+      if (this.game.bossRush && victory) this.grantAchievement("bossRush");
+      if (!this.game.bossRush && victory) this.grantAchievement("vachoDown");
       if (this.game.bossRush) {
         saved = victory
           ? recordBossRush({

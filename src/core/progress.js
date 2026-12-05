@@ -1,5 +1,6 @@
 import { chapterOf } from "./Constants.js";
 import { DIFFICULTY_IDS, HERO_IDS } from "../data/combat.js";
+import { ACHIEVEMENT_IDS } from "./achievements.js";
 
 const STORAGE_KEY = "yerevan-hood.progress";
 const MAX_SCORES = 5;
@@ -12,6 +13,7 @@ const EMPTY = () => ({
   difficulty: "normal",
   hero: "davo",
   bossRushBest: {},
+  achievements: {},
 });
 
 function defaultStorage() {
@@ -60,6 +62,12 @@ function sanitize(raw) {
       }
     }
   }
+  const achievements = {};
+  if (raw.achievements && typeof raw.achievements === "object") {
+    for (const id of ACHIEVEMENT_IDS) {
+      if (raw.achievements[id]) achievements[id] = true;
+    }
+  }
   return {
     highScores: scores,
     unlockedChapter: ch,
@@ -67,6 +75,7 @@ function sanitize(raw) {
     difficulty: sanitizeDifficulty(raw.difficulty),
     hero: sanitizeHero(raw.hero),
     bossRushBest,
+    achievements,
   };
 }
 
@@ -112,6 +121,16 @@ export function unlockChapter(chapter, storage = defaultStorage()) {
   if (next === progress.unlockedChapter) return progress;
   progress.unlockedChapter = next;
   return saveProgress(progress, storage);
+}
+
+/** Unlocks a persistent achievement id once; returns `{ unlockedNow, progress }`. */
+export function unlockAchievement(id, storage = defaultStorage()) {
+  const progress = loadProgress(storage);
+  if (!ACHIEVEMENT_IDS.includes(id) || progress.achievements[id]) {
+    return { unlockedNow: false, progress };
+  }
+  progress.achievements[id] = true;
+  return { unlockedNow: true, progress: saveProgress(progress, storage) };
 }
 
 /** Records a finished run (game over or victory) and returns `{ progress, isNewBest }`. */

@@ -95,6 +95,25 @@ const STRINGS = {
     sfxOff: "ՁԱՅՆ՝ ԱՆՋ.",
     musicOn: "ԵՐԱԺՇՏ.՝ ՄԻԱՑ.",
     musicOff: "ԵՐԱԺՇՏ.՝ ԱՆՋ.",
+    sfxVolLabel: "ՁԱՅՆ",
+    musicVolLabel: "ԵՐԱԺՇՏ.",
+    trophiesBtn: "🏆 ՄՐՑԱՆԱԿՆԵՐ",
+    trophiesTitle: "🏆  ԿՈՆԴԻ ԼԵԳԵՆԴ  ·  {done} / {total}",
+    trophyUnlocked: "🏆 ՆՈՐ ՄՐՑԱՆԱԿ!",
+    achievements: {
+      firstParry: { name: "Պողպատե կափարիչ", desc: "Կատարիր իդեալական պարրի" },
+      combo15: { name: "Կոնդի կրակ", desc: "Հավաքիր ×15 կոմբո" },
+      mangalChef: { name: "Մանգալի վարպետ", desc: "Գցիր թշնամուն տաք մանգալի մեջ" },
+      hydrantBlast: { name: "Ջրաշիթի հերոս", desc: "Խփիր հիդրանտին ու ցրիր թշնամիներին" },
+      binStrike: { name: "Բակի բոուլինգ", desc: "Կրակիր աղբարկղով թշնամու վրա" },
+      noHitWave: { name: "Անձեռնմխելի", desc: "Անցիր ալիք առանց վնաս ստանալու" },
+      gagoDown: { name: "Արմոյի հեծանիվը", desc: "Հաղթիր Գագոյին 1-ին գլխում" },
+      madoDown: { name: "Տատիկի թոշակը", desc: "Հաղթիր Մադոյին 2-րդ գլխում" },
+      vachoDown: { name: "Պապիկի մեդալը", desc: "Հաղթիր Սև Վաչոյին և ազատիր Կոնդը" },
+      bossRush: { name: "Կայծակնային հաղթող", desc: "Ավարտիր Բոս Ռաշ ռեժիմը" },
+      rankS: { name: "Կոնդի լեգենդ", desc: "Ստացիր S ռանկ խաղի վերջում" },
+      coopBrothers: { name: "Թաղի եղբայրներ", desc: "Անցիր ալիք 2 խաղացողով" },
+    },
     paused: "ԴԱԴԱՐ",
     pausedSub: "ԽԱՂԸ ԿԱՆԳՆԵՑՎԱԾ Է",
     gameOver: "ԽԱՂՆ ԱՎԱՐՏՎԵՑ",
@@ -298,6 +317,25 @@ const STRINGS = {
     sfxOff: "ЗВУК: ВЫКЛ",
     musicOn: "МУЗЫКА: ВКЛ",
     musicOff: "МУЗЫКА: ВЫКЛ",
+    sfxVolLabel: "ЗВУК",
+    musicVolLabel: "МУЗЫКА",
+    trophiesBtn: "🏆 ТРОФЕИ",
+    trophiesTitle: "🏆  ЛЕГЕНДА КОНДА  ·  {done} / {total}",
+    trophyUnlocked: "🏆 ТРОФЕЙ ОТКРЫТ!",
+    achievements: {
+      firstParry: { name: "Стальная крышка", desc: "Выполни идеальное парирование" },
+      combo15: { name: "Огонь Конда", desc: "Набери серию ×15 комбо" },
+      mangalChef: { name: "Мастер мангала", desc: "Впечатай врага в горячий мангал" },
+      hydrantBlast: { name: "Уличный гейзер", desc: "Сбей врагов струёй из гидранта" },
+      binStrike: { name: "Дворовый страйк", desc: "Сбей врага ударом мусорного бака" },
+      noHitWave: { name: "Неприкасаемый", desc: "Пройди волну без единого урона" },
+      gagoDown: { name: "Велик Армо", desc: "Победи Гаго в Главе 1" },
+      madoDown: { name: "Пенсия бабушки", desc: "Победи Мадо в Главе 2" },
+      vachoDown: { name: "Медаль деда", desc: "Победи Чёрного Вачо в финале" },
+      bossRush: { name: "Гроза боссов", desc: "Пройди режим Босс Раш" },
+      rankS: { name: "Легенда Конда", desc: "Заверши забег с рангом S" },
+      coopBrothers: { name: "Братья с района", desc: "Пройди волну вдвоём (2P Кооп)" },
+    },
     paused: "ПАУЗА",
     pausedSub: "ИГРА ПРИОСТАНОВЛЕНА",
     gameOver: "ИГРА ОКОНЧЕНА",
@@ -501,6 +539,25 @@ const STRINGS = {
     sfxOff: "SFX: OFF",
     musicOn: "MUSIC: ON",
     musicOff: "MUSIC: OFF",
+    sfxVolLabel: "SFX",
+    musicVolLabel: "MUSIC",
+    trophiesBtn: "🏆 TROPHIES",
+    trophiesTitle: "🏆  LEGEND OF KOND  ·  {done} / {total}",
+    trophyUnlocked: "🏆 TROPHY UNLOCKED!",
+    achievements: {
+      firstParry: { name: "Steel Lid", desc: "Land a Perfect Lid Parry" },
+      combo15: { name: "Fire of Kond", desc: "Reach a ×15 hit combo" },
+      mangalChef: { name: "Mangal Master", desc: "Slam an enemy into the hot grill" },
+      hydrantBlast: { name: "Street Geyser", desc: "Blast enemies with a curb hydrant" },
+      binStrike: { name: "Alley Strike", desc: "Bowl an enemy with a trash bin" },
+      noHitWave: { name: "Untouchable", desc: "Clear a wave taking zero damage" },
+      gagoDown: { name: "Armo's Bike", desc: "Defeat Gago in Chapter 1" },
+      madoDown: { name: "Tatik's Pension", desc: "Defeat Mado in Chapter 2" },
+      vachoDown: { name: "Grandpa's Medal", desc: "Defeat Sev Vacho & free Kond" },
+      bossRush: { name: "Boss Rush Champ", desc: "Complete Boss Rush mode" },
+      rankS: { name: "Legend of Kond", desc: "Finish a run with S Rank" },
+      coopBrothers: { name: "Kond Brothers", desc: "Clear a wave in 2P Co-op" },
+    },
     paused: "PAUSED",
     pausedSub: "GAME PAUSED",
     gameOver: "GAME OVER",
@@ -695,6 +752,11 @@ export function heroInfo(heroId = "davo", lang = currentLang) {
 export function perkInfo(perkId, lang = currentLang) {
   const dict = STRINGS[lang] ?? STRINGS.hy;
   return dict.perks?.[perkId] ?? STRINGS.hy.perks?.[perkId] ?? { name: perkId, desc: "" };
+}
+
+export function achievementInfo(id, lang = currentLang) {
+  const dict = STRINGS[lang] ?? STRINGS.hy;
+  return dict.achievements?.[id] ?? STRINGS.hy.achievements?.[id] ?? { name: id, desc: "" };
 }
 
 export function bossLabel(bossId, fallback = "", lang = currentLang) {

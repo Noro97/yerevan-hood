@@ -242,6 +242,28 @@ export class HUDView extends Container {
     this.barkTimer = 0;
     this.barkMax = 1;
 
+    // Non-blocking gold Achievement / Trophy unlock toast (top-center, FIFO queued, dt-scaled)
+    this.trophyGroup = new Container();
+    this.trophyGroup.visible = false;
+    const trBg = new Graphics();
+    trBg.roundRect(-164, 0, 328, 48, 12).fill({ color: 0x1e1328, alpha: 0.94 });
+    trBg.roundRect(-164, 0, 328, 48, 12).stroke({ width: 2, color: 0xffe14a, alpha: 0.96 });
+    trBg.roundRect(-152, 1, 304, 2, 1).fill({ color: 0xfff5b8, alpha: 0.9 });
+    this.trophyIcon = makeText("🏆", 22, 0xffe14a, "900", 0);
+    this.trophyIcon.anchor.set(0.5);
+    this.trophyIcon.position.set(-136, 24);
+    this.trophyHdr = makeText(t("trophyUnlocked"), 9.5, 0xffe14a, "900", 1.2);
+    this.trophyHdr.position.set(-112, 6);
+    this.trophyTitle = makeText("", 12.5, 0xfff8e2, "900", 0.35);
+    this.trophyTitle.position.set(-112, 20);
+    this.trophyDesc = makeText("", 9.5, 0xd4c4ec, "600", 0.2);
+    this.trophyDesc.position.set(-112, 34);
+    this.trophyGroup.addChild(trBg, this.trophyIcon, this.trophyHdr, this.trophyTitle, this.trophyDesc);
+    this.trophyGroup.position.set(W / 2, 14);
+    this.trophyTimer = 0;
+    this.trophyMax = 1;
+    this.trophyQueue = [];
+
     // Ghost bar & reactive UI animation states (all purely visual, dt-scaled)
     this.ghost = 1;
     this.ghost2 = 1;
@@ -324,6 +346,7 @@ export class HUDView extends Container {
       this.bossBarBg,
       this.bossBarFg,
       this.barkGroup,
+      this.trophyGroup,
     );
     if (this.fsBtn) this.addChild(this.fsBtn);
     if (this.pauseBtn) this.addChild(this.pauseBtn);
@@ -675,6 +698,21 @@ export class HUDView extends Container {
       this.barkGroup.visible = false;
     }
 
+    if (this.trophyTimer > 0) {
+      this.trophyTimer = Math.max(0, this.trophyTimer - dt);
+      const elapsed = this.trophyMax - this.trophyTimer;
+      const enter = Math.min(1, elapsed / 14);
+      const exit = Math.min(1, this.trophyTimer / 24);
+      this.trophyGroup.visible = this.trophyTimer > 0;
+      this.trophyGroup.alpha = Math.min(enter, exit);
+      this.trophyGroup.y = 12 - (1 - enter) * 28;
+    } else if (this.trophyQueue.length > 0) {
+      const next = this.trophyQueue.shift();
+      this.startTrophyToast(next);
+    } else if (this.trophyGroup.visible) {
+      this.trophyGroup.visible = false;
+    }
+
     const edgePulse = 0.65 + Math.sin(this.tick * 0.22) * 0.35;
     if (this.edgeLeft.visible) this.edgeLeft.alpha = edgePulse;
     if (this.edgeRight.visible) this.edgeRight.alpha = edgePulse;
@@ -715,6 +753,34 @@ export class HUDView extends Container {
   hideBark() {
     this.barkTimer = 0;
     this.barkGroup.visible = false;
+  }
+
+  /** Queues a non-blocking gold Achievement / Trophy toast at top-center. */
+  showTrophy(icon, title, desc = "", duration = 195) {
+    const item = { icon: icon || "🏆", title: title || "", desc: desc || "", duration: Math.max(40, duration) };
+    if (this.trophyTimer > 0) {
+      this.trophyQueue.push(item);
+    } else {
+      this.startTrophyToast(item);
+    }
+  }
+
+  startTrophyToast(item) {
+    this.trophyIcon.text = item.icon;
+    this.trophyHdr.text = t("trophyUnlocked");
+    this.trophyTitle.text = item.title;
+    this.trophyDesc.text = item.desc;
+    this.trophyMax = item.duration;
+    this.trophyTimer = item.duration;
+    this.trophyGroup.visible = true;
+    this.trophyGroup.alpha = 0;
+    this.trophyGroup.y = -16;
+  }
+
+  hideTrophy() {
+    this.trophyTimer = 0;
+    this.trophyQueue = [];
+    this.trophyGroup.visible = false;
   }
 
   showBannerText(title, subTitle, isBoss = false) {

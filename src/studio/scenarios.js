@@ -1609,4 +1609,28 @@ export const SCENARIOS = [
       t.ok(s.memo.rainVisible && s.memo.rainAlpha > 0.2, "Yerevan Night rain layer faded in");
     },
   },
+  {
+    id: "ui.trophy-toast-and-volume",
+    group: "UI",
+    title: "Gold Trophy toast queues & animates cleanly in HUD without blocking combat",
+    frames: 26,
+    setup(s) {
+      s.scene.hud.showTrophy("🛡", "Steel Lid", "Land a Perfect Lid Parry", 50);
+      s.scene.hud.showTrophy("🔥", "Fire of Kond", "Reach a ×15 hit combo", 50);
+    },
+    onFrame(s, f) {
+      if (f === 14) {
+        s.memo.vis = s.scene.hud.trophyGroup.visible;
+        s.memo.alpha = s.scene.hud.trophyGroup.alpha;
+        s.memo.title = s.scene.hud.trophyTitle.text;
+        s.memo.queued = s.scene.hud.trophyQueue.length;
+      }
+    },
+    check(t, s) {
+      t.ok(s.memo.vis, "trophy toast visible in HUD");
+      t.ok(s.memo.alpha > 0.8, "trophy toast faded cleanly in");
+      t.equal(s.memo.title, "Steel Lid", "active trophy title rendered");
+      t.equal(s.memo.queued, 1, "second simultaneous trophy queued cleanly in FIFO");
+    },
+  },
 ];

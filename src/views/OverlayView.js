@@ -2,7 +2,8 @@ import { Container, Graphics, Sprite, Text } from "pixi.js";
 import { W, H, ARM_FONT } from "../core/Constants.js";
 import { DIFFICULTY_IDS, HERO_IDS, getHero } from "../data/combat.js";
 import { formatSpeedrunTime } from "../models/GameModel.js";
-import { LANGS, LANG_LABELS, getLang, t, chapterName, difficultyName, perkInfo, heroInfo } from "../core/i18n.js";
+import { LANGS, LANG_LABELS, getLang, t, chapterName, difficultyName, perkInfo, heroInfo, achievementInfo } from "../core/i18n.js";
+import { ACHIEVEMENTS, countUnlocked } from "../core/achievements.js";
 import { textureManager } from "../core/TextureManager.js";
 import { sfx } from "../core/SoundManager.js";
 import { encodeQr } from "../core/qr.js";
@@ -289,6 +290,69 @@ export class OverlayView extends Container {
     this.content.addChild(closeBtn);
   }
 
+  /** Renders the 12 persistent Kond Legend achievements in a clean 2×6 trophy cabinet grid. */
+  addTrophiesModal(cardX, cardY, cardW, cardH, progress, onClose) {
+    const unlockedMap = progress?.achievements ?? {};
+    const done = countUnlocked(unlockedMap);
+    const hdr = makeText(t("trophiesTitle", { done, total: ACHIEVEMENTS.length }), 17.5, 0xffe14a, "900", { letterSpacing: 1.4 });
+    hdr.anchor.set(0.5, 0);
+    hdr.position.set(cardX + cardW / 2, cardY + 16);
+    this.content.addChild(hdr);
+
+    const cols = 2;
+    const padX = 22;
+    const gapX = 12;
+    const gapY = 7;
+    const cellW = Math.floor((cardW - padX * 2 - gapX) / cols);
+    const cellH = 42;
+    const startX = cardX + padX;
+    const startY = cardY + 48;
+
+    ACHIEVEMENTS.forEach((ach, idx) => {
+      const col = idx % cols;
+      const row = Math.floor(idx / cols);
+      const cx = startX + col * (cellW + gapX);
+      const cy = startY + row * (cellH + gapY);
+      const unlocked = Boolean(unlockedMap[ach.id]);
+      const info = achievementInfo(ach.id);
+
+      const box = new Graphics();
+      box.roundRect(cx, cy, cellW, cellH, 9).fill({
+        color: unlocked ? 0x2a1d3e : 0x160e24,
+        alpha: unlocked ? 0.94 : 0.72,
+      });
+      box.roundRect(cx, cy, cellW, cellH, 9).stroke({
+        width: unlocked ? 1.6 : 1,
+        color: unlocked ? 0xffe14a : 0x4b386b,
+        alpha: unlocked ? 0.92 : 0.65,
+      });
+      this.content.addChild(box);
+
+      const icon = makeText(unlocked ? ach.icon : "🔒", 16, unlocked ? 0xffe14a : 0x7a6999, "900", { letterSpacing: 0 });
+      icon.anchor.set(0.5);
+      icon.position.set(cx + 21, cy + cellH / 2);
+      const nameTxt = makeText(info.name, 11, unlocked ? 0xfff4d4 : 0x9b8ab8, "800", { align: "left", letterSpacing: 0.25 });
+      nameTxt.position.set(cx + 38, cy + 5);
+      const descTxt = makeText(info.desc, 9.5, unlocked ? 0xd8c8f2 : 0x7a6999, "600", { align: "left", letterSpacing: 0.15 });
+      descTxt.position.set(cx + 38, cy + 21);
+      this.content.addChild(icon, nameTxt, descTxt);
+    });
+
+    const closeBtn = new UIButton({
+      label: t("backBtn"),
+      x: cardX + cardW / 2 - 110,
+      y: cardY + cardH - 54,
+      width: 220,
+      height: 40,
+      variant: "primary",
+      fontSize: 15,
+      onClick: () => onClose?.(),
+    });
+    this.registerNav(closeBtn);
+    this.setFocusIndex(0);
+    this.content.addChild(closeBtn);
+  }
+
   addRunStatsTray(x, y, w, meta) {
     if (!meta?.grade) return 0;
     const trayH = 92;
@@ -427,6 +491,11 @@ export class OverlayView extends Container {
 
     if (opts.showPad && opts.padInfo) {
       this.addPadModal(cardX, cardY, cardW, cardH, opts.padInfo, () => opts.onTogglePad?.(false), opts.onNewPadCode);
+      return;
+    }
+
+    if (opts.showTrophies) {
+      this.addTrophiesModal(cardX, cardY, cardW, cardH, progress, () => opts.onToggleTrophies?.(false));
       return;
     }
 
@@ -655,10 +724,27 @@ export class OverlayView extends Container {
       this.content.addChild(btn);
     });
 
-    // Row 4: Language switcher pills (HY | RU | EN)
-    this.addLangBar(W / 2, cardY + 266, 98, 32, 12, opts.onChangeLang, {
+    // Row 4: Language switcher pills (HY | RU | EN) + Trophies Cabinet badge cleanly balanced
+    const trophyDone = countUnlocked(progress?.achievements);
+    const langW = 86, langGap = 8, trophyW = 162, groupGap = 18;
+    const totalRow5W = 3 * langW + 2 * langGap + groupGap + trophyW;
+    const row5Left = W / 2 - totalRow5W / 2;
+    this.addLangBar(row5Left + (3 * langW + 2 * langGap) / 2, cardY + 266, langW, 32, langGap, opts.onChangeLang, {
       focusedLang: focusRow === 5 ? getLang() : null,
     });
+    const trophyBtn = new UIButton({
+      label: `${t("trophiesBtn")}  ${trophyDone}/${ACHIEVEMENTS.length}`,
+      x: row5Left + 3 * langW + 2 * langGap + groupGap,
+      y: cardY + 266,
+      width: trophyW,
+      height: 32,
+      radius: 8,
+      variant: "chip",
+      fontSize: 11,
+      active: trophyDone > 0,
+      onClick: () => opts.onToggleTrophies?.(true),
+    });
+    this.content.addChild(trophyBtn);
 
     // Best score / Boss Rush best time tray (or clean controls prompt when fresh save)
     const best = progress?.highScores?.[0];
@@ -763,39 +849,60 @@ export class OverlayView extends Container {
     }));
     this.content.addChild(resumeBtn, restartBtn, menuBtn);
 
-    // Settings row: SFX, Music, Language
-    const setY = cardY + 138;
+    // Settings row: SFX Volume stepper, Music Volume stepper, and Language switcher
+    const setY = cardY + 134;
+    const sfxPct = Math.round((opts.volume ?? 1) * 100);
+    const musPct = Math.round((opts.musicVolume ?? 0.55) * 100);
+
     const sfxBtn = this.registerNav(new UIButton({
-      label: muted ? t("sfxOff") : t("sfxOn"),
-      x: cardX + 28,
+      label: muted ? `${t("sfxVolLabel")}: ✕` : `${t("sfxVolLabel")} ${sfxPct}%`,
+      x: cardX + 24,
       y: setY,
-      width: 156,
-      height: 34,
+      width: 110,
+      height: 32,
       radius: 8,
       variant: "chip",
-      fontSize: 12,
+      fontSize: 11,
       active: !muted,
       onClick: () => opts.onToggleMute?.(),
     }));
+    const sfxDown = new UIButton({
+      label: "−", x: cardX + 138, y: setY, width: 28, height: 32, radius: 7, variant: "secondary", fontSize: 15,
+      onClick: () => opts.onStepVolume?.(-0.1),
+    });
+    const sfxUp = new UIButton({
+      label: "+", x: cardX + 170, y: setY, width: 28, height: 32, radius: 7, variant: "secondary", fontSize: 15,
+      onClick: () => opts.onStepVolume?.(0.1),
+    });
+
     const musicBtn = this.registerNav(new UIButton({
-      label: musicMuted ? t("musicOff") : t("musicOn"),
-      x: cardX + 194,
+      label: musicMuted ? `${t("musicVolLabel")}: ✕` : `${t("musicVolLabel")} ${musPct}%`,
+      x: cardX + 210,
       y: setY,
-      width: 156,
-      height: 34,
+      width: 120,
+      height: 32,
       radius: 8,
       variant: "chip",
-      fontSize: 12,
+      fontSize: 11,
       active: !musicMuted,
       onClick: () => opts.onToggleMusic?.(),
     }));
-    this.content.addChild(sfxBtn, musicBtn);
-    this.addLangBar(cardX + cardW - 156, setY, 78, 34, 8, opts.onChangeLang, { register: true });
+    const musDown = new UIButton({
+      label: "−", x: cardX + 334, y: setY, width: 28, height: 32, radius: 7, variant: "secondary", fontSize: 15,
+      onClick: () => opts.onStepMusicVolume?.(-0.1),
+    });
+    const musUp = new UIButton({
+      label: "+", x: cardX + 366, y: setY, width: 28, height: 32, radius: 7, variant: "secondary", fontSize: 15,
+      onClick: () => opts.onStepMusicVolume?.(0.1),
+    });
+
+    this.content.addChild(sfxBtn, sfxDown, sfxUp, musicBtn, musDown, musUp);
+    this.addLangBar(cardX + cardW - 134, setY, 70, 32, 6, opts.onChangeLang, { register: true });
 
     this.setFocusIndex(opts.focusIndex ?? 0);
 
     // Combat 2.0 Move List inset card
-    this.addMovesGrid(cardX + 24, cardY + 190, cardW - 48, 226);
+    this.addMovesGrid(cardX + 24, cardY + 184, cardW - 48, 232);
   }
 
   showGameOver(score, wave, meta = null, opts = {}) {

@@ -26,10 +26,12 @@ export class CombatSystem {
     this.world = world;
     this.fx = fx;
     this.listener = null;
+    this.onEvent = null;
   }
 
   emit(event) {
     if (this.listener) this.listener(event);
+    if (this.onEvent) this.onEvent(event);
   }
 
   get game() {

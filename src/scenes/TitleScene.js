@@ -27,6 +27,7 @@ export class TitleScene extends Scene {
     this.utilCol = 0;
     this.showMoves = false;
     this.showPad = false;
+    this.showTrophies = false;
     this.offLang = null;
     this.offPad = null;
     this.wasPadConnected = false;
@@ -44,6 +45,7 @@ export class TitleScene extends Scene {
     this.utilCol = 0;
     this.showMoves = false;
     this.showPad = false;
+    this.showTrophies = false;
     this.wasPadConnected = Boolean(app.remotePad?.isPhoneConnected);
     app.remotePad?.sendTelemetry({ inGame: false });
 
@@ -120,6 +122,7 @@ export class TitleScene extends Scene {
       musicMuted: sfx.musicMuted,
       showMoves: this.showMoves,
       showPad: this.showPad,
+      showTrophies: this.showTrophies,
       padInfo: this.app?.remotePad?.getPairInfo() ?? null,
       onStart: () => this.startGame(),
       onStartCoop: () => this.startCoop(),
@@ -151,12 +154,21 @@ export class TitleScene extends Scene {
       },
       onToggleMoves: (open) => {
         this.showPad = false;
+        this.showTrophies = false;
         this.showMoves = Boolean(open);
+        this.renderOverlay();
+      },
+      onToggleTrophies: (open) => {
+        this.showPad = false;
+        this.showMoves = false;
+        this.showTrophies = Boolean(open);
+        if (this.showTrophies) this.progress = loadProgress();
         this.renderOverlay();
       },
       onTogglePad: this.app?.remotePad
         ? (open) => {
           this.showMoves = false;
+          this.showTrophies = false;
           this.showPad = Boolean(open);
           if (this.showPad) this.app.remotePad.startP2P();
           this.renderOverlay();
@@ -184,6 +196,13 @@ export class TitleScene extends Scene {
       }
       return;
     }
+    if (this.showTrophies) {
+      if (code === "Escape" || code === "Enter" || code === "Space" || code === "KeyT" || code === "KeyK" || code === "KeyJ") {
+        this.showTrophies = false;
+        this.renderOverlay();
+      }
+      return;
+    }
     if (this.showMoves) {
       if (code === "Escape" || code === "Enter" || code === "Space" || code === "KeyH" || code === "KeyK" || code === "KeyJ") {
         this.showMoves = false;
@@ -192,6 +211,12 @@ export class TitleScene extends Scene {
       return;
     }
     if (code === "Escape") return;
+    if (code === "KeyT") {
+      this.progress = loadProgress();
+      this.showTrophies = true;
+      this.renderOverlay();
+      return;
+    }
     if (code === "KeyP" && this.app?.remotePad) {
       this.showPad = true;
       this.app.remotePad.startP2P();
