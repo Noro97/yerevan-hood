@@ -799,8 +799,9 @@ export class OverlayView extends Container {
     // Subtle right-side hero ground nameplate(s) underneath the live standing fighter(s)
     if (opts.showHeroBadge !== false) {
       const hi = heroInfo(hero);
-      if (playMode === "coop") {
-        const p1X = 690, p2X = 834, plateY = 486;
+      const hero2 = opts.hero2 ?? "davo";
+      if (playMode === "coop" || playMode === "duel") {
+        const p1X = 690, p2X = 838, plateY = 486;
         const p1Ready = Boolean(opts.readyP1);
         const p2Ready = Boolean(opts.readyP2);
         const p1G = new Graphics();
@@ -816,10 +817,12 @@ export class OverlayView extends Container {
         const p2G = new Graphics();
         p2G.roundRect(p2X - 66, plateY, 132, 36, 9).fill({ color: p2Ready ? 0x132b1c : 0x200c14, alpha: 0.86 });
         p2G.roundRect(p2X - 66, plateY, 132, 36, 9).stroke({ width: p2Ready ? 1.8 : 1.3, color: p2Ready ? 0x7ef3a8 : 0xff5a52, alpha: 0.9 });
-        const hn2 = makeText(`P2 · ${t("p2Name")}`, 11.5, 0xffd8d4, "900", { letterSpacing: 1.2 });
+        const hi2 = heroInfo(hero2);
+        const p2Label = hero2 === "davo" ? `P2 · ${t("p2Name")}` : `P2 · ${hi2.name}`;
+        const hn2 = makeText(p2Label, 11.5, 0xffd8d4, "900", { letterSpacing: 1.2 });
         hn2.anchor.set(0.5, 0);
         hn2.position.set(p2X, plateY + 4);
-        const ht2 = makeText(p2Ready ? t("readyTag") : heroInfo("davo").tag, 9, p2Ready ? 0x7ef3a8 : 0xff8a82, "800", { letterSpacing: 0.6 });
+        const ht2 = makeText(p2Ready ? t("readyTag") : hi2.tag, 9, p2Ready ? 0x7ef3a8 : 0xff8a82, "800", { letterSpacing: 0.6 });
         ht2.anchor.set(0.5, 0);
         ht2.position.set(p2X, plateY + 20);
         this.content.addChild(p1G, hn1, ht1, p2G, hn2, ht2);
@@ -841,44 +844,49 @@ export class OverlayView extends Container {
     // PLAY SETUP sub-screen: clean left-side panel leaving the live fighter visible on the right
     if (screen === "play") {
       const setupFocus = opts.setupFocus ?? 5;
+      const hero2 = opts.hero2 ?? "davo";
       const mutators = Array.isArray(opts.mutators) ? opts.mutators : [];
       const mutCursor = opts.mutatorCursor ?? 0;
-      const cardX = 34, cardY = 24, cardW = 540, cardH = 492;
+      const cardX = 34, cardY = 18, cardW = 540, cardH = 504;
       const cardG = new Graphics();
-      drawCard(cardG, cardX, cardY, cardW, cardH, playMode === "cascade" ? 0x7ac8ff : 0xe89a38);
+      const cardTrim = playMode === "duel" ? 0xff5a52 : (playMode === "cascade" ? 0x7ac8ff : 0xe89a38);
+      drawCard(cardG, cardX, cardY, cardW, cardH, cardTrim);
       this.content.addChild(cardG);
 
-      const hdr = makeText(t("playSetupTitle"), 19, 0xffd98a, "900", { align: "left", letterSpacing: 1.8 });
-      hdr.position.set(cardX + 24, cardY + 14);
+      const hdr = makeText(t("playSetupTitle"), 18.5, 0xffd98a, "900", { align: "left", letterSpacing: 1.8 });
+      hdr.position.set(cardX + 24, cardY + 12);
       this.content.addChild(hdr);
 
       const innerX = cardX + 22;
       const innerW = cardW - 44;
 
-      // Row 0: Mode (5 crisp chips: Story | 2P Co-op | Cascade | Boss Rush | Dojo)
+      // Row 0: Spacious 3×2 Mode Grid (Story | 2P Co-op | 1v1 Duel / Night Yard | Boss Rush | Dojo)
       const modeLbl = makeText(t("selectMode"), 10, 0xb8a3d8, "800", { align: "left", letterSpacing: 1.5 });
-      modeLbl.position.set(innerX + 2, cardY + 46);
+      modeLbl.position.set(innerX + 2, cardY + 40);
       this.content.addChild(modeLbl);
       const modes = [
         { id: "story", label: t("modeCampaign") },
         { id: "coop", label: t("coopBtn") },
+        { id: "duel", label: t("duelBtn") },
         { id: "cascade", label: t("cascadeBtn") },
         { id: "rush", label: t("bossRushBtn") },
         { id: "training", label: t("trainingBtn") },
       ];
-      const mGap = 6;
-      const mW = Math.floor((innerW - mGap * 4) / 5);
+      const mGapX = 8, mGapY = 6;
+      const mW = Math.floor((innerW - mGapX * 2) / 3);
       modes.forEach((m, idx) => {
+        const col = idx % 3;
+        const row = Math.floor(idx / 3);
         const active = playMode === m.id;
         const btn = new UIButton({
           label: m.label,
-          x: innerX + idx * (mW + mGap),
-          y: cardY + 62,
+          x: innerX + col * (mW + mGapX),
+          y: cardY + 55 + row * (30 + mGapY),
           width: mW,
-          height: 34,
+          height: 30,
           radius: 8,
           variant: "chip",
-          fontSize: 9.8,
+          fontSize: 10.5,
           active,
           onClick: () => opts.onSelectMode?.(m.id),
         });
@@ -886,12 +894,12 @@ export class OverlayView extends Container {
         this.content.addChild(btn);
       });
 
-      // Row 1: Fighter (3 chips with real res:2 hero portrait thumbnails!)
+      // Row 1: Fighter P1 (3 chips with real res:2 hero portrait thumbnails)
       const heroLbl = makeText(t("selectHero"), 10, 0xb8a3d8, "800", { align: "left", letterSpacing: 1.5 });
-      heroLbl.position.set(innerX + 2, cardY + 106);
+      heroLbl.position.set(innerX + 2, cardY + 127);
       const heroTag = makeText(heroInfo(hero).tag, 10.5, heroCfg.accent ?? 0xffd98a, "800", { align: "right", letterSpacing: 0.6 });
       heroTag.anchor.set(1, 0);
-      heroTag.position.set(innerX + innerW - 2, cardY + 105);
+      heroTag.position.set(innerX + innerW - 2, cardY + 126);
       this.content.addChild(heroLbl, heroTag);
 
       const hGap = 10;
@@ -903,25 +911,25 @@ export class OverlayView extends Container {
         const btn = new UIButton({
           label: hi.name,
           x: innerX + idx * (hW + hGap),
-          y: cardY + 122,
+          y: cardY + 142,
           width: hW,
-          height: 38,
+          height: 36,
           radius: 9,
           variant: "chip",
-          fontSize: 12.5,
+          fontSize: 12.2,
           active,
           onClick: () => opts.onSelectHero?.(id),
         });
         const pTex = textureManager.textures.portraits?.[hDef.portraitKey];
         if (pTex) {
           const frame = new Graphics();
-          frame.roundRect(-hW / 2 + 6, -13, 26, 26, 5).fill({ color: 0x120a20 });
-          frame.roundRect(-hW / 2 + 6, -13, 26, 26, 5).stroke({ width: 1.3, color: active ? (hDef.accent ?? 0xffd98a) : 0x5d4880 });
+          frame.roundRect(-hW / 2 + 6, -12, 24, 24, 5).fill({ color: 0x120a20 });
+          frame.roundRect(-hW / 2 + 6, -12, 24, 24, 5).stroke({ width: 1.3, color: active ? (hDef.accent ?? 0xffd98a) : 0x5d4880 });
           const sp = new Sprite(pTex);
           sp.anchor.set(0.5);
-          sp.width = 22;
-          sp.height = 22;
-          sp.position.set(-hW / 2 + 19, 0);
+          sp.width = 20;
+          sp.height = 20;
+          sp.position.set(-hW / 2 + 18, 0);
           btn.addChild(frame, sp);
           btn.labelText.x = 12;
         }
@@ -929,57 +937,88 @@ export class OverlayView extends Container {
         this.content.addChild(btn);
       });
 
-      // Row 2: Chapter (with Cascade best indicator when Night Cascade is selected)
-      const chapterEnabled = playMode === "story" || playMode === "coop";
-      const chLbl = makeText(t("selectChapter"), 10, chapterEnabled ? 0xb8a3d8 : 0x6f5e8f, "800", { align: "left", letterSpacing: 1.5 });
-      chLbl.position.set(innerX + 2, cardY + 170);
-      this.content.addChild(chLbl);
-      if (playMode === "cascade" && progress?.cascadeBest?.wave > 0) {
-        const cb = progress.cascadeBest;
-        const cbTxt = makeText(t("cascadeBestLine", { wave: cb.wave, score: cb.score }), 10, 0x7ac8ff, "800", { align: "right", letterSpacing: 0.6 });
-        cbTxt.anchor.set(1, 0);
-        cbTxt.position.set(innerX + innerW - 2, cardY + 170);
-        this.content.addChild(cbTxt);
-      }
-
-      const unlocked = progress?.unlockedChapter ?? 1;
-      for (let ch = 1; ch <= 3; ch++) {
-        const locked = ch > unlocked;
-        const selected = ch === selectedChapter;
-        const btn = new UIButton({
-          label: `${ch}. ${chapterName(ch)}`,
-          subLabel: locked ? t("lockedTag") : "",
-          x: innerX + (ch - 1) * (hW + hGap),
-          y: cardY + 186,
-          width: hW,
-          height: 40,
-          radius: 9,
-          variant: "chip",
-          fontSize: 12,
-          active: chapterEnabled && selected && !locked,
-          disabled: !chapterEnabled || locked,
-          onClick: () => opts.onSelectChapter?.(ch),
+      // Row 2: P2 Fighting Style in 1v1 Duel OR Chapter Selector in Campaign/Co-op/Yard
+      if (playMode === "duel") {
+        const p2Lbl = makeText(t("p2StyleLabel"), 10, 0xff8a82, "800", { align: "left", letterSpacing: 1.5 });
+        p2Lbl.position.set(innerX + 2, cardY + 186);
+        const ds = progress?.duelStats;
+        if (ds && (ds.p1Wins > 0 || ds.p2Wins > 0)) {
+          const tally = makeText(t("duelLifetime", { p1: ds.p1Wins, p2: ds.p2Wins }), 10, 0xffd98a, "800", { align: "right", letterSpacing: 0.5 });
+          tally.anchor.set(1, 0);
+          tally.position.set(innerX + innerW - 2, cardY + 186);
+          this.content.addChild(tally);
+        }
+        this.content.addChild(p2Lbl);
+        HERO_IDS.forEach((id, idx) => {
+          const active = id === hero2;
+          const hi2 = heroInfo(id);
+          const btn = new UIButton({
+            label: `${hi2.name}`,
+            subLabel: hi2.tag,
+            x: innerX + idx * (hW + hGap),
+            y: cardY + 201,
+            width: hW,
+            height: 38,
+            radius: 9,
+            variant: "chip",
+            fontSize: 11.5,
+            active,
+            onClick: () => opts.onSelectHero2?.(id),
+          });
+          if (setupFocus === 2 && active) btn.setFocused(true);
+          this.content.addChild(btn);
         });
-        if (chapterEnabled && setupFocus === 2 && selected && !locked) btn.setFocused(true);
-        this.content.addChild(btn);
+      } else {
+        const chapterEnabled = playMode === "story" || playMode === "coop";
+        const chLbl = makeText(t("selectChapter"), 10, chapterEnabled ? 0xb8a3d8 : 0x6f5e8f, "800", { align: "left", letterSpacing: 1.5 });
+        chLbl.position.set(innerX + 2, cardY + 186);
+        this.content.addChild(chLbl);
+        if (playMode === "cascade" && progress?.cascadeBest?.wave > 0) {
+          const cb = progress.cascadeBest;
+          const cbTxt = makeText(t("cascadeBestLine", { wave: cb.wave, score: cb.score }), 10, 0x7ac8ff, "800", { align: "right", letterSpacing: 0.6 });
+          cbTxt.anchor.set(1, 0);
+          cbTxt.position.set(innerX + innerW - 2, cardY + 186);
+          this.content.addChild(cbTxt);
+        }
+        const unlocked = progress?.unlockedChapter ?? 1;
+        for (let ch = 1; ch <= 3; ch++) {
+          const locked = ch > unlocked;
+          const selected = ch === selectedChapter;
+          const btn = new UIButton({
+            label: `${ch}. ${chapterName(ch)}`,
+            subLabel: locked ? t("lockedTag") : "",
+            x: innerX + (ch - 1) * (hW + hGap),
+            y: cardY + 201,
+            width: hW,
+            height: 38,
+            radius: 9,
+            variant: "chip",
+            fontSize: 11.8,
+            active: chapterEnabled && selected && !locked,
+            disabled: !chapterEnabled || locked,
+            onClick: () => opts.onSelectChapter?.(ch),
+          });
+          if (chapterEnabled && setupFocus === 2 && selected && !locked) btn.setFocused(true);
+          this.content.addChild(btn);
+        }
       }
 
-      // Row 3: Difficulty
-      const diffEnabled = playMode !== "training";
+      // Row 3: Difficulty (or P2 Style in 2P Co-op? Keep Difficulty for AI modes, show P2 Style neatly in Coop!)
+      const diffEnabled = playMode !== "training" && playMode !== "duel";
       const diffLbl = makeText(t("selectDifficulty"), 10, diffEnabled ? 0xb8a3d8 : 0x6f5e8f, "800", { align: "left", letterSpacing: 1.5 });
-      diffLbl.position.set(innerX + 2, cardY + 236);
+      diffLbl.position.set(innerX + 2, cardY + 247);
       this.content.addChild(diffLbl);
       DIFFICULTY_IDS.forEach((id, idx) => {
         const active = id === difficulty;
         const btn = new UIButton({
           label: difficultyName(id),
           x: innerX + idx * (hW + hGap),
-          y: cardY + 252,
+          y: cardY + 262,
           width: hW,
-          height: 34,
+          height: 32,
           radius: 8,
           variant: "chip",
-          fontSize: 12,
+          fontSize: 11.8,
           active: diffEnabled && active,
           disabled: !diffEnabled,
           onClick: () => opts.onSelectDifficulty?.(id),
@@ -992,46 +1031,47 @@ export class OverlayView extends Container {
       const mutEnabled = playMode !== "training";
       const mutMul = computeMutatorScoreMul(mutators);
       const mutLbl = makeText(t("mutatorsLabel"), 10, mutEnabled ? 0xb8a3d8 : 0x6f5e8f, "800", { align: "left", letterSpacing: 1.5 });
-      mutLbl.position.set(innerX + 2, cardY + 296);
+      mutLbl.position.set(innerX + 2, cardY + 302);
       this.content.addChild(mutLbl);
-      if (mutEnabled && mutMul > 1) {
+      if (mutEnabled && mutMul > 1 && playMode !== "duel") {
         const bonusTxt = makeText(t("mutatorsBonus", { mul: mutMul.toFixed(2) }), 10.5, 0xffe14a, "900", { align: "right", letterSpacing: 0.8 });
         bonusTxt.anchor.set(1, 0);
-        bonusTxt.position.set(innerX + innerW - 2, cardY + 295);
+        bonusTxt.position.set(innerX + innerW - 2, cardY + 301);
         this.content.addChild(bonusTxt);
       }
       const mutGap = 8;
       const mutW = Math.floor((innerW - mutGap * 3) / 4);
       MUTATOR_IDS.forEach((id, idx) => {
         const active = mutators.includes(id);
+        const disabled = !mutEnabled || (playMode === "duel" && id === "doubleBoss");
         const btn = new UIButton({
           label: mutatorName(id),
           x: innerX + idx * (mutW + mutGap),
-          y: cardY + 312,
+          y: cardY + 317,
           width: mutW,
-          height: 32,
+          height: 30,
           radius: 8,
           variant: "chip",
-          fontSize: 10.5,
-          active: mutEnabled && active,
-          disabled: !mutEnabled,
+          fontSize: 10.2,
+          active: !disabled && active,
+          disabled,
           onClick: () => opts.onToggleMutator?.(id),
         });
-        if (mutEnabled && setupFocus === 4 && idx === mutCursor) btn.setFocused(true);
+        if (!disabled && setupFocus === 4 && idx === mutCursor) btn.setFocused(true);
         this.content.addChild(btn);
       });
 
-      if ((playMode === "coop" || playMode === "cascade") && opts.onTogglePad) {
+      if ((playMode === "coop" || playMode === "duel" || playMode === "cascade") && opts.onTogglePad) {
         const cnt = opts.padInfo?.connectedCount ?? (opts.padInfo?.isPhoneConnected ? 1 : 0);
         const padBtn = new UIButton({
           label: t("padBtnDual", { n: cnt }),
           x: innerX,
-          y: cardY + 362,
+          y: cardY + 360,
           width: innerW,
-          height: 36,
+          height: 34,
           radius: 9,
           variant: "secondary",
-          fontSize: 12.5,
+          fontSize: 12.2,
           active: cnt > 0,
           onClick: () => opts.onTogglePad?.(true, "play"),
         });
@@ -1041,12 +1081,12 @@ export class OverlayView extends Container {
       const startBtn = new UIButton({
         label: t("startFightBtn"),
         x: innerX,
-        y: cardY + cardH - 64,
+        y: cardY + cardH - 58,
         width: 318,
-        height: 46,
+        height: 44,
         radius: 12,
-        variant: playMode === "rush" ? "accent" : "primary",
-        fontSize: 16.5,
+        variant: (playMode === "rush" || playMode === "duel") ? "accent" : "primary",
+        fontSize: 16,
         onClick: () => opts.onLaunch?.(),
       });
       startBtn.setFocused(setupFocus === 5);
@@ -1055,12 +1095,12 @@ export class OverlayView extends Container {
       const backBtn = new UIButton({
         label: t("backBtn"),
         x: innerX + 332,
-        y: cardY + cardH - 64,
+        y: cardY + cardH - 58,
         width: innerW - 332,
-        height: 46,
+        height: 44,
         radius: 12,
         variant: "secondary",
-        fontSize: 14,
+        fontSize: 13.5,
         onClick: () => opts.onSetScreen?.("main"),
       });
       this.content.addChild(startBtn, backBtn);
@@ -1269,6 +1309,100 @@ export class OverlayView extends Container {
 
     // Combat 2.0 Move List inset card
     this.addMovesGrid(cardX + 24, cardY + 184, cardW - 48, 232);
+  }
+
+  /** Displays the 1v1 Courtyard Duel match winner screen with round tally, portraits & rematch button. */
+  showDuelResult(meta = {}, opts = {}) {
+    this.visible = true;
+    this.mode = "victory";
+    this.resetContent(0.72);
+
+    const winner = meta.duelWinner ?? 1;
+    const isP1 = winner === 1;
+    const cardW = 560, cardH = 382;
+    const cardX = (W - cardW) / 2, cardY = Math.round((H - cardH) / 2);
+    const g = new Graphics();
+    drawCard(g, cardX, cardY, cardW, cardH, isP1 ? 0xffe14a : 0xff5a52);
+    this.content.addChild(g);
+
+    const winLabel = isP1 ? t("duelP1Wins") : t("duelP2Wins");
+    const title = makeText(winLabel, 38, isP1 ? 0xffe14a : 0xff7a70, "900", { letterSpacing: 2 });
+    title.anchor.set(0.5, 0);
+    title.position.set(W / 2, cardY + 24);
+    this.titleBig = title;
+
+    const p1Name = heroInfo(meta.heroId ?? "davo").name;
+    const p2Name = meta.hero2Id && meta.hero2Id !== "davo" ? heroInfo(meta.hero2Id).name : t("p2Name");
+    const scoreLine = makeText(
+      `P1 ${p1Name}   ${meta.duelWins1 ?? 0}  —  ${meta.duelWins2 ?? 0}   ${p2Name} P2`,
+      18, 0xfff6dc, "900", { letterSpacing: 1.2 },
+    );
+    scoreLine.anchor.set(0.5, 0);
+    scoreLine.position.set(W / 2, cardY + 86);
+    this.content.addChild(title, scoreLine);
+
+    // Side-by-side P1 & P2 Winner/Runner-up portraits inside inset tray
+    const trayG = new Graphics();
+    drawInsetTray(trayG, cardX + 36, cardY + 128, cardW - 72, 118);
+    this.content.addChild(trayG);
+
+    const p1Key = getHero(meta.heroId ?? "davo").portraitKey ?? "davo";
+    const cards = [
+      { cx: W / 2 - 120, texKey: p1Key, label: `P1 · ${p1Name}`, won: isP1, border: isP1 ? 0xffe14a : 0x5d4880 },
+      { cx: W / 2 + 120, texKey: "player2", label: `P2 · ${p2Name}`, won: !isP1, border: !isP1 ? 0xff5a52 : 0x5d4880 },
+    ];
+    for (const c of cards) {
+      const fr = new Graphics();
+      fr.roundRect(c.cx - 34, cardY + 140, 68, 68, 12).fill({ color: 0x160e26 });
+      fr.roundRect(c.cx - 34, cardY + 140, 68, 68, 12).stroke({ width: c.won ? 2.6 : 1.4, color: c.border });
+      this.content.addChild(fr);
+      const tex = textureManager.textures.portraits?.[c.texKey];
+      if (tex) {
+        const sp = new Sprite(tex);
+        sp.anchor.set(0.5);
+        sp.width = 60;
+        sp.height = 60;
+        sp.position.set(c.cx, cardY + 174);
+        sp.alpha = c.won ? 1 : 0.62;
+        this.content.addChild(sp);
+      }
+      const nm = makeText(c.label, 12, c.won ? 0xffe49c : 0xa592c4, "800", { letterSpacing: 0.8 });
+      nm.anchor.set(0.5, 0);
+      nm.position.set(c.cx, cardY + 216);
+      this.content.addChild(nm);
+    }
+
+    const ds = meta.duelStats;
+    if (ds) {
+      const lt = makeText(t("duelLifetime", { p1: ds.p1Wins ?? 0, p2: ds.p2Wins ?? 0 }), 12, 0xcab8e0, "800", { letterSpacing: 0.8 });
+      lt.anchor.set(0.5, 0);
+      lt.position.set(W / 2, cardY + 266);
+      this.content.addChild(lt);
+    }
+
+    const btnY = cardY + 306;
+    const rematchBtn = this.registerNav(new UIButton({
+      label: t("duelRematch"),
+      x: W / 2 - 208,
+      y: btnY,
+      width: 198,
+      height: 48,
+      variant: "primary",
+      fontSize: 15.5,
+      onClick: () => opts.onRematch?.(),
+    }));
+    const menuBtn = this.registerNav(new UIButton({
+      label: t("menuBtn"),
+      x: W / 2 + 10,
+      y: btnY,
+      width: 198,
+      height: 48,
+      variant: "secondary",
+      fontSize: 15.5,
+      onClick: () => opts.onTitle?.(),
+    }));
+    this.content.addChild(rematchBtn, menuBtn);
+    this.setFocusIndex(opts.focusIndex ?? 0);
   }
 
   showGameOver(score, wave, meta = null, opts = {}) {

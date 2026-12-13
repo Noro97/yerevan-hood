@@ -14,6 +14,7 @@ const EMPTY = () => ({
   hero: "davo",
   bossRushBest: {},
   cascadeBest: { wave: 0, score: 0, rank: null },
+  duelStats: { p1Wins: 0, p2Wins: 0 },
   achievements: {},
 });
 
@@ -73,6 +74,11 @@ function sanitize(raw) {
       if (VALID_RANKS.has(raw.cascadeBest.rank)) cascadeBest.rank = raw.cascadeBest.rank;
     }
   }
+  const duelStats = { p1Wins: 0, p2Wins: 0 };
+  if (raw.duelStats && typeof raw.duelStats === "object") {
+    if (Number.isFinite(raw.duelStats.p1Wins)) duelStats.p1Wins = Math.max(0, Math.round(raw.duelStats.p1Wins));
+    if (Number.isFinite(raw.duelStats.p2Wins)) duelStats.p2Wins = Math.max(0, Math.round(raw.duelStats.p2Wins));
+  }
   const achievements = {};
   if (raw.achievements && typeof raw.achievements === "object") {
     for (const id of ACHIEVEMENT_IDS) {
@@ -87,6 +93,7 @@ function sanitize(raw) {
     hero: sanitizeHero(raw.hero),
     bossRushBest,
     cascadeBest,
+    duelStats,
     achievements,
   };
 }
@@ -172,6 +179,16 @@ export function recordRun({ score = 0, wave = 1, victory = false, rank = null, d
   return { progress: saveProgress(progress, storage), isNewBest };
 }
 
+/** Records a completed 1v1 Courtyard Duel match win for player slot 1 or 2. */
+export function recordDuelWin(winnerSlot = 1, storage = defaultStorage()) {
+  const progress = loadProgress(storage);
+  const ds = progress.duelStats ?? { p1Wins: 0, p2Wins: 0 };
+  if (winnerSlot === 2) ds.p2Wins = (ds.p2Wins ?? 0) + 1;
+  else if (winnerSlot === 1) ds.p1Wins = (ds.p1Wins ?? 0) + 1;
+  progress.duelStats = ds;
+  return { progress: saveProgress(progress, storage), duelStats: { ...ds } };
+}
+
 /** Records a completed Boss Rush run (fastest time wins per difficulty); returns `{ progress, isNewTimeBest, timeTenths }`. */
 export function recordBossRush({ elapsedFrames = 0, score = 0, rank = null, difficulty = "normal" }, storage = defaultStorage()) {
   const progress = loadProgress(storage);
@@ -188,7 +205,7 @@ export function recordBossRush({ elapsedFrames = 0, score = 0, rank = null, diff
   return { progress: saveProgress(progress, storage), isNewTimeBest, timeTenths };
 }
 
-/** Records a Night Cascade survival run (highest wave, then score wins); returns `{ progress, isNewBest }`. */
+/** Records a Night Yard survival run (highest wave, then score wins); returns `{ progress, isNewBest }`. */
 export function recordCascade({ score = 0, wave = 1, rank = null }, storage = defaultStorage()) {
   const progress = loadProgress(storage);
   const cleanWave = Math.max(1, Math.round(wave));

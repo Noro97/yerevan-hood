@@ -25,6 +25,20 @@ export function computeCoopMvp(stats = {}) {
 }
 
 /**
+ * Real-time arcade Style Rank (`D` -> `C` -> `B` -> `A` -> `S`) driven by active combo count
+ * and distinct move variety (punch, kick, hook, blitz, grab, stomp, weapon, parry, super...).
+ */
+export function computeLiveStyleRank(combo = 0, variety = 0) {
+  const c = Math.max(0, combo | 0);
+  const v = Math.max(0, variety | 0);
+  if ((c >= 14 && v >= 4) || c >= 18) return "S";
+  if ((c >= 10 && v >= 3) || c >= 13) return "A";
+  if ((c >= 6 && v >= 2) || c >= 8) return "B";
+  if (c >= 3 || (c >= 2 && v >= 2)) return "C";
+  return "D";
+}
+
+/**
  * Pure deterministic arcade grade (`S` / `A` / `B` / `C`) computed from campaign progress,
  * combo mastery, defense (damage taken per wave), score efficiency, and difficulty modifier.
  */
@@ -98,6 +112,8 @@ export class GameModel {
     this.combo = 0;
     this.comboTimer = 0;
     this.styleTier = 0;
+    this.styleMoves = new Set();
+    this.styleRank = "D";
     this.stats = EMPTY_STATS();
 
     this.buffs = {
@@ -131,6 +147,15 @@ export class GameModel {
     this.bossRush = false;
     this.bossRushRound = 0;
     this.cascade = false;
+    this.duel = false;
+    this.duelRound = 1;
+    this.duelWins1 = 0;
+    this.duelWins2 = 0;
+    this.duelTargetWins = 2;
+    this.duelTimer = 3600;
+    this.duelRoundEndTimer = 0;
+    this.duelWinner = 0;
+    this.duelDropTimer = 420;
     this.mutators = [];
     this.coop = false;
   }
@@ -147,6 +172,8 @@ export class GameModel {
     this.combo = 0;
     this.comboTimer = 0;
     this.styleTier = 0;
+    this.styleMoves = new Set();
+    this.styleRank = "D";
     this.stats = EMPTY_STATS();
     this.buffs.speed = 0;
     this.buffs.rage = 0;
@@ -174,6 +201,15 @@ export class GameModel {
     this.bossRush = false;
     this.bossRushRound = 0;
     this.cascade = false;
+    this.duel = false;
+    this.duelRound = 1;
+    this.duelWins1 = 0;
+    this.duelWins2 = 0;
+    this.duelTargetWins = 2;
+    this.duelTimer = 3600;
+    this.duelRoundEndTimer = 0;
+    this.duelWinner = 0;
+    this.duelDropTimer = 420;
     this.mutators = [];
     this.coop = false;
   }

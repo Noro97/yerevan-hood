@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { loadProgress, recordRun, recordBossRush, recordCascade, setDifficulty, unlockChapter } from "../../src/core/progress.js";
+import { loadProgress, recordRun, recordBossRush, recordCascade, recordDuelWin, setDifficulty, unlockChapter } from "../../src/core/progress.js";
 import { computeRunRank, formatSpeedrunTime } from "../../src/models/GameModel.js";
 
 function memoryStorage() {
@@ -21,6 +21,7 @@ test("loadProgress returns clean defaults on empty or corrupt storage", () => {
     hero: "davo",
     bossRushBest: {},
     cascadeBest: { wave: 0, score: 0, rank: null },
+    duelStats: { p1Wins: 0, p2Wins: 0 },
     achievements: {},
   };
   assert.deepEqual(loadProgress(s), expected);
@@ -139,4 +140,13 @@ test("recordCascade tracks highest wave and tie-breaks by score", () => {
   const higher = recordCascade({ wave: 7, score: 2800, rank: "S" }, s);
   assert.equal(higher.isNewBest, true);
   assert.deepEqual(higher.progress.cascadeBest, { wave: 7, score: 2800, rank: "S" });
+});
+
+test("recordDuelWin persists lifetime P1 vs P2 couch tally and ignores invalid slots", () => {
+  const s = memoryStorage();
+  assert.deepEqual(recordDuelWin(1, s).duelStats, { p1Wins: 1, p2Wins: 0 });
+  assert.deepEqual(recordDuelWin(2, s).duelStats, { p1Wins: 1, p2Wins: 1 });
+  assert.deepEqual(recordDuelWin(2, s).duelStats, { p1Wins: 1, p2Wins: 2 });
+  assert.deepEqual(recordDuelWin(0, s).duelStats, { p1Wins: 1, p2Wins: 2 });
+  assert.deepEqual(loadProgress(s).duelStats, { p1Wins: 1, p2Wins: 2 });
 });

@@ -6747,14 +6747,6 @@
     "anchorY": 0.5,
     "res": 2
   },
-  "environment/cascade_night": {
-    "png": "assets/textures/environment/cascade_night.png",
-    "width": 960,
-    "height": 540,
-    "anchorX": 0,
-    "anchorY": 0,
-    "res": 2
-  },
   "weapons/brick": {
     "png": "assets/textures/weapons/brick.png",
     "width": 48,

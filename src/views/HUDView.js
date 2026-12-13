@@ -185,13 +185,39 @@ export class HUDView extends Container {
     this.edgeRight.position.set(W - 12, H / 2);
     this.edgeRight.visible = false;
 
-    // Top-center combo banner + draining combo window bar (cleanly above Boss HP bar)
+    // Top-center combo banner + draining combo window bar + Live Style Rank medallion (D/C/B/A/S)
     this.hudCombo = makeText("", 24, 0xffb347, "900");
     this.hudCombo.anchor.set(0.5);
-    this.hudCombo.position.set(W / 2, 34);
+    this.hudCombo.position.set(W / 2 + 12, 34);
     this.hudCombo.visible = false;
     this.comboBar = new Graphics();
     this.comboBar.visible = false;
+
+    this.styleBadgeGroup = new Container();
+    this.styleBadgeGroup.position.set(W / 2 - 94, 34);
+    this.styleBadgeGroup.visible = false;
+    this.styleBadgeBg = new Graphics();
+    this.styleBadgeLetter = makeText("D", 19, 0xffe14a, "900", 0);
+    this.styleBadgeLetter.anchor.set(0.5);
+    this.styleBadgeGroup.addChild(this.styleBadgeBg, this.styleBadgeLetter);
+    this.lastStyleRank = null;
+
+    // 1v1 Courtyard Duel top-center scoreboard (Round timer + P1 gold & P2 crimson round pips)
+    this.duelHudGroup = new Container();
+    this.duelHudGroup.position.set(W / 2, 10);
+    this.duelHudGroup.visible = false;
+    const duelBg = new Graphics();
+    duelBg.roundRect(-102, 0, 204, 54, 12).fill({ color: 0x130c21, alpha: 0.86 });
+    duelBg.roundRect(-102, 0, 204, 54, 12).stroke({ width: 1.6, color: 0xe89a38, alpha: 0.92 });
+    duelBg.roundRect(-88, 1, 176, 2, 1).fill({ color: 0xffe08a, alpha: 0.72 });
+    this.duelTimerText = makeText("60", 24, 0xffe49c, "900", 1.2);
+    this.duelTimerText.anchor.set(0.5, 0);
+    this.duelTimerText.position.set(0, 6);
+    this.duelRoundText = makeText("", 10, 0xd8c6f0, "800", 1.2);
+    this.duelRoundText.anchor.set(0.5, 0);
+    this.duelRoundText.position.set(0, 35);
+    this.duelPips = new Graphics();
+    this.duelHudGroup.addChild(duelBg, this.duelPips, this.duelTimerText, this.duelRoundText);
 
     this.hudObjective = makeText("", 16, 0xffe14a, "900");
     this.hudObjective.anchor.set(0.5);
@@ -355,6 +381,8 @@ export class HUDView extends Container {
       this.edgeRight,
       this.hudCombo,
       this.comboBar,
+      this.styleBadgeGroup,
+      this.duelHudGroup,
       this.hudObjective,
       this.hudGo,
       this.hudGrab,
@@ -455,10 +483,10 @@ export class HUDView extends Container {
       const pTex = textureManager.textures.portraits?.[pKey] ?? textureManager.textures.portraits?.davo;
       if (pTex) this.portraitSprite.texture = pTex;
     }
-    const h2 = player2Model ? "player2" : null;
+    const h2 = player2Model ? (player2Model.heroId ?? "davo") : null;
     if (this.lastHero2 !== h2) {
       this.lastHero2 = h2;
-      this.p2Name.text = `P2 · ${t("p2Name")}`;
+      this.p2Name.text = h2 && h2 !== "davo" ? `P2 · ${heroInfo(h2).name}` : `P2 · ${t("p2Name")}`;
     }
     const isCoop = Boolean(gameModel.coop && player2Model);
     if (this.lastCoop !== isCoop) {
@@ -467,6 +495,12 @@ export class HUDView extends Container {
     }
     this.p2Group.visible = isCoop;
     if (isCoop) {
+      // In 1v1 Duel, dock P2 opposite P1 along the top HUD bar to leave the whole courtyard floor clear
+      if (gameModel.duel) {
+        this.p2Group.position.set(596, 10);
+      } else {
+        this.p2Group.position.set(12, H - 102);
+      }
       if (this.prevP2Hp !== null && player2Model.hp < this.prevP2Hp) {
         this.p2PortraitHurt = 14;
       }
@@ -578,6 +612,33 @@ export class HUDView extends Container {
       this.bossGhost = 1;
     }
 
+    const isDuel = Boolean(gameModel.duel);
+    this.scoreCard.visible = !isDuel;
+    this.hudScore.visible = !isDuel;
+    this.hudWave.visible = !isDuel;
+    this.duelHudGroup.visible = isDuel;
+    if (isDuel) {
+      const secs = Math.max(0, Math.ceil((gameModel.duelTimer ?? 0) / 60));
+      this.duelTimerText.text = String(secs).padStart(2, "0");
+      this.duelTimerText.style.fill = secs <= 10 && Math.sin(this.tick * 0.35) > 0 ? 0xff6a5e : 0xffe49c;
+      const isFinal = (gameModel.duelWins1 ?? 0) === 1 && (gameModel.duelWins2 ?? 0) === 1 && !gameModel.duelWinner;
+      this.duelRoundText.text = isFinal ? t("duelFinalRound") : t("duelRound", { n: Math.max(1, gameModel.duelRound || 1) });
+      this.duelPips.clear();
+      const target = Math.max(1, gameModel.duelTargetWins ?? 2);
+      for (let i = 0; i < target; i++) {
+        // Left gold pips (P1)
+        const lx = -56 - i * 20;
+        const p1Won = i < (gameModel.duelWins1 ?? 0);
+        this.duelPips.circle(lx, 24, 6.5).fill(p1Won ? 0xffe14a : 0x221636);
+        this.duelPips.circle(lx, 24, 6.5).stroke({ width: 1.6, color: p1Won ? 0xfff5c0 : 0x6b5292 });
+        // Right crimson pips (P2)
+        const rx = 56 + i * 20;
+        const p2Won = i < (gameModel.duelWins2 ?? 0);
+        this.duelPips.circle(rx, 24, 6.5).fill(p2Won ? 0xff5a52 : 0x221636);
+        this.duelPips.circle(rx, 24, 6.5).stroke({ width: 1.6, color: p2Won ? 0xffb8b0 : 0x8a3a44 });
+      }
+    }
+
     const diffBadge = gameModel.difficulty && gameModel.difficulty !== "normal"
       ? ` · ${difficultyName(gameModel.difficulty)}`
       : "";
@@ -665,7 +726,7 @@ export class HUDView extends Container {
     this.hudBuffs.text = [speedTxt, rageTxt].filter(Boolean).join("  ·  ");
 
     const coins = gameModel.coins ?? 0;
-    this.hudCoins.visible = coins > 0;
+    this.hudCoins.visible = !isDuel && coins > 0;
     if (coins > 0) this.hudCoins.text = `${coins} C`;
 
     const perks = gameModel.perks;
@@ -677,7 +738,7 @@ export class HUDView extends Container {
       this.hudPerks.visible = false;
     }
 
-    if (gameModel.comboTimer > 0 && gameModel.combo >= 2) {
+    if (!isDuel && gameModel.comboTimer > 0 && gameModel.combo >= 2) {
       const c = gameModel.combo;
       if (c > this.lastCombo) this.comboPop = 1;
       this.lastCombo = c;
@@ -701,12 +762,41 @@ export class HUDView extends Container {
       this.hudCombo.style.fill = fill;
       const alpha = Math.min(1, gameModel.comboTimer / 30);
       this.hudCombo.alpha = alpha;
-      this.hudCombo.scale.set(1 + this.comboPop * 0.2);
+      this.hudCombo.scale.set(1);
+      const rawComboW = this.hudCombo.width;
+      const fitScale = rawComboW > 300 ? 300 / rawComboW : 1;
+      const drawComboW = rawComboW * fitScale;
+      this.hudCombo.x = W / 2 + 20;
+      this.hudCombo.scale.set(fitScale * (1 + this.comboPop * 0.16));
       this.hudCombo.visible = true;
+
+      // Live Style Rank medallion (D -> C -> B -> A -> S) neatly docked left of the combo text
+      const sRank = gameModel.styleRank ?? "D";
+      if (sRank !== this.lastStyleRank) {
+        this.lastStyleRank = sRank;
+        const PAL = {
+          S: { bg: 0x3b2a0c, border: 0xffe14a, text: 0xffe14a },
+          A: { bg: 0x162f18, border: 0x7ec850, text: 0x9ef078 },
+          B: { bg: 0x14263d, border: 0x7ac8ff, text: 0x9fe0ff },
+          C: { bg: 0x301e14, border: 0xffb347, text: 0xffcf78 },
+          D: { bg: 0x1f172e, border: 0x8f74bc, text: 0xd6c5f0 },
+        };
+        const pal = PAL[sRank] ?? PAL.D;
+        this.styleBadgeBg.clear();
+        this.styleBadgeBg.roundRect(-16, -16, 32, 32, 8).fill({ color: pal.bg, alpha: 0.94 });
+        this.styleBadgeBg.roundRect(-16, -16, 32, 32, 8).stroke({ width: sRank === "S" ? 2.2 : 1.6, color: pal.border });
+        this.styleBadgeLetter.text = sRank;
+        this.styleBadgeLetter.style.fill = pal.text;
+      }
+      this.styleBadgeGroup.visible = true;
+      this.styleBadgeGroup.alpha = alpha;
+      this.styleBadgeGroup.x = Math.max(316, this.hudCombo.x - drawComboW * 0.5 - 26);
+      const sPulse = sRank === "S" ? 1 + 0.08 * Math.sin(this.tick * 0.3) : 1;
+      this.styleBadgeGroup.scale.set((1 + this.comboPop * 0.22) * sPulse);
 
       const ratio = Math.max(0, Math.min(1, gameModel.comboTimer / Math.max(1, COMBO_WINDOW)));
       const barW = 144;
-      const bx = W / 2 - barW / 2;
+      const bx = this.hudCombo.x - barW / 2;
       const by = 52;
       const urgent = ratio < 0.3 && Math.sin(this.tick * 0.42) > 0;
       this.comboBar.visible = true;
@@ -721,6 +811,7 @@ export class HUDView extends Container {
     } else {
       this.hudCombo.visible = false;
       this.hudCombo.scale.set(1);
+      this.styleBadgeGroup.visible = false;
       this.comboBar.visible = false;
       this.comboBar.clear();
       this.lastCombo = 0;

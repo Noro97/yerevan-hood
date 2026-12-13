@@ -15,8 +15,8 @@ const IGNORED_KEYS = new Set([
   "AltLeft", "AltRight", "MetaLeft", "MetaRight", "Tab",
 ]);
 const MAIN_ITEMS = 4; // 0: Play, 1: Trophies, 2: Controls, 3: Settings
-const PLAY_MODES = ["story", "coop", "cascade", "rush", "training"];
-const SETUP_ROWS = 6; // 0: Mode, 1: Fighter, 2: Chapter, 3: Difficulty, 4: Mutators, 5: Start Fight
+const PLAY_MODES = ["story", "coop", "duel", "cascade", "rush", "training"];
+const SETUP_ROWS = 6; // 0: Mode, 1: Fighter, 2: Chapter / P2 Style, 3: Difficulty, 4: Mutators, 5: Start Fight
 
 export class TitleScene extends Scene {
   constructor() {
@@ -31,6 +31,7 @@ export class TitleScene extends Scene {
     this.selectedChapter = 1;
     this.difficulty = "normal";
     this.hero = "davo";
+    this.hero2 = "davo";
     this.mutators = [];
     this.mutatorCursor = 0;
     this.heroStage = null;
@@ -60,6 +61,7 @@ export class TitleScene extends Scene {
     this.selectedChapter = 1;
     this.difficulty = this.progress.difficulty ?? "normal";
     this.hero = this.progress.hero ?? "davo";
+    this.hero2 = "davo";
     this.mutators = [];
     this.mutatorCursor = 0;
     this.wasPadCount = app.remotePad?.connectedCount ?? 0;
@@ -96,29 +98,31 @@ export class TitleScene extends Scene {
     }
     this.preview2Model = null;
     this.preview2View = null;
-    const isCoopPreview = this.screen === "play" && this.playMode === "coop";
+    const isTwoPlayerPreview = this.screen === "play" && (this.playMode === "coop" || this.playMode === "duel");
+    const isDuelPreview = this.screen === "play" && this.playMode === "duel";
     const cfg = getHero(this.hero);
-    const sc = cfg.scale * (isCoopPreview ? 1.32 : 1.42);
+    const sc = cfg.scale * (isTwoPlayerPreview ? 1.32 : 1.42);
     this.previewModel = new FighterModel({
-      x: isCoopPreview ? 690 : 745,
+      x: isTwoPlayerPreview ? 690 : 745,
       y: 472,
       isPlayer: true,
       heroId: this.hero,
       scale: sc,
     });
-    this.previewModel.facing = -1;
+    this.previewModel.facing = isDuelPreview ? 1 : -1;
     if (flex) this.previewModel.tryAttack("punch");
     this.previewView = new FighterView(cfg.spriteKey ?? "player", true, sc);
     this.previewView.updateView(0, this.previewModel);
     this.heroStage.addChild(this.previewView);
 
-    if (isCoopPreview) {
-      const sc2 = getHero("davo").scale * 1.32;
+    if (isTwoPlayerPreview) {
+      const cfg2 = getHero(this.hero2);
+      const sc2 = cfg2.scale * 1.32;
       this.preview2Model = new FighterModel({
-        x: 834,
-        y: 478,
+        x: 838,
+        y: 476,
         isPlayer: true,
-        heroId: "davo",
+        heroId: this.hero2,
         scale: sc2,
       });
       this.preview2Model.facing = -1;
@@ -138,30 +142,47 @@ export class TitleScene extends Scene {
       this.app?.remotePad?.startDualP2P?.();
     }
     if (next === "play") this.setupFocus = 5;
-    if ((prev === "play" || next === "play") && this.playMode === "coop") {
+    if ((prev === "play" || next === "play") && (this.playMode === "coop" || this.playMode === "duel")) {
       this.buildHeroPreview(false);
     }
     this.syncStagePreview();
     this.renderOverlay();
   }
 
-  /** Syncs live Night Cascade backdrop & Always Rain preview while toggling Fight Setup options. */
+  /** Syncs live Yerevan Courtyard backdrop & Always Rain preview while toggling Fight Setup options. */
   syncStagePreview() {
     if (!this.bg) return;
-    const isCascade = this.screen === "play" && this.playMode === "cascade";
-    this.bg.setCascadeMode(isCascade);
+    const isYard = this.screen === "play" && (this.playMode === "cascade" || this.playMode === "duel");
+    this.bg.setYardMode(isYard);
     this.bg.setForceRain(this.screen === "play" && this.mutators.includes("rain"));
   }
 
   selectMode(id) {
     if (!PLAY_MODES.includes(id)) return;
-    const wasCoop = this.playMode === "coop";
+    const prevMode = this.playMode;
     this.playMode = id;
     this.readyP1 = false;
     this.readyP2 = false;
-    if (wasCoop !== (id === "coop")) this.buildHeroPreview(id === "coop");
+    const wasTwo = prevMode === "coop" || prevMode === "duel";
+    const nowTwo = id === "coop" || id === "duel";
+    if (wasTwo !== nowTwo || prevMode === "duel" || id === "duel") {
+      this.buildHeroPreview(nowTwo);
+    }
     this.syncStagePreview();
     this.renderOverlay();
+  }
+
+  selectHero2(id) {
+    if (!HERO_IDS.includes(id)) return;
+    const changed = id !== this.hero2;
+    this.hero2 = id;
+    if (changed) this.buildHeroPreview(true);
+    this.renderOverlay();
+  }
+
+  cycleHero2(delta) {
+    const idx = HERO_IDS.indexOf(this.hero2);
+    this.selectHero2(HERO_IDS[(idx + delta + HERO_IDS.length) % HERO_IDS.length]);
   }
 
   toggleMutator(id) {
@@ -221,6 +242,7 @@ export class TitleScene extends Scene {
 
   launchSelectedMode() {
     if (this.playMode === "coop") this.startCoop();
+    else if (this.playMode === "duel") this.startDuel();
     else if (this.playMode === "cascade") this.startCascade();
     else if (this.playMode === "rush") this.startBossRush();
     else if (this.playMode === "training") this.startTraining();
@@ -239,6 +261,7 @@ export class TitleScene extends Scene {
       playMode: this.playMode,
       difficulty: this.difficulty,
       hero: this.hero,
+      hero2: this.hero2,
       mutators: this.mutators,
       mutatorCursor: this.mutatorCursor,
       readyP1: this.readyP1,
@@ -263,6 +286,10 @@ export class TitleScene extends Scene {
       onSelectHero: (id) => {
         this.setupFocus = 1;
         this.selectHero(id);
+      },
+      onSelectHero2: (id) => {
+        this.setupFocus = 2;
+        this.selectHero2(id);
       },
       onSelectChapter: (ch) => {
         this.setupFocus = 2;
@@ -364,9 +391,17 @@ export class TitleScene extends Scene {
       if (code === "ArrowLeft" || code === "KeyA" || code === "ArrowRight" || code === "KeyD") {
         const delta = (code === "ArrowLeft" || code === "KeyA") ? -1 : 1;
         this.navTick();
+        // Phone 2 left/right directly picks P2's fighting style in Co-op & 1v1 Duel!
+        if (slot === 2 && (this.playMode === "coop" || this.playMode === "duel")) {
+          this.cycleHero2(delta);
+          return;
+        }
         if (this.setupFocus === 0) this.cycleMode(delta);
         else if (this.setupFocus === 1) this.cycleHero(delta);
-        else if (this.setupFocus === 2) this.cycleChapter(delta);
+        else if (this.setupFocus === 2) {
+          if (this.playMode === "duel") this.cycleHero2(delta);
+          else this.cycleChapter(delta);
+        }
         else if (this.setupFocus === 3) this.cycleDifficulty(delta);
         else if (this.setupFocus === 4) {
           this.mutatorCursor = (this.mutatorCursor + delta + MUTATOR_IDS.length) % MUTATOR_IDS.length;
@@ -387,8 +422,8 @@ export class TitleScene extends Scene {
           this.toggleMutator(MUTATOR_IDS[this.mutatorCursor]);
           return;
         }
-        // Dual-phone READY-up handshake in 2P Co-op: when 2 phones are linked, each phone presses Punch/Jump to ready up and launch hands-free!
-        const dualPhones = this.playMode === "coop" && (this.app?.remotePad?.connectedCount ?? 0) >= 2;
+        // Dual-phone READY-up handshake in 2P Co-op & 1v1 Duel: each phone presses Punch/Jump to ready up and launch hands-free!
+        const dualPhones = (this.playMode === "coop" || this.playMode === "duel") && (this.app?.remotePad?.connectedCount ?? 0) >= 2;
         if (dualPhones && code !== "Enter") {
           if (slot === 2) this.readyP2 = !this.readyP2;
           else this.readyP1 = !this.readyP1;
@@ -453,11 +488,11 @@ export class TitleScene extends Scene {
 
   update(dt) {
     this.frame += dt;
-    const isCascade = Boolean(this.bg?.cascadeMode);
-    const drift = isCascade ? 0 : (Math.sin(this.frame * 0.004) * 0.5 + 0.5) * 420;
+    const isYard = Boolean(this.bg?.yardMode);
+    const drift = isYard ? 0 : (Math.sin(this.frame * 0.004) * 0.5 + 0.5) * 420;
     this.bg.scenery.x = -drift;
     this.bg.updateCamera(drift);
-    this.bg.update(dt, isCascade ? 2 : 1);
+    this.bg.update(dt, isYard ? 2 : 1);
     if (this.previewModel && this.previewView && this.heroStage?.visible) {
       this.previewModel.update(dt);
       this.previewView.updateView(dt, this.previewModel);
@@ -485,7 +520,20 @@ export class TitleScene extends Scene {
       startChapter: this.selectedChapter,
       difficulty: this.difficulty,
       hero: this.hero,
+      hero2: this.hero2,
       coop: true,
+      mutators: [...this.mutators],
+    }));
+  }
+
+  startDuel() {
+    sfx.unlock();
+    this.app.scenes.switchScene(new GameplayScene({
+      startChapter: 1,
+      difficulty: this.difficulty,
+      hero: this.hero,
+      hero2: this.hero2,
+      duel: true,
       mutators: [...this.mutators],
     }));
   }
@@ -497,6 +545,7 @@ export class TitleScene extends Scene {
       startChapter: 1,
       difficulty: this.difficulty,
       hero: this.hero,
+      hero2: this.hero2,
       cascade: true,
       coop: hasP2,
       mutators: [...this.mutators],

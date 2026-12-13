@@ -5,9 +5,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { rng } from "../../src/core/Random.js";
 import { FighterModel } from "../../src/models/FighterModel.js";
-import { GameModel } from "../../src/models/GameModel.js";
+import { GameModel, computeLiveStyleRank } from "../../src/models/GameModel.js";
 import { PickupModel } from "../../src/models/PickupModel.js";
 import { CombatSystem } from "../../src/systems/CombatSystem.js";
+import { sfx, BGM_TRACKS } from "../../src/core/SoundManager.js";
+import { heroBark, setLang, getLang } from "../../src/core/i18n.js";
 import {
   HEROES, WEAPONS, STOMP, HOMERUN, PICKUP_EFFECTS, MUTATOR_IDS, computeMutatorScoreMul,
 } from "../../src/data/combat.js";
@@ -74,7 +76,7 @@ test("Hayk & Vardan have dedicated res:2 atlases & portraits with neutral tint",
   assert.ok(manifest["pickups/brick"]?.content?.length > 0);
   assert.ok(manifest["weapons/brick"]?.content?.length > 0);
   assert.ok(manifest["pickups/coffee"]?.content?.length > 0);
-  assert.ok(manifest["environment/cascade_night"]?.res === 2);
+  assert.equal(manifest["environment/cascade_night"], undefined, "Cascade replaced by native Yerevan Courtyard arena");
 
   // All 4 playable hero atlases include hand-drawn baked Tuff Brick clips
   for (const heroAtlas of ["player", "player2", "hayk", "vardan"]) {
@@ -191,7 +193,7 @@ test("Run Mutators stack score multiplier, bias weaponsOnly loot, and spawn doub
   }
 });
 
-test("Night Cascade survival queue scales waves, injects bosses every 3 waves, and supports 2P + doubleBoss", () => {
+test("Night Yard survival queue scales waves, injects bosses every 3 waves, and supports 2P + doubleBoss", () => {
   rng.seed(99);
   const w1 = buildCascadeQueue(1);
   const w3 = buildCascadeQueue(3);
@@ -199,4 +201,95 @@ test("Night Cascade survival queue scales waves, injects bosses every 3 waves, a
   assert.ok(w1.length >= 4 && w1.every((e) => !e.boss));
   assert.equal(w3.filter((e) => e.boss).length, 1);
   assert.equal(w6Double.filter((e) => e.boss).length, 2);
+});
+
+test("Live Style Rank escalates D -> C -> B -> A -> S from combo count and move variety", () => {
+  assert.equal(computeLiveStyleRank(0, 0), "D");
+  assert.equal(computeLiveStyleRank(2, 1), "D");
+  assert.equal(computeLiveStyleRank(3, 1), "C");
+  assert.equal(computeLiveStyleRank(2, 2), "C");
+  assert.equal(computeLiveStyleRank(6, 2), "B");
+  assert.equal(computeLiveStyleRank(10, 3), "A");
+  assert.equal(computeLiveStyleRank(14, 4), "S");
+  assert.equal(computeLiveStyleRank(18, 2), "S");
+});
+
+test("Courtyard BGM track & bespoke impact SFX run cleanly in headless Node and hero barks localize HY/RU/EN", () => {
+  assert.ok(BGM_TRACKS.yard && BGM_TRACKS.yard.duduk.length >= 16 && BGM_TRACKS.yard.bass.length >= 16, "yard duduk/dhol BGM track defined");
+  assert.doesNotThrow(() => {
+    sfx.stoneImpact(false);
+    sfx.stoneImpact(true);
+    sfx.homerunCrack();
+    sfx.stompThud();
+  });
+
+  const prevLang = getLang();
+  try {
+    for (const lang of ["hy", "ru", "en"]) {
+      setLang(lang);
+      for (const heroKey of ["davo", "hayk", "vardan", "player2"]) {
+        for (const kind of ["start", "super"]) {
+          const line = heroBark(heroKey, kind);
+          assert.ok(typeof line === "string" && line.length > 0, `${lang}.${heroKey}.${kind} bark present`);
+        }
+      }
+    }
+  } finally {
+    setLang(prevLang);
+  }
+});
+
+test("1v1 Duel enables full PvP damage & KO between P1 and P2 while Co-op keeps friendly fire strictly blocked", () => {
+  // 1) Co-op (duel: false): friendly fire strictly zero
+  const coop = makeWorld();
+  const p2Coop = new FighterModel({ x: 335, y: 470, isPlayer: true, hp: 100 });
+  p2Coop.playerSlot = 2;
+  p2Coop.facing = -1;
+  coop.world.players = [coop.world.playerModel, p2Coop];
+  coop.world.game.coop = true;
+  coop.world.game.duel = false;
+
+  coop.world.playerModel.beginAttack("punch");
+  coop.world.playerModel.attackTimer = 6;
+  coop.combat.resolveHits();
+  assert.equal(p2Coop.hp, 100, "Co-op blocks P1 -> P2 friendly fire");
+
+  // 2) 1v1 Duel (duel: true): melee, thrown brick, stomp, and super all damage the rival player
+  const duel = makeWorld();
+  const p1 = duel.world.playerModel;
+  const p2 = new FighterModel({ x: 335, y: 470, isPlayer: true, hp: 100 });
+  p2.playerSlot = 2;
+  p2.facing = -1;
+  duel.world.players = [p1, p2];
+  duel.world.game.coop = true;
+  duel.world.game.duel = true;
+
+  p1.beginAttack("punch");
+  p1.attackTimer = 6;
+  duel.combat.resolveHits();
+  assert.ok(p2.hp < 100, "Duel P1 punch damages P2");
+  const hpAfterPunch = p2.hp;
+
+  // P2 fires back and damages P1
+  p2.invul = 0;
+  p2.state = "idle";
+  p1.invul = 0;
+  p2.beginAttack("kick");
+  p2.attackTimer = 9;
+  duel.combat.resolveHits();
+  assert.ok(p1.hp < 100, "Duel P2 kick damages P1");
+
+  // Thrown tuff brick from P1 hits P2 in Duel
+  p1.state = "idle";
+  p1.z = 0;
+  p1.cooldown = 0;
+  p2.invul = 0;
+  p2.state = "idle";
+  p1.x = 260;
+  p2.x = 340;
+  p1.facing = 1;
+  p1.setWeapon({ kind: "brick", def: WEAPONS.brick, uses: 1 });
+  assert.equal(duel.combat.throwWeapon(p1), true);
+  for (let i = 0; i < 15 && duel.world.throws.length; i++) duel.combat.updateThrows(1);
+  assert.equal(p2.hp, hpAfterPunch - WEAPONS.brick.throwDmg, "Duel thrown brick hits rival player");
 });

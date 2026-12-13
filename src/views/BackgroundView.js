@@ -436,15 +436,16 @@ export class BackgroundView {
     this.nightWindowLayer.alpha = 0;
     this.smokeLayer = new Container();
     this.cables = new TilingSprite({ texture: tex.cables, width: WORLD_W, height: tex.cables.height });
-    this.cascadeBackdrop = tex.cascadeNight ? new Sprite(tex.cascadeNight) : new Container();
-    this.cascadeBackdrop.visible = false;
-    this.cascadeFx = new Graphics();
-    this.cascadeFx.blendMode = "add";
-    this.cascadeFx.visible = false;
+    this.yardBackdrop = new Container();
+    this.yardBackdrop.visible = false;
+    this.yardFx = new Graphics();
+    this.yardFx.blendMode = "add";
+    this.yardFx.visible = false;
+    this.yardStringBulbs = [];
     this.scenery.addChild(
       this.street, this.wetAsphaltLayer, this.rainSplashLayer, this.fences, this.passingCarLayer,
       this.alleyCatLayer, this.groundShadow, this.buildingLayer, this.nightWindowLayer,
-      this.smokeLayer, this.cables, this.pigeonLayer, this.cascadeBackdrop, this.cascadeFx,
+      this.smokeLayer, this.cables, this.pigeonLayer, this.yardBackdrop, this.yardFx,
     );
 
     // Pooled Yerevan Night Rain streaks (screen-space, zero per-frame allocations)
@@ -520,7 +521,7 @@ export class BackgroundView {
       cooldown: 160 + Math.random() * 180,
     };
 
-    this.cascadeMode = false;
+    this.yardMode = false;
     this.forceRain = false;
     this.hydrantNodes = new Map();
 
@@ -551,7 +552,235 @@ export class BackgroundView {
 
     this.applyLayers();
     this.buildBuildings();
+    this.buildYardArena(tex);
     this.setChapter(1);
+  }
+
+  /**
+   * Composes an authentic enclosed Yerevan Courtyard ("ԵՐԵՎԱՆՅԱՆ ԲԱԿ / Ереванский двор") arena
+   * from native res:2 pink-tuff apartment blocks, Kond archway, wrought-iron tuff garden wall framing
+   * Mount Ararat, traditional carved stone Pulpulak fountain, grapevine Besedka with backgammon table,
+   * festoon balcony string lights, and twin courtyard streetlamps.
+   */
+  buildYardArena(tex) {
+    const root = this.yardBackdrop;
+    root.removeChildren();
+    this.yardStringBulbs = [];
+
+    // 1. Evening courtyard asphalt floor + gentle wet reflection sheen
+    const yardFloor = new TilingSprite({ texture: tex.street, width: W, height: tex.street.height });
+    yardFloor.position.set(0, 382);
+    yardFloor.tint = 0xb8b0cc;
+    root.addChild(yardFloor);
+
+    for (const [rx, ry, scX] of [[186, 456, 1.05], [468, 438, 0.72], [764, 456, 1.05]]) {
+      const ref = new Sprite(this.wetReflectTexture);
+      ref.anchor.set(0.5);
+      ref.position.set(rx, ry);
+      ref.scale.set(scX, 0.72);
+      ref.tint = rx === 468 ? 0xa8ecff : 0xffbe5c;
+      ref.blendMode = "add";
+      ref.alpha = rx === 468 ? 0.24 : 0.34;
+      root.addChild(ref);
+    }
+
+    // 2. Full-width volcanic pink-tuff courtyard perimeter wall & wrought-iron railings framing Mount Ararat
+    const wall = new Graphics();
+    wall.rect(0, 354, W, 46).fill(0x4b3344);
+    wall.rect(0, 352, W, 5).fill(0x6b4c5e); // stone coping slab across entire courtyard
+    wall.rect(0, 394, W, 6).fill({ color: 0x160f1f, alpha: 0.5 }); // ground AO
+    for (let bx = 8; bx < W - 16; bx += 28) {
+      wall.rect(bx, 359, 25, 14).fill({ color: 0x5c4052, alpha: 0.72 });
+      wall.rect(bx + 12, 376, 25, 14).fill({ color: 0x422d3c, alpha: 0.72 });
+    }
+    // Wrought-iron railings along the open central courtyard gap (x=370..710) & side alleys
+    for (const [xStart, xEnd] of [[156, 234], [372, 704], [892, 960]]) {
+      wall.rect(xStart, 326, xEnd - xStart, 2.5).fill(0x221730);
+      wall.rect(xStart, 348, xEnd - xStart, 2.5).fill(0x221730);
+      for (let rx = xStart + 6; rx <= xEnd - 4; rx += 14) {
+        wall.rect(rx, 326, 2, 25).fill(0x271b36);
+        wall.poly([rx - 1.5, 326, rx + 1, 320, rx + 3.5, 326]).fill(0x3a2a50);
+      }
+    }
+    // Stone end pilasters flanking the central Ararat vista
+    for (const px of [366, 698]) {
+      wall.roundRect(px, 318, 16, 80, 2).fill(0x5f4354);
+      wall.roundRect(px - 2, 314, 20, 6, 1.5).fill(0x785769);
+    }
+    root.addChild(wall);
+
+    // Courtyard background mulberry/apricot tree peeking over the garden wall
+    if (tex.props?.tree) {
+      const midTree = textureManager.createSprite(tex.props.tree);
+      midTree.position.set(424, 396);
+      midTree.scale.set(1.06);
+      midTree.tint = 0x8d88a8;
+      root.addChild(midTree);
+    }
+
+    // 3. Authentic res:2 Yerevan Pink-Tuff Apartment Blocks + Kond Archway + Glowing Windows
+    const yardBuildings = [
+      { idx: 0, x: -26, y: 398, sx: 0.96, sy: 0.96, tint: 0xa49abf }, // Left residential pink-tuff balconies
+      { idx: 7, x: 222, y: 398, sx: 0.90, sy: 0.90, tint: 0xaa9fc6 }, // Iconic Kond courtyard stone archway
+      { idx: 5, x: 672, y: 399, sx: 1.02, sy: 1.02, tint: 0xa49abf }, // Right Yerevan courtyard apartment block
+    ];
+    for (const b of yardBuildings) {
+      const bTex = tex.buildings?.[b.idx];
+      if (!bTex) continue;
+      const sp = textureManager.createSprite(bTex);
+      sp.position.set(b.x, b.y);
+      sp.scale.set(b.sx, b.sy);
+      sp.tint = b.tint;
+      root.addChild(sp);
+
+      const wins = NIGHT_WINDOWS[b.idx];
+      if (wins) {
+        const wg = new Graphics();
+        for (const [dx, dy, rw, rh, col] of wins) {
+          const rad = b.idx === 0 && dy < -180 ? 10 : 2;
+          wg.roundRect(b.x + (dx + 2) * b.sx, b.y + (dy + 2) * b.sy, Math.max(4, (rw - 4) * b.sx), Math.max(4, (rh - 4) * b.sy), rad)
+            .fill({ color: col, alpha: 0.36 });
+          wg.roundRect(b.x + dx * b.sx, b.y + dy * b.sy, rw * b.sx, rh * b.sy, rad + 2)
+            .fill({ color: col, alpha: 0.12 });
+        }
+        wg.blendMode = "add";
+        root.addChild(wg);
+      }
+    }
+
+    // Right corner courtyard tree framing the edge
+    if (tex.props?.tree) {
+      const rTree = textureManager.createSprite(tex.props.tree);
+      rTree.position.set(932, 404);
+      rTree.scale.set(1.28);
+      rTree.tint = 0x8e8aa8;
+      root.addChild(rTree);
+    }
+
+    // 4. Iconic Yerevan Courtyard Centerpieces: Pulpulak Fountain + Grapevine Besedka & Backgammon Table
+    const yardProps = new Graphics();
+    // Soft ambient-occlusion shadow strip grounding courtyard wall & structures
+    yardProps.rect(0, 396, W, 6).fill({ color: 0x120b1c, alpha: 0.38 });
+    yardProps.rect(0, 402, W, 6).fill({ color: 0x120b1c, alpha: 0.14 });
+
+    // --- Traditional Armenian Pulpulak (carved pink volcanic tuff drinking fountain at x=466, y=402) ---
+    const px = 466, py = 402;
+    yardProps.ellipse(px, py + 2, 26, 5.5).fill({ color: 0x0b0714, alpha: 0.5 });
+    yardProps.ellipse(px, py + 4, 15, 2.8).fill({ color: 0x4ca8cc, alpha: 0.22 }); // damp stone splash
+    yardProps.roundRect(px - 18, py - 8, 36, 9, 2).fill(0x6d474e); // stepped basalt/tuff plinth
+    yardProps.roundRect(px - 18, py - 8, 36, 2, 1).fill(0x98686d); // top bevel
+    yardProps.roundRect(px - 13, py - 48, 26, 41, 3).fill(0x8e5c5e); // carved pink tuff stele
+    yardProps.rect(px + 9, py - 47, 4, 39).fill({ color: 0x4a2c35, alpha: 0.55 }); // right depth shadow
+    yardProps.roundRect(px - 9.5, py - 44, 19, 32, 6).fill(0x6e434a); // arched niche recess
+    yardProps.circle(px, py - 36, 5.5).fill(0xb27a74); // carved Armenian rosette medallion
+    yardProps.circle(px, py - 36, 2.4).fill(0x5c343d);
+    yardProps.roundRect(px - 15, py - 52, 30, 6, 2).fill(0xa86f6d); // carved cornice cap
+    yardProps.rect(px - 14, py - 52, 28, 1.8).fill(0xc9928b); // moonlight rim
+    // Stone basin + wet glint + brass spout
+    yardProps.roundRect(px - 11, py - 18, 22, 8, 2).fill(0x5b3842);
+    yardProps.ellipse(px, py - 16, 8.5, 2.4).fill({ color: 0x62c6e8, alpha: 0.58 });
+    yardProps.roundRect(px - 2, py - 27, 4, 3, 1).fill(0xe4b862); // brass water spout
+
+    // --- Classic Yerevan Courtyard Besedka (wrought-iron pergola with nocturnal grapevine canopy & nardi table at x=582, y=402) ---
+    const bx = 582, by = 402;
+    yardProps.ellipse(bx, by + 2, 72, 8.5).fill({ color: 0x0b0714, alpha: 0.46 });
+    // Deep warm light pool spilling from the hanging Besedka bulb onto the table & backgammon board
+    yardProps.ellipse(bx, by - 26, 44, 24).fill({ color: 0xffc66c, alpha: 0.12 });
+    // Dark green wrought-iron posts + side trellis crossbars
+    for (const ox of [-56, -24, 24, 56]) {
+      yardProps.rect(bx + ox - 2, by - 76, 4, 76).fill(0x1f3d32);
+      yardProps.rect(bx + ox - 2, by - 76, 1.2, 76).fill({ color: 0x3b6855, alpha: 0.6 });
+    }
+    // Delicate back trellis diamond bars
+    for (let tx = -54; tx <= 50; tx += 18) {
+      yardProps.moveTo(bx + tx, by - 68).lineTo(bx + tx + 14, by - 46)
+        .stroke({ width: 1.2, color: 0x1d382e, alpha: 0.72 });
+      yardProps.moveTo(bx + tx + 14, by - 68).lineTo(bx + tx, by - 46)
+        .stroke({ width: 1.2, color: 0x1d382e, alpha: 0.72 });
+    }
+    yardProps.moveTo(bx - 60, by - 74).quadraticCurveTo(bx, by - 92, bx + 60, by - 74)
+      .stroke({ width: 3.5, color: 0x224337 });
+    yardProps.moveTo(bx - 56, by - 68).lineTo(bx + 56, by - 68).stroke({ width: 2.2, color: 0x1b372d });
+    // Layered nocturnal grapevine foliage (deep shadow base -> mid leaves -> warm lamp-lit foliage rim)
+    for (const [gx, gy, rx, ry, col] of [
+      [-48, -74, 19, 10, 0x13261d], [-22, -80, 24, 12, 0x162d21], [16, -81, 24, 12, 0x152b20],
+      [46, -74, 19, 10, 0x12241b], [0, -83, 28, 12, 0x193426],
+      [-38, -77, 16, 8, 0x204330], [-10, -83, 20, 9, 0x264e37], [24, -80, 18, 9, 0x224632],
+      [42, -77, 14, 7, 0x1d3e2d], [2, -76, 28, 7, 0x193626],
+      [-30, -83, 10, 4.5, 0x386643], [6, -88, 14, 4.8, 0x3e6f48], [32, -84, 10, 4.5, 0x345e3f],
+    ]) {
+      yardProps.ellipse(bx + gx, by + gy, rx, ry).fill(col);
+    }
+    // Dangling vine tendrils & dark purple Armenian grape clusters
+    for (const [tx, len] of [[-46, 18], [-18, 14], [14, 16], [46, 20]]) {
+      yardProps.moveTo(bx + tx, by - 68).quadraticCurveTo(bx + tx + 3, by - 68 + len * 0.5, bx + tx - 2, by - 68 + len)
+        .stroke({ width: 1.4, color: 0x1d3d2c, alpha: 0.85 });
+    }
+    for (const [gx, gy] of [[-34, -65], [-10, -67], [28, -65]]) {
+      yardProps.circle(bx + gx, by + gy, 2.8).fill(0x3f2354);
+      yardProps.circle(bx + gx + 2.8, by + gy + 1.8, 2.6).fill(0x522e6b);
+      yardProps.circle(bx + gx - 1.8, by + gy + 2.6, 2.3).fill(0x341c46);
+      yardProps.circle(bx + gx + 1, by + gy + 4.4, 2.1).fill(0x4a2961);
+    }
+    // Hanging warm tungsten bulb wire inside the Besedka roof
+    yardProps.rect(bx - 0.8, by - 72, 1.6, 9).fill(0x161022);
+    this.yardStringBulbs.push({ x: bx, y: by - 61, phase: 0.4 });
+    // Wooden courtyard benches & central table with open backgammon board (նարդի)
+    yardProps.roundRect(bx - 50, by - 20, 23, 5, 1.5).fill(0x744b32);
+    yardProps.rect(bx - 50, by - 20, 23, 1.5).fill(0x9a6948);
+    yardProps.rect(bx - 46, by - 15, 3, 15).fill(0x1f3d32);
+    yardProps.rect(bx - 32, by - 15, 3, 15).fill(0x1f3d32);
+    yardProps.roundRect(bx + 27, by - 20, 23, 5, 1.5).fill(0x744b32);
+    yardProps.rect(bx + 27, by - 20, 23, 1.5).fill(0x9a6948);
+    yardProps.rect(bx + 31, by - 15, 3, 15).fill(0x1f3d32);
+    yardProps.rect(bx + 45, by - 15, 3, 15).fill(0x1f3d32);
+    yardProps.roundRect(bx - 25, by - 31, 50, 6, 1.5).fill(0x825336);
+    yardProps.rect(bx - 25, by - 31, 50, 1.8).fill(0xae7650);
+    yardProps.rect(bx - 16, by - 25, 4, 25).fill(0x1e3b30);
+    yardProps.rect(bx + 12, by - 25, 4, 25).fill(0x1e3b30);
+    // Open wooden nardi (backgammon) board + white & black checkers resting on the table
+    yardProps.roundRect(bx - 14, by - 34.5, 28, 4.2, 1).fill(0xd8a866);
+    yardProps.rect(bx - 1, by - 34.5, 2, 4.2).fill(0x4a2914);
+    yardProps.circle(bx - 9, by - 33, 1.3).fill(0xf7ead2);
+    yardProps.circle(bx - 5.5, by - 33, 1.3).fill(0x281a14);
+    yardProps.circle(bx + 6, by - 33, 1.3).fill(0xf7ead2);
+    yardProps.circle(bx + 9.5, by - 33, 1.3).fill(0x281a14);
+
+    // 5. Overhead courtyard festoon string-light wires draped between apartment balconies & besedka
+    const strings = [
+      { x0: 66, y0: 214, cx: 214, cy: 258, x1: 356, y1: 222, count: 6 },
+      { x0: 356, y0: 222, cx: 522, cy: 274, x1: 696, y1: 224, count: 7 },
+      { x0: 696, y0: 224, cx: 804, cy: 256, x1: 912, y1: 214, count: 4 },
+    ];
+    for (const s of strings) {
+      yardProps.moveTo(s.x0, s.y0).quadraticCurveTo(s.cx, s.cy, s.x1, s.y1)
+        .stroke({ width: 1.4, color: 0x160f24, alpha: 0.85 });
+      for (let i = 1; i <= s.count; i++) {
+        const u = i / (s.count + 1);
+        const mu = 1 - u;
+        const lx = mu * mu * s.x0 + 2 * mu * u * s.cx + u * u * s.x1;
+        const ly = mu * mu * s.y0 + 2 * mu * u * s.cy + u * u * s.y1;
+        yardProps.rect(lx - 1, ly, 2, 4).fill(0x1f162e);
+        this.yardStringBulbs.push({ x: lx, y: ly + 6, phase: i * 1.15 + s.x0 * 0.02 });
+      }
+    }
+    root.addChild(yardProps);
+
+    // 6. Twin courtyard cobra-head streetlamps with silky feathered additive light cones
+    if (tex.props?.lamp) {
+      for (const lx of [186, 764]) {
+        const lampSp = textureManager.createSprite(tex.props.lamp);
+        lampSp.position.set(lx, 408);
+        lampSp.scale.set(1.32);
+        root.addChild(lampSp);
+
+        const glow = makeLampGlow(this.lampGlowTexture);
+        glow.position.set(lx, 408);
+        glow.scale.set(1.32);
+        glow.alpha = 1.05;
+        root.addChild(glow);
+      }
+    }
   }
 
   createLightmapSprite() {
@@ -679,10 +908,16 @@ export class BackgroundView {
   setChapter(chapter = 1) {
     this.chapter = chapter;
     const preset = CHAPTER_LIGHTING[chapter] ?? CHAPTER_LIGHTING[1];
-    this.sky.tint = preset.skyTint;
-    this.far.tint = preset.farTint;
-    this.mid.tint = preset.midTint;
-    this.starLayer.alpha = this.cascadeMode ? 0.82 : preset.starAlpha;
+    if (this.yardMode) {
+      this.sky.tint = 0x4b5490;
+      this.far.tint = 0x48528a;
+      this.starLayer.alpha = 0.84;
+    } else {
+      this.sky.tint = preset.skyTint;
+      this.far.tint = preset.farTint;
+      this.mid.tint = preset.midTint;
+      this.starLayer.alpha = preset.starAlpha;
+    }
     this.rebuildLightmap(chapter);
   }
 
@@ -691,12 +926,12 @@ export class BackgroundView {
     this.forceRain = Boolean(enabled);
   }
 
-  /** Switches the entire stage between Kond Street and the illuminated Night Cascade bonus arena. */
-  setCascadeMode(enabled = false) {
+  /** Switches the entire stage between scrolling Kond Street and the enclosed Yerevan Courtyard arena. */
+  setYardMode(enabled = false) {
     const on = Boolean(enabled);
-    this.cascadeMode = on;
+    this.yardMode = on;
     const kondVis = !on;
-    this.far.visible = kondVis;
+    this.far.visible = true;
     this.mid.visible = kondVis;
     this.street.visible = kondVis;
     this.wetAsphaltLayer.visible = kondVis;
@@ -716,9 +951,22 @@ export class BackgroundView {
       if (p.sprite && !p.sprite.destroyed) p.sprite.visible = kondVis;
       if (p.carLights && !p.carLights.destroyed) p.carLights.visible = false;
     }
-    this.cascadeBackdrop.visible = on;
-    this.cascadeFx.visible = on;
-    this.starLayer.alpha = on ? 0.82 : (CHAPTER_LIGHTING[this.chapter]?.starAlpha ?? 0);
+    this.yardBackdrop.visible = on;
+    this.yardFx.visible = on;
+    if (on) {
+      this.far.x = -240;
+      this.sky.tint = 0x4b5490;
+      this.far.tint = 0x48528a;
+      this.starLayer.alpha = 0.84;
+    } else {
+      this.updateCamera(this.camX);
+      this.setChapter(this.chapter);
+    }
+  }
+
+  /** Backwards-compatible alias for setYardMode(). */
+  setCascadeMode(enabled = false) {
+    this.setYardMode(enabled);
   }
 
   destroy() {
@@ -987,7 +1235,7 @@ export class BackgroundView {
 
   /** Scatters nearby Kond courtyard pigeons diagonally into the sky on loud combat/hits. */
   triggerPigeons(worldX) {
-    if (this.cascadeMode) return;
+    if (this.yardMode) return;
     for (const pg of this.pigeons) {
       if (pg.state !== "idle") continue;
       if (Math.abs(pg.x - worldX) > 460) continue;
@@ -1183,8 +1431,9 @@ export class BackgroundView {
       }
     }
 
-    // Yerevan Night Rain streaks, asphalt splash rings & distant sheet lightning (Chapter 2 Night or Always Rain mutator)
-    const targetRain = (chapter === 2 || this.forceRain) ? 1 : 0;
+    // Yerevan Night Rain streaks, asphalt splash rings & distant sheet lightning
+    // (Chapter 2 Kond Street night rain, or anywhere when Always Rain mutator is toggled on)
+    const targetRain = (this.forceRain || (chapter === 2 && !this.yardMode)) ? 1 : 0;
     this.rainAlpha += (targetRain - this.rainAlpha) * Math.min(1, 0.06 * dt);
     if (this.rainAlpha > 0.02 && !this.rainLayer.destroyed) {
       this.rainLayer.visible = true;
@@ -1265,7 +1514,7 @@ export class BackgroundView {
     }
 
     // Kond courtyard pigeons (idle sidewalk pecking + startled upward scatter)
-    if (!this.cascadeMode) {
+    if (!this.yardMode) {
       for (const pg of this.pigeons) {
         if (pg.root.destroyed) continue;
         if (pg.state === "idle") {
@@ -1328,23 +1577,21 @@ export class BackgroundView {
           }
         }
       }
-    } else if (this.cascadeFx && !this.cascadeFx.destroyed) {
-      // Illuminated Night Cascade animated fountain water shimmer & silky feathered twin lamp halos
-      this.cascadeFx.clear();
-      const pulse = 0.84 + 0.16 * Math.sin(this.animTime * 0.08);
-      for (const lx of [195, 762]) {
-        this.cascadeFx.circle(lx, 404, 48).fill({ color: 0xffc668, alpha: 0.032 * pulse });
-        this.cascadeFx.circle(lx, 404, 30).fill({ color: 0xffd47e, alpha: 0.055 * pulse });
-        this.cascadeFx.circle(lx, 404, 16).fill({ color: 0xffe4a0, alpha: 0.085 * pulse });
-        this.cascadeFx.circle(lx, 404, 7).fill({ color: 0xfff4d0, alpha: 0.14 * pulse });
+    } else if (this.yardFx && !this.yardFx.destroyed) {
+      // Yerevan Courtyard live animations: festoon Edison bulbs & shimmering Pulpulak mountain water!
+      this.yardFx.clear();
+      for (const b of this.yardStringBulbs) {
+        const tw = 0.78 + 0.22 * Math.sin(this.animTime * 0.09 + b.phase);
+        this.yardFx.circle(b.x, b.y, 12).fill({ color: 0xffc664, alpha: 0.09 * tw });
+        this.yardFx.circle(b.x, b.y, 5.5).fill({ color: 0xffe49c, alpha: 0.28 * tw });
+        this.yardFx.circle(b.x, b.y, 2.3).fill({ color: 0xfff8dc, alpha: 0.88 * tw });
       }
-      // Shimmering water jet sparkles across the illuminated Cascade fountain basin (x=378..582, y=428..452)
-      for (let i = 0; i < 6; i++) {
-        const fx = 398 + i * 33;
-        const ripple = 0.5 + 0.5 * Math.sin(this.animTime * 0.14 + i * 1.3);
-        this.cascadeFx.ellipse(fx, 444, 10 + ripple * 8, 2.2).fill({ color: 0xffe4a8, alpha: 0.22 * ripple });
-        this.cascadeFx.circle(fx, 434 - ripple * 7, 1.8).fill({ color: 0xd8f6ff, alpha: 0.32 * ripple });
-      }
+      // Trickling Armenian Pulpulak fountain jet + sparkling stone basin (x=466, y=376..388)
+      const flow = 0.5 + 0.5 * Math.sin(this.animTime * 0.28);
+      this.yardFx.moveTo(466, 376).quadraticCurveTo(467, 381, 466, 386)
+        .stroke({ width: 1.8, color: 0xbef5ff, alpha: 0.75 });
+      this.yardFx.ellipse(466, 386, 5.5 + flow * 3.5, 1.8).fill({ color: 0x9ef0ff, alpha: 0.34 * (1 - flow * 0.3) });
+      this.yardFx.circle(466, 374 - flow * 2.5, 1.5).fill({ color: 0xe8fdff, alpha: 0.65 });
     }
 
     // Parked Lada suspension shake and blinking alarm headlights
@@ -1382,6 +1629,10 @@ export class BackgroundView {
 
   updateCamera(camX) {
     this.camX = camX;
+    if (this.yardMode) {
+      this.far.x = -240;
+      return;
+    }
     for (const [name, factor] of Object.entries(PARALLAX)) {
       if (name === "fore") {
         this.fore.tilePosition.x = this.level.layers.fore.x - camX * factor;

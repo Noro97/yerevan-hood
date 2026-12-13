@@ -128,12 +128,15 @@ one table in `src/data/items.js`.
 | Makarov (ՄԱԿԱՐՈՎ) | 6 rounds | J fires a bullet; held at the low ready, levelled when firing |
 | Trash-can lid (ԿԱՓԱԿ) | melee, limited uses | **blocks** frontal hits and bullets (passive costs 1 use); timed swing / snap-turn performs a **Perfect Parry** (0 wear, melee stagger, bullet/bottle ricochet) |
 
-- **Ground Stomp / OTG (`STOMP`), Kond Coffee (`coffee`), Run Mutators (`MUTATORS`) & Night Cascade (`cascade`):**
-  - Pressing **`K`** grounded next to a downed enemy lands a single **Ground Stomp** per knockdown (`FighterModel.otgHit` resets on rise to prevent OTG infinites), triggering a pooled asphalt impact crack decal (`ParticleSystem.crack`).
+- **Ground Stomp / OTG (`STOMP`), Kond Coffee (`coffee`), Run Mutators (`MUTATORS`), Live Style Rank (`D → S`), Yerevan Courtyard (`yardMode`) & 1v1 Duel (`duel`):**
+  - Pressing **`K`** grounded next to a downed enemy lands a single **Ground Stomp** per knockdown (`FighterModel.otgHit` resets on rise to prevent OTG infinites), triggering `sfx.stompThud()` and a pooled asphalt impact crack decal (`ParticleSystem.crack`).
   - **Kond Coffee (`pickups/coffee.png`)** instantly adds `PICKUP_EFFECTS.coffeeSuperGain` (`+40`) to the picker's Super meter.
-  - **Dedicated `res: 2` Hero Atlases & Portraits:** **Hayk** (`sprites/hayk.png`, `portraits/hayk.png` — emerald-green tracksuit) and **Vardan** (`sprites/vardan.png`, `portraits/vardan.png` — obsidian charcoal & gold stripes) render native untinted atlases (`tint: 0xffffff`) and swap the HUD portrait & Fight Setup thumbnails automatically.
+  - **Dedicated `res: 2` Hero Atlases, Portraits & Battle Barks:** **Hayk** (`sprites/hayk.png`, `portraits/hayk.png` — emerald-green tracksuit) and **Vardan** (`sprites/vardan.png`, `portraits/vardan.png` — obsidian charcoal & gold stripes) render native untinted atlases (`tint: 0xffffff`), swap HUD portraits & Fight Setup thumbnails automatically, and deliver localized HY/RU/EN **individual hero battle barks** (`heroBark()` in `src/core/i18n.js`).
+  - **Live Style Rank Medallion (`computeLiveStyleRank` in `src/models/GameModel.js`):** tracks combo length and distinct move variety (`game.styleMoves`) to escalate a real-time `D → C → B → A → S` badge docked cleanly beside the combo counter in `HUDView`.
   - **Run Mutators (`MUTATOR_IDS`):** toggleable in Fight Setup (`rain`, `turbo`, `doubleBoss`, `weaponsOnly`) stacking score bonuses via `computeMutatorScoreMul()`.
-  - **Night Cascade Bonus Arena (`GameplayScene({ cascade: true })`):** single-screen `960×540` `res: 2` illuminated Yerevan Cascade survival mode (`environment/cascade_night.png`, walkable plaza `y = 452..532`, animated fountain shimmer & stars) with endless escalating waves (`buildCascadeQueue`), Kond Corner perks every 3 waves, 1P/2P Drop-In support, and persistent `cascadeBest` records (`recordCascade`).
+  - **Yerevan Courtyard Arena (`BackgroundView.buildYardArena` / `setYardMode`):** authentic single-screen `960×540` evening Yerevan courtyard (`floorTop = 418`, `floorBottom = 532`, zero Kond Lada obstacles) composed from native `res: 2` pink-tuff apartment blocks, Kond archway, full-width volcanic tuff garden wall with wrought-iron railings framing Mount Ararat, carved pink-tuff **Pulpulak** drinking fountain with live trickling mountain water, nocturnal grapevine **Besedka** with hanging tungsten bulb & open *նարդի* backgammon table, twinkling balcony Edison string lights, and twin cobra streetlamps (clear starry sky by default, optional rain via the `rain` mutator).
+  - **Night Yard Survival (`GameplayScene({ cascade: true })`):** endless escalating waves (`buildCascadeQueue`) in the Yerevan Courtyard with Kond Corner perks every 3 waves, 1P/2P Drop-In support, `BGM_TRACKS.yard` soundtrack, and persistent `cascadeBest` records (`recordCascade`).
+  - **1v1 Courtyard Duel (`GameplayScene({ duel: true, hero, hero2 })`):** Best-of-3 local couch PvP in the Yerevan Courtyard with a 60 s round clock, round-win pips, top-bar P1 vs P2 HUD, periodic center weapon/coffee drops, 30% Super carryover between rounds, selectable P2 fighting style (`hero2` via Fight Setup or Phone 2 `← / →`), `CombatSystem.getOpponents` PvP routing (strictly gated on `game.duel === true` so Co-op friendly fire remains zero), `OverlayView.showDuelResult`, and persistent lifetime `duelStats` (`recordDuelWin`).
 
 - **E throws** the held weapon. Bottles shatter; other weapons land as pickups that
   keep their remaining uses / ammo.
@@ -251,9 +254,9 @@ A lightweight 2.5D model on `FighterModel`:
   shared-`GraphicsContext` additive floor halos (hidden while thrown), and matching
   floor/in-hand sizing (`src/data/items.js`).
 - **3 Playable Kond Heroes (`HEROES` in `src/data/combat.js`) & Kond Training Yard (`GameplayScene({ training: true })`):**
-  Choose **Davo** (100 HP, 1.0× speed/power — exact golden-trace baseline), **Hayk** (90 HP, 1.18× speed, fast 28f roll cooldown & quicker attacks, cyan super), or **Vardan** (125 HP, 1.22× power, guaranteed 100% hook knockdown, orange super) on the Title screen (persisted in `progress.js`; 2P Co-op automatically spawns the next distinct hero as P2). Launching **`🥊 DOJO`** opens an isolated Zone 1 training yard with a self-healing sparring dummy, low-damage practice gunner for Perfect Lid Parry drills, 4-weapon rack, auto-refilling super/HP, and live HUD combo/damage/parry readout.
+  Choose **Davo** (100 HP, 1.0× speed/power — exact golden-trace baseline), **Hayk** (90 HP, 1.18× speed, fast 28f roll cooldown & quicker attacks, cyan super), or **Vardan** (125 HP, 1.22× power, guaranteed 100% hook knockdown, orange super) on the Title screen (persisted in `progress.js`; P2's fighting style is independently selectable in Fight Setup or via Phone 2 `← / →`). Launching **`DOJO`** opens an isolated Zone 1 training yard with a self-healing sparring dummy, low-damage practice gunner for Perfect Lid Parry drills, 6-item weapon/coffee rack, auto-refilling super/HP, and live HUD combo/damage/parry readout.
 - **12 Persistent Achievements (`src/core/achievements.js` + `progress.js`) & Pause Volume Steppers:**
-  12 localized Kond Legend trophies (`firstParry`, `combo15`, `mangalChef`, `hydrantBlast`, `binStrike`, `noHitWave`, `gagoDown`, `madoDown`, `vachoDown`, `bossRush`, `rankS`, `coopBrothers`) hooked via non-exclusive `CombatSystem.onEvent` (so Studio's `combat.listener` is never overwritten). Newly unlocked trophies queue into a non-blocking gold top-center toast (`HUDView.showTrophy`, FIFO queued, `dt`-scaled) and populate the Title **`🏆 TROPHIES`** 2×6 cabinet (`OverlayView.addTrophiesModal`). Pause menu includes live **SFX** and **Music** volume `− / +` steppers (`SoundManager.stepVolume` / `stepMusicVolume`, persisted in `localStorage`).
+  12 localized Kond Legend trophies (`firstParry`, `combo15`, `mangalChef`, `hydrantBlast`, `binStrike`, `noHitWave`, `gagoDown`, `madoDown`, `vachoDown`, `bossRush`, `rankS`, `coopBrothers`) hooked via non-exclusive `CombatSystem.onEvent` (so Studio's `combat.listener` is never overwritten). Newly unlocked trophies queue into a non-blocking gold top-center toast (`HUDView.showTrophy`, FIFO queued, `dt`-scaled) and populate the Title **`TROPHIES`** 2×6 cabinet (`OverlayView.addTrophiesModal`). Pause menu includes live **SFX** and **Music** volume `− / +` steppers (`SoundManager.stepVolume` / `stepMusicVolume`, persisted in `localStorage`).
 - **Street, 100% `res: 2` Kond Facades, Yerevan Night Rain, Hydrants & Alley Cats:** sky / far / mid layers scroll with parallax (`0.18 / 0.40`), street / fences /
   cables / fore tile seamlessly via PixiJS v8 `TilingSprite`; **all 9 visible Kond building facades** (`building_0`..`building_8`) render at native **`res: 2` Retina resolution** anchored to their
   measured `solidBottom` foundation line over a soft ambient-occlusion contact shadow
@@ -282,21 +285,21 @@ A lightweight 2.5D model on `FighterModel`:
 ### 3.9 Audio
 `SoundManager` (singleton `sfx`) synthesizes every sound effect with oscillators and a
 cached filtered-noise buffer (`swing`, `hit`, `heavyHit`, `comboFinisher`, `woodHit`,
-`bottleHit`, `grab`, `grabThrow`, `grabBreak`, `bowling`, `binKick`, `sizzle`, `waterJet`, `weaponLow`, `clang`, `parry`,
+`bottleHit`, `stoneImpact`, `homerunCrack`, `stompThud`, `grab`, `grabThrow`, `grabBreak`, `bowling`, `binKick`, `sizzle`, `waterJet`, `weaponLow`, `clang`, `parry`,
 `carAlarm`, `gunshot`, `crateBreak`, `glassBreak`, `coin`, `pickup`, `super`, `voiceKiai`, `voiceSuper`, `voiceMilestone`, `hurt`,
-`ko`, `koSlowMo`, `enrageRoar`, `wave`) plus five procedural WebAudio BGM grooves (`BGM_TRACKS`): three
+`ko`, `koSlowMo`, `enrageRoar`, `wave`) plus six procedural WebAudio BGM grooves (`BGM_TRACKS`): three
 16-step chapter street tracks (dusk / night / dawn with an **Armenian dhol** percussion
-layer) and two 32-step **Boss themes** (`boss` and faster `bossEnraged`) featuring a
+layer), a dedicated 32-step evening **Yerevan Courtyard (`yard`)** groove (warm atmospheric Hijaz duduk + synth bass + dhol), and two 32-step **Boss themes** (`boss` and faster `bossEnraged`) featuring a
 synthesized **Armenian duduk** double-reed lead (with formant filter, pitch scoop,
 vibrato, and low *dam* drone) over heavy battle dhol percussion. `GameplayScene` switches
 automatically into the boss theme when a boss is active, ramps to `bossEnraged` with an
-`enrageRoar` sting at 50% HP, and returns to the chapter groove once the boss falls. A
+`enrageRoar` sting at 50% HP, and returns to the chapter or courtyard groove once the boss falls. A
 whisper-soft procedural **Kond evening ambience** bed (`startAmbience` / `stopAmbience`,
 filtered pink noise with slow breeze LFO retuned per chapter from courtyard air to gorge wind)
 runs underneath and fades cleanly on mute or pause.
 Playback is guarded against muted / suspended contexts (preventing Safari resume bursts).
 Mute all audio with `M` or toggle music independently with `B` (both remembered in
-`localStorage`; volumes, all 5 BGM tracks, and all SFX preview live in Studio's Screens
+`localStorage`; volumes, all 6 BGM tracks, and all SFX preview live in Studio's Screens
 tab).
 
 ---

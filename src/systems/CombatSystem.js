@@ -4,6 +4,7 @@ import {
   BOSS_SPECIAL, BOSS_PHASE2, COOP, getDifficulty, getHero, computeMutatorScoreMul,
 } from "../data/combat.js";
 import { BulletModel } from "../models/BulletModel.js";
+import { computeLiveStyleRank } from "../models/GameModel.js";
 import { WORLD_W } from "../core/Constants.js";
 import { rng } from "../core/Random.js";
 import { t as tr, weaponLabel } from "../core/i18n.js";
@@ -38,10 +39,19 @@ export class CombatSystem {
     return this.world.game;
   }
 
-  /** All active player fighters (1 in solo, 2 in local co-op). */
+  /** All active player fighters (1 in solo, 2 in local co-op or 1v1 duel). */
   getPlayers() {
     if (this.world.players?.length) return this.world.players;
     return this.world.playerModel ? [this.world.playerModel] : [];
+  }
+
+  /** Valid combat targets for `attacker`: strictly enemies in Co-op/Story; opponent player in 1v1 Duel. */
+  getOpponents(attacker) {
+    if (!attacker?.isPlayer) return this.getPlayers();
+    if (this.game?.duel) {
+      return this.getPlayers().filter((pl) => pl && pl !== attacker);
+    }
+    return this.world.enemies;
   }
 
   getSuper(p = this.world.playerModel) {
@@ -71,9 +81,16 @@ export class CombatSystem {
     this.game.score += mul === 1 ? points : Math.round(points * mul);
   }
 
-  bumpCombo() {
+  bumpCombo(moveKind = null) {
     this.game.combo++;
     this.game.comboTimer = COMBO_WINDOW;
+    if (moveKind && this.game.styleMoves) this.game.styleMoves.add(moveKind);
+    const prevRank = this.game.styleRank ?? "D";
+    const nextRank = computeLiveStyleRank(this.game.combo, this.game.styleMoves?.size ?? 0);
+    this.game.styleRank = nextRank;
+    if (nextRank === "S" && prevRank !== "S") {
+      this.fx.sound("voiceMilestone", 3);
+    }
     if (this.game.stats) {
       this.game.stats.maxCombo = Math.max(this.game.stats.maxCombo, this.game.combo);
     }
@@ -164,8 +181,8 @@ export class CombatSystem {
     return true;
   }
 
-  registerRangedHit(attacker = this.world.playerModel) {
-    this.bumpCombo();
+  registerRangedHit(attacker = this.world.playerModel, moveTag = "ranged") {
+    this.bumpCombo(moveTag);
     this.addScore(SCORE.ranged);
     this.addSuper(SUPER.gainRanged, attacker);
   }
@@ -264,9 +281,9 @@ export class CombatSystem {
 
       let stopped = th.life <= 0;
       if (!stopped) {
-        const targets = fromPlayer
-          ? enemies
-          : players.filter((p) => p && p.vulnerable);
+        const targets = this.game?.duel && fromPlayer
+          ? players.filter((p) => p && p !== th.owner && p.vulnerable)
+          : (fromPlayer ? enemies : players.filter((p) => p && p.vulnerable));
         const t = this.findSweptTarget(
           targets, prevX, th.x, th.gy, THROW.sweepPad,
           (e) => e.vulnerable && e.z <= THROW.maxTargetZ * e.scaleF,
@@ -314,14 +331,14 @@ export class CombatSystem {
               brokeGuard ? 17 : 15,
             );
             this.fx.spark(th.x, th.ry, true, th.type === "bottle" ? 0x9fe8d8 : (th.type === "brick" ? 0xe09884 : 0xffb347));
-            this.fx.sound(th.type === "bottle" ? "glassBreak" : (th.type === "brick" ? "crateBreak" : "heavyHit"));
+            this.fx.sound(th.type === "bottle" ? "glassBreak" : (th.type === "brick" ? "stoneImpact" : "heavyHit"), brokeGuard);
             if (th.type === "brick") {
               this.fx.particles("stone", t.x, t.y - 36 * t.scaleF);
               this.fx.particles("crack", t.x, t.y, 1.0);
               this.game.shake = Math.max(this.game.shake ?? 0, brokeGuard ? 10 : 7);
               this.world.hitstop = HIT.hitstopHeavy;
             }
-            if (fromPlayer) this.registerRangedHit(atkOwner);
+            if (fromPlayer) this.registerRangedHit(atkOwner, th.type === "brick" ? "brick" : "throw");
           }
           if (fromPlayer) {
             if (killed) this.onKill(t, atkOwner);
@@ -376,7 +393,7 @@ export class CombatSystem {
           this.fx.spark(th.x, th.gy - 18, true, isBrick ? 0xe09884 : 0x9fe8d8);
           this.fx.particles(isBrick ? "stone" : "glass", th.x, th.gy - 18);
           if (isBrick) this.fx.particles("crack", th.x, th.gy, 0.85);
-          if (th.life <= 0) this.fx.sound(isBrick ? "crateBreak" : "glassBreak");
+          if (th.life <= 0) this.fx.sound(isBrick ? "stoneImpact" : "glassBreak");
         } else {
           this.world.spawnPickup(th.x, th.gy, th.type, th.meta);
         }
@@ -412,9 +429,11 @@ export class CombatSystem {
 
       let dead = b.removed;
       if (!dead) {
-        const targets = b.fromPlayer
-          ? enemies.filter((e) => e.vulnerable)
-          : players.filter((p) => p && p.vulnerable);
+        const targets = this.game?.duel && b.fromPlayer
+          ? players.filter((p) => p && p !== b.owner && p.vulnerable)
+          : (b.fromPlayer
+            ? enemies.filter((e) => e.vulnerable)
+            : players.filter((p) => p && p.vulnerable));
 
         const t = this.findSweptTarget(
           targets, b.prevX, b.x, b.gy, BULLET.sweepPad,
@@ -630,7 +649,7 @@ export class CombatSystem {
     }
     if (p.state === "grab") p.releaseGrab(GRAB.breakCooldown);
     const slot = p.playerSlot ?? 1;
-    const partner = this.game.coop
+    const partner = this.game.coop && !this.game.duel
       ? this.getPlayers().find((pl) => pl && pl !== p && pl.alive)
       : null;
     const isTeamSuper = Boolean(
@@ -675,14 +694,15 @@ export class CombatSystem {
     const effRadius = isTeamSuper ? 960 : SUPER.radius * p.scaleF;
     const effDepth = isTeamSuper ? 260 : SUPER.depth * p.scaleF;
     const dmgMul = isTeamSuper ? COOP.teamSuperDmgMul : 1;
-    for (const e of this.world.enemies) {
+    const superTargets = this.getOpponents(p);
+    for (const e of superTargets) {
       if (!e.alive) continue;
       const dx = e.x - p.x;
       if (Math.abs(dx) > effRadius || Math.abs(e.y - p.y) > effDepth) continue;
       if (e.z > SUPER.maxTargetZ * e.scaleF) continue;
       e.invul = 0; // the storm respects no block
       if (!e.vulnerable) continue; // ...but grounded knockdowns stay safe
-      const dmg = Math.round(SUPER.damage * p.power * dmgMul);
+      const dmg = Math.round(SUPER.damage * p.power * dmgMul * (this.game.duel ? 0.65 : 1));
       const z = e.z;
       const killed = e.applyHit(dmg, Math.sign(dx) || 1, SUPER.knockback, true);
       this.recordDamage(e, dmg, p);
@@ -697,6 +717,14 @@ export class CombatSystem {
   onKill(t, attacker = null) {
     this.emit({ type: "kill", target: t, attacker });
     const game = this.game;
+    if (game.duel && t?.isPlayer) {
+      game.shake = 14;
+      game.zoomPunch = 18;
+      game.koSlowMo = 26;
+      this.fx.particles("burst", t.x, t.y - 40, true);
+      this.fx.sound("koSlowMo", true);
+      return;
+    }
     if (game.stats) {
       game.stats.kos++;
       if (attacker?.playerSlot === 2) game.stats.p2Kos = (game.stats.p2Kos ?? 0) + 1;
@@ -755,7 +783,7 @@ export class CombatSystem {
 
     let best = null;
     let bestDist = Infinity;
-    for (const e of this.world.enemies) {
+    for (const e of this.getOpponents(p)) {
       if (!e || !e.alive || e.state !== "down" || e.z > 6 || e.otgHit) continue;
       const dx = Math.abs(e.x - p.x);
       const dy = Math.abs(e.y - p.y);
@@ -794,11 +822,11 @@ export class CombatSystem {
     this.fx.particles("dust", best.x, best.y, 8);
     this.fx.particles("crack", best.x, best.y, 0.9);
     this.fx.popup(best.x, best.y - 48 * best.scaleF, `${tr("stompPopup")} -${dmg}`, 0xffe14a, 16);
-    this.fx.sound("heavyHit");
+    this.fx.sound("stompThud");
     this.world.hitstop = HIT.hitstopHeavy;
     this.game.shake = Math.max(this.game.shake ?? 0, 5);
     this.addSuper(STOMP.superGain, p);
-    this.bumpCombo();
+    this.bumpCombo("stomp");
     this.addScore(STOMP.score);
     if (killed) this.onKill(best, p);
     return true;
@@ -812,10 +840,10 @@ export class CombatSystem {
 
     let best = null;
     let bestDist = Infinity;
-    for (const e of this.world.enemies) {
+    for (const e of this.getOpponents(p)) {
       if (!e || !e.alive || e.z > 0 || e.grabCd > 0 || e.grabbedBy) continue;
       if (e.state !== "idle" && e.state !== "walk") continue;
-      if (e.archetype === "shielder" && e.facing === -dir) continue;
+      if ((e.archetype === "shielder" || e.weapon?.def?.shield) && e.facing === -dir) continue;
       const dx = (e.x - p.x) * dir;
       const maxX = GRAB.triggerDistX * Math.max(p.scaleF, e.scaleF);
       const maxY = GRAB.triggerDistY * Math.min(p.scaleF, e.scaleF);
@@ -890,7 +918,7 @@ export class CombatSystem {
     this.world.hitstop = isFinal ? HIT.hitstopHeavy : HIT.hitstopPunch;
 
     this.addSuper(isFinal ? SUPER.gainHeavy : SUPER.gainPunch, p);
-    this.bumpCombo();
+    this.bumpCombo("knee");
     if (isFinal && this.game.stats) this.game.stats.finishers++;
     this.addScore(isFinal ? SCORE.finisher : SCORE.punch);
     if (killed) this.onKill(e, p);
@@ -936,7 +964,7 @@ export class CombatSystem {
     this.world.hitstop = HIT.hitstopHeavy;
 
     this.addSuper(SUPER.gainHeavy, p);
-    this.bumpCombo();
+    this.bumpCombo("grabThrow");
     if (this.game.stats) this.game.stats.finishers++;
     this.addScore(SCORE.finisher);
     if (killed) this.onKill(e, p);
@@ -970,7 +998,7 @@ export class CombatSystem {
         this.fx.sound("bowling");
         this.fx.particles("puff", other.x, other.y - 42 * other.scaleF);
         this.addSuper(SUPER.gainHeavy, owner);
-        this.bumpCombo();
+        this.bumpCombo("bowling");
         this.addScore(SCORE.kick);
         if (killed) this.onKill(other, owner);
       }
@@ -1035,7 +1063,7 @@ export class CombatSystem {
       const hit = atk.getActiveHit();
       if (!hit) continue;
 
-      const targets = atk.isPlayer ? enemies : players;
+      const targets = this.getOpponents(atk);
       let landed = null;
       for (const t of targets) {
         if (t && this.inReach(atk, hit, t)) {
@@ -1088,7 +1116,7 @@ export class CombatSystem {
     this.game.zoomPunch = Math.max(this.game.zoomPunch ?? 0, 7);
     this.game.shake = Math.max(this.game.shake ?? 0, 6);
     this.addSuper(PARRY.superGain, t);
-    this.bumpCombo();
+    this.bumpCombo("parry");
     this.addScore(SCORE.parry);
     if (this.game.stats) this.game.stats.parries++;
     this.fx.spark(x, y, true, 0x7ef3ff);
@@ -1114,8 +1142,8 @@ export class CombatSystem {
   }
 
   landHit(atk, hit, t) {
-    // Hard friendly-fire invariant: co-op players can NEVER damage, stun, or knock down each other
-    if (atk?.isPlayer && t?.isPlayer) return;
+    // Hard friendly-fire invariant in Co-op/Story: players NEVER hurt each other (only 1v1 Duel allows PvP)
+    if (!this.game?.duel && atk?.isPlayer && t?.isPlayer) return;
     const hitX = (atk.x + t.x) / 2;
     const hitY = t.y - 42 * t.scaleF;
 
@@ -1195,13 +1223,14 @@ export class CombatSystem {
         this.fx.particles("crack", t.x, t.y, 1.0);
         this.game.shake = Math.max(this.game.shake ?? 0, brokeGuard ? 10 : 7);
       }
-      const hitSfx = wKind === "stick" ? "woodHit"
+      const hitSfx = isHomerun ? "homerunCrack"
+        : wKind === "stick" ? "woodHit"
         : wKind === "bottle" ? "bottleHit"
-        : wKind === "brick" ? "crateBreak"
+        : wKind === "brick" ? "stoneImpact"
         : wKind === "lid" ? "clang"
         : isFinisher ? "comboFinisher"
         : (hit.kind === "kick" || atk.boss ? "heavyHit" : "hit");
-      this.fx.sound(hitSfx);
+      this.fx.sound(hitSfx, brokeGuard);
       this.world.hitstop = hit.kind === "punch" && !guardBreak ? HIT.hitstopPunch : HIT.hitstopHeavy;
       if (isFinisher) {
         this.game.zoomPunch = Math.max(this.game.zoomPunch ?? 0, 5);
@@ -1221,7 +1250,9 @@ export class CombatSystem {
       // a block is a stalemate: it doesn't feed combo, score or the super meter
       if (!blocked) {
         this.addSuper(hit.kind === "punch" ? SUPER.gainPunch : SUPER.gainHeavy, atk);
-        this.bumpCombo();
+        const moveTag = isHomerun ? "homerun"
+          : (hit.weapon ? `w_${hit.weapon.kind}` : (atk.airKick ? "airKick" : hit.kind));
+        this.bumpCombo(moveTag);
         if (isFinisher && this.game.stats) this.game.stats.finishers++;
         this.addScore(isFinisher ? SCORE.finisher : hit.kind === "kick" ? SCORE.kick : SCORE.punch);
       }

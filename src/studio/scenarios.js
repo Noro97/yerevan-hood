@@ -1723,14 +1723,14 @@ export const SCENARIOS = [
   {
     id: "modes.night-cascade",
     group: "Modes",
-    title: "Night Cascade bonus arena locks to illuminated Cascade plaza with coffee & brick",
+    title: "Yerevan Courtyard arena locks to illuminated pink-tuff yard with Pulpulak, Besedka, coffee & brick",
     frames: 24,
     setup(s) {
       s.scene.cascade = true;
       s.scene.mutators = ["rain"];
-      s.scene.bg.setCascadeMode(true);
+      s.scene.bg.setYardMode(true);
       s.scene.bg.setForceRain(true);
-      s.scene.floorTop = 452;
+      s.scene.floorTop = 418;
       s.scene.floorBottom = 532;
       s.scene.lockZone({ minX: 0, maxX: 960, spawnX: 320 }, { placePlayer: true });
       s.scene.spawnPickup(420, 482, "coffee");
@@ -1738,14 +1738,59 @@ export const SCENARIOS = [
     },
     onFrame(s, f) {
       if (f === 20) {
-        s.memo.cascadeVisible = s.scene.bg.cascadeBackdrop.visible;
+        s.memo.yardVisible = s.scene.bg.yardBackdrop.visible;
         s.memo.rainAlpha = s.scene.bg.rainAlpha;
       }
     },
     check(t, s) {
-      t.ok(s.memo.cascadeVisible, "Night Cascade res:2 backdrop active");
-      t.ok(s.memo.rainAlpha > 0.3, "Always Rain mutator drives rain streaks in Cascade");
-      t.equal(s.scene.getObstacles().length, 0, "Kond Lada obstacles excluded from Cascade plaza");
+      t.ok(s.memo.yardVisible, "Yerevan Courtyard native backdrop active");
+      t.ok(s.memo.rainAlpha > 0.3, "Always Rain mutator drives rain streaks in Yerevan Courtyard");
+      t.equal(s.scene.getObstacles().length, 0, "Kond Lada obstacles excluded from Yerevan Courtyard");
+    },
+  },
+  {
+    id: "modes.duel-pvp",
+    group: "Modes",
+    title: "1v1 Courtyard Duel enables PvP damage between P1 & P2 with Best-of-3 scoreboard and Style Rank HUD",
+    frames: 32,
+    input: [{ at: 3, press: ["KeyJ"] }],
+    setup(s) {
+      s.scene.duel = true;
+      s.scene.game.duel = true;
+      s.scene.bg.setYardMode(true);
+      s.scene.floorTop = 418;
+      s.scene.floorBottom = 532;
+      const p2 = s.scene.enableCoop();
+      s.setPlayer({ x: 380, y: 476, facing: 1 });
+      p2.x = 418;
+      p2.y = 476;
+      p2.facing = -1;
+      s.memo.p2 = p2;
+    },
+    onFrame(s, f) {
+      if (f === 14) {
+        s.memo.p2Hp = s.memo.p2.hp;
+        s.memo.duelHudVis = s.scene.hud.duelHudGroup.visible;
+        s.memo.yardVis = s.scene.bg.yardBackdrop.visible;
+        // Let P2 recover and punch P1 back via P2 channel
+        s.memo.p2.invul = 0;
+        s.memo.p2.state = "idle";
+        s.memo.p2.cooldown = 0;
+        s.player.invul = 0;
+        s.scene.app.input.p2.justPressed.add("KeyJ");
+        s.scene.app.input.p2.keys.add("KeyJ");
+      } else if (f === 15) {
+        s.scene.app.input.p2.keys.delete("KeyJ");
+      } else if (f === 28) {
+        s.memo.p1Hp = s.player.hp;
+      }
+    },
+    check(t, s) {
+      t.ok(s.memo.p2Hp < s.memo.p2.maxHp, "P1 punch dealt PvP damage to P2 in 1v1 Duel");
+      t.ok(s.memo.p1Hp < s.player.maxHp, "P2 counter-punch dealt PvP damage to P1 in 1v1 Duel");
+      t.ok(s.memo.duelHudVis, "1v1 Duel scoreboard + round pips rendered in HUD");
+      t.ok(s.memo.yardVis, "1v1 Duel takes place in the Yerevan Courtyard arena");
+      t.equal(s.scene.getObstacles().length, 0, "1v1 Courtyard Duel has no Kond Lada obstacles");
     },
   },
 ];

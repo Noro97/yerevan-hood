@@ -101,6 +101,42 @@ export const BGM_TRACKS = {
     ],
     dudukBright: 1.35,
   },
+  // Atmospheric Yerevan Night Courtyard groove (Survival & 1v1 Duel): deep warm synth bass,
+  // lyrical Hijaz Armenian duduk phrases, and crisp dhol street groove.
+  yard: {
+    stepMs: 130,
+    bass: [
+      98, 0, 98, 0, 116.5, 0, 98, 0, 130.8, 0, 116.5, 0, 98, 0, 87.3, 98,
+      98, 0, 98, 116.5, 130.8, 0, 146.8, 0, 130.8, 0, 116.5, 0, 98, 0, 87.3, 0,
+    ],
+    duduk: [
+      [392, 3], 0, 0, [440, 2], 0, [466.2, 3], 0, 0,
+      [523.3, 2], 0, [466.2, 2], 0, [440, 2], 0, [392, 2], 0,
+      [349.2, 3], 0, 0, [392, 2], 0, [440, 2], 0, [466.2, 2],
+      0, [523.3, 2], 0, [466.2, 2], 0, [392, 3], 0, 0,
+    ],
+    drone: [
+      [98, 16], 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+      [87.3, 8], 0, 0, 0, 0, 0, 0, 0, [98, 8], 0, 0, 0, 0, 0, 0, 0,
+    ],
+    kick: [
+      1, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 1, 0,
+      1, 0, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0, 0, 0, 1, 0,
+    ],
+    snare: [
+      0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1,
+      0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1, 0,
+    ],
+    tom: [
+      0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,
+      0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1,
+    ],
+    hat: [
+      1, 0, 1, 0, 1, 0, 1, 1, 1, 0, 1, 0, 1, 0, 1, 1,
+      1, 0, 1, 0, 1, 0, 1, 1, 1, 0, 1, 0, 1, 1, 1, 1,
+    ],
+    dudukBright: 0.92,
+  },
 };
 
 export class SoundManager {
@@ -944,6 +980,46 @@ export class SoundManager {
     src.connect(bp).connect(env).connect(this.master);
     src.start(now);
     src.stop(now + dur + 0.02);
+  }
+
+  /** Heavy volcanic tuff brick crunch + crumbling stone pebbles (Tuff Brick melee/throw & Guard Break). */
+  stoneImpact(guardBreak = false) {
+    const a = this.liveCtx();
+    if (!a) return;
+    const now = a.currentTime;
+    // Deep low rocky thud
+    this.blip(guardBreak ? 145 : 120, 42, 0.16, "triangle", guardBreak ? 0.34 : 0.28, this.master, now);
+    // Crisp gritty tuff shatter noise bursts
+    this.noise(0.14, guardBreak ? 0.28 : 0.22, 950, this.master, "bandpass", now);
+    this.noise(0.18, 0.16, 2200, this.master, "highpass", now + 0.03);
+    if (guardBreak) {
+      // Metallic lid ring shattering open under the tuff stone
+      this.blip(780, 310, 0.14, "sawtooth", 0.14, this.master, now + 0.01);
+      this.blip(1420, 520, 0.11, "triangle", 0.12, this.master, now + 0.025);
+    }
+  }
+
+  /** Crisp wooden bat homerun crack + rising air-launch whistle swoosh. */
+  homerunCrack() {
+    const a = this.liveCtx();
+    if (!a) return;
+    const now = a.currentTime;
+    // Sharp wooden sweet-spot crack
+    this.blip(540, 175, 0.09, "triangle", 0.32, this.master, now);
+    this.blip(1180, 420, 0.06, "square", 0.16, this.master, now);
+    this.noise(0.08, 0.24, 1650, this.master, "bandpass", now);
+    // Rising cartoon-arcade launch whistle
+    this.blip(340, 980, 0.22, "sine", 0.14, this.master, now + 0.045);
+  }
+
+  /** Deep pavement sub-bass heel impact thud for Ground Stomp (OTG). */
+  stompThud() {
+    const a = this.liveCtx();
+    if (!a) return;
+    const now = a.currentTime;
+    this.blip(135, 36, 0.17, "sine", 0.36, this.master, now);
+    this.blip(220, 68, 0.1, "triangle", 0.2, this.master, now);
+    this.noise(0.09, 0.18, 620, this.master, "lowpass", now);
   }
 }
 

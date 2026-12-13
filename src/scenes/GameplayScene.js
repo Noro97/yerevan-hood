@@ -5,9 +5,9 @@ import { W, H, WORLD_W, BASE_SPEED, WEAPONS, STORY, CHAPTERS, chapterOf, zoneFor
 import { BOSS_SPECIAL, BOSS_PHASE2, PERKS, HERO_IDS, COOP, MUTATOR_IDS, MUTATORS, computeMutatorScoreMul, getDifficulty, getHero } from "../data/combat.js";
 import { sfx } from "../core/SoundManager.js";
 import { rng } from "../core/Random.js";
-import { loadProgress, recordRun, recordBossRush, recordCascade, unlockChapter, unlockAchievement } from "../core/progress.js";
+import { loadProgress, recordRun, recordBossRush, recordCascade, recordDuelWin, unlockChapter, unlockAchievement } from "../core/progress.js";
 import { getAchievement } from "../core/achievements.js";
-import { t, bossLabel, perkInfo, achievementInfo, setLang, onLangChange } from "../core/i18n.js";
+import { t, bossLabel, perkInfo, heroInfo, heroBark, achievementInfo, setLang, onLangChange } from "../core/i18n.js";
 import { GameModel, computeRunRank, rollPerkOffers } from "../models/GameModel.js";
 import { FighterModel, assignAttackSlots, nearestAlivePlayer } from "../models/FighterModel.js";
 import { CrateModel } from "../models/CrateModel.js";
@@ -43,16 +43,18 @@ const ENTITY_KINDS = {
 };
 
 export class GameplayScene extends Scene {
-  /** @param {{ studio?: boolean, startChapter?: number, difficulty?: string, bossRush?: boolean, coop?: boolean, hero?: string, training?: boolean, cascade?: boolean, mutators?: string[] }} options studio: no story or wave progression */
-  constructor({ studio = false, startChapter = 1, difficulty = null, bossRush = false, coop = false, hero = "davo", training = false, cascade = false, mutators = [] } = {}) {
+  /** @param {{ studio?: boolean, startChapter?: number, difficulty?: string, bossRush?: boolean, coop?: boolean, hero?: string, hero2?: string, training?: boolean, cascade?: boolean, duel?: boolean, mutators?: string[] }} options studio: no story or wave progression */
+  constructor({ studio = false, startChapter = 1, difficulty = null, bossRush = false, coop = false, hero = "davo", hero2 = "davo", training = false, cascade = false, duel = false, mutators = [] } = {}) {
     super();
     this.studio = studio;
     this.bossRush = Boolean(bossRush);
-    this.coop = Boolean(coop);
+    this.duel = Boolean(duel);
+    this.coop = Boolean(coop || duel);
     this.training = Boolean(training);
     this.cascade = Boolean(cascade);
     this.mutators = Array.isArray(mutators) ? [...new Set(mutators.filter((id) => MUTATOR_IDS.includes(id)))] : [];
     this.heroId = HERO_IDS.includes(hero) ? hero : "davo";
+    this.hero2Id = HERO_IDS.includes(hero2) ? hero2 : "davo";
     this.startChapter = Math.max(1, Math.min(3, startChapter));
     this.difficulty = studio ? (difficulty ?? "normal") : (difficulty ?? loadProgress().difficulty);
     this.trainingIdleTimer = 0;
@@ -118,13 +120,13 @@ export class GameplayScene extends Scene {
           sfx.voiceKiai(1.0);
           this.bg?.triggerCatSpook?.(this.playerModel?.x ?? 0);
           this.bg?.triggerPigeons?.(this.playerModel?.x ?? 0);
-        } else if (name === "gunshot" || name === "binKick" || name === "crateBreak" || name === "heavyHit") {
+        } else if (name === "gunshot" || name === "binKick" || name === "crateBreak" || name === "heavyHit" || name === "stoneImpact" || name === "homerunCrack" || name === "stompThud") {
           this.bg?.triggerCatSpook?.(this.playerModel?.x ?? 0);
           this.bg?.triggerPigeons?.(this.playerModel?.x ?? 0);
         }
-        if (name === "heavyHit" || name === "comboFinisher" || name === "grabThrow" || name === "bowling" || name === "binKick" || name === "sizzle" || name === "waterJet" || name === "gunshot" || name === "hurt") {
+        if (name === "heavyHit" || name === "comboFinisher" || name === "grabThrow" || name === "bowling" || name === "binKick" || name === "sizzle" || name === "waterJet" || name === "gunshot" || name === "hurt" || name === "stompThud" || name === "stoneImpact") {
           this.app?.remotePad?.rumble(1);
-        } else if (name === "ko" || name === "koSlowMo" || name === "super" || name === "enrageRoar" || name === "parry") {
+        } else if (name === "ko" || name === "koSlowMo" || name === "super" || name === "enrageRoar" || name === "parry" || name === "homerunCrack") {
           this.app?.remotePad?.rumble(2);
         }
       },
@@ -137,6 +139,7 @@ export class GameplayScene extends Scene {
       teamSuper: () => {
         this.bg?.triggerSkyFlash?.(0xff7852, 0.72, 34);
         this.app?.remotePad?.rumble(2, "all");
+        this.showHeroBark("player2", "super");
       },
     });
     this.combat.onEvent = (ev) => this.handleCombatEvent(ev);
@@ -251,7 +254,7 @@ export class GameplayScene extends Scene {
       }
       this.wasPadCount = nextCount;
       // Seamless mid-fight Drop-In: connecting Phone 2 during a solo run drops red-tracksuit P2 straight into Kond Street!
-      if (info.p2?.isPhoneConnected && !this.coop && !this.player2Model && !this.studio && !this.bossRush && !this.training) {
+      if (info.p2?.isPhoneConnected && !this.coop && !this.player2Model && !this.studio && !this.bossRush && !this.training && !this.duel) {
         this.dropInCoop();
       }
       if (this.paused) this.renderPauseOverlay(true);
@@ -393,8 +396,9 @@ export class GameplayScene extends Scene {
     this.throws = [];
     this.throwViews.clear();
 
+    const yardArena = this.cascade || this.duel;
     this.bg.buildProps(this.actors);
-    if (this.cascade) {
+    if (yardArena) {
       this.hydrants = [];
       this.bg.buildHydrants(this.actors, []);
     } else {
@@ -402,7 +406,7 @@ export class GameplayScene extends Scene {
       this.hydrants = getHydrantZones(level.hydrants);
       this.bg.buildHydrants(this.actors, this.hydrants);
     }
-    this.bg.setCascadeMode?.(this.cascade);
+    this.bg.setYardMode?.(yardArena);
     this.bg.setForceRain?.(this.mutators.includes("rain"));
     // Fresh particle pool (old one died with the actors layer)
     this.particles = new ParticleSystem(this.actors);
@@ -463,12 +467,12 @@ export class GameplayScene extends Scene {
     this.players = [this.playerModel];
 
     if (this.coop) {
-      const h2 = getHero("davo");
+      const h2 = getHero(this.hero2Id);
       this.player2Model = new FighterModel({
         x: 248,
         y: 486,
         isPlayer: true,
-        heroId: "davo",
+        heroId: this.hero2Id,
         scale: h2.scale,
         hp: h2.hp + bonusHp,
         speed: BASE_SPEED * h2.speedMul,
@@ -500,9 +504,9 @@ export class GameplayScene extends Scene {
     return this.game.zoneMaxX ?? WORLD_W;
   }
 
-  /** World-space solid obstacle footprints derived live from level.props (empty in Night Cascade). */
+  /** World-space solid obstacle footprints derived live from level.props (empty in Courtyard Arena). */
   getObstacles() {
-    return this.cascade ? [] : getPropObstacles(level.props);
+    return (this.cascade || this.duel) ? [] : getPropObstacles(level.props);
   }
 
   /** Keeps spawned entities (crates, pickups, enemies) out of solid prop footprints. */
@@ -546,18 +550,20 @@ export class GameplayScene extends Scene {
   }
 
   startGame() {
-    this.floorTop = this.cascade ? 452 : level.floor.top;
-    this.floorBottom = this.cascade ? 532 : level.floor.bottom;
+    const yardArena = this.cascade || this.duel;
+    this.floorTop = yardArena ? 418 : level.floor.top;
+    this.floorBottom = yardArena ? 532 : level.floor.bottom;
     this.clearWorld();
     this.spawnPlayer();
 
     this.game.reset(this.difficulty);
     this.game.bossRush = this.bossRush;
     this.game.cascade = this.cascade;
+    this.game.duel = this.duel;
     this.game.mutators = [...this.mutators];
     this.game.coop = this.coop;
     this.lastRunMeta = null;
-    if (this.cascade) {
+    if (yardArena) {
       this.lockZone({ minX: 0, maxX: W, spawnX: 320 }, { placePlayer: true });
     } else {
       this.lockZone(zoneForChapter(this.bossRush ? 1 : this.startChapter), { placePlayer: true });
@@ -577,11 +583,13 @@ export class GameplayScene extends Scene {
     this.overlay.hide();
     this.hud?.setObjective("");
     this.hud?.setEdgeIndicators(0, 0);
-    this.setChapterMood(this.cascade ? 2 : (this.bossRush ? 1 : this.startChapter));
+    this.setChapterMood(yardArena ? 2 : (this.bossRush ? 1 : this.startChapter));
     sfx.setMusicPaused(false);
 
     if (this.training) {
       this.startTrainingYard();
+    } else if (this.duel) {
+      this.beginDuelRound(1);
     } else if (this.cascade) {
       this.beginCascadeWave(1);
     } else if (this.bossRush) {
@@ -625,10 +633,12 @@ export class GameplayScene extends Scene {
   /** Empty street, player only, no waves: the studio sets up each scenario from here. */
   startStudio() {
     this.coop = false;
+    this.duel = false;
     this.training = false;
     this.cascade = false;
     this.mutators = [];
     this.heroId = "davo";
+    this.hero2Id = "davo";
     this.trainingDummy = null;
     this.trainingGunner = null;
     this.trainingIdleTimer = 0;
@@ -784,16 +794,128 @@ export class GameplayScene extends Scene {
     return bossNameFor(n);
   }
 
-  /** Starts an endless escalating survival wave on the illuminated Yerevan Night Cascade plaza. */
+  /** Displays a non-blocking localized hero portrait bark in HUD (Davo, Hayk, Vardan, or P2). */
+  showHeroBark(heroKey = "davo", kind = "start", duration = 125) {
+    if (this.studio) return;
+    const text = heroBark(heroKey, kind);
+    if (!text) return;
+    const portrait = heroKey === "player2" ? "player2" : (getHero(heroKey).portraitKey ?? "davo");
+    const name = heroKey === "player2" ? `P2 · ${t("p2Name")}` : heroInfo(heroKey).name;
+    this.hud?.showBark?.(portrait, name, text, duration);
+  }
+
+  /** Starts a Best-of-3 1v1 Courtyard Duel round between P1 and Crimson P2. */
+  beginDuelRound(round = 1) {
+    this.game.duelRound = round;
+    this.game.duelTimer = 3600; // 60 seconds at 60fps
+    this.game.duelRoundEndTimer = 0;
+    this.game.duelDropTimer = 420;
+    for (const kind of ["bullet", "throw", "crate", "pickup"]) this.despawnAll(kind);
+    this.clearAllEnemies();
+
+    const resetFighter = (pm, x, y, facing) => {
+      if (!pm) return;
+      pm.releaseGrab(0);
+      pm.clearPendingActions();
+      pm.resetSprint();
+      pm.setWeapon(null);
+      pm.hp = pm.maxHp;
+      pm.x = x;
+      pm.y = y;
+      pm.z = 0;
+      pm.vz = 0;
+      pm.vx = 0;
+      pm.vy = 0;
+      pm.kbX = 0;
+      pm.facing = facing;
+      pm.state = "idle";
+      pm.invul = 20;
+      pm.deadTimer = 0;
+      pm.downTimer = 0;
+      pm.hurtTimer = 0;
+      pm.cooldown = 0;
+      pm.flash = 0;
+      pm.blockFlash = 0;
+      pm.rollTimer = 0;
+      pm.rollCd = 0;
+      pm.grabCd = 0;
+      pm.otgHit = false;
+      pm.chain = 0;
+      pm.chainWindow = 0;
+      pm.removed = false;
+      pm.coopDown = false;
+    };
+    resetFighter(this.playerModel, 265, 476, 1);
+    resetFighter(this.player2Model, 695, 476, -1);
+    // Fighting-game style 30% Super carryover between rounds
+    if (round > 1) {
+      this.game.super = Math.round((this.game.super ?? 0) * 0.3);
+      this.game.super2 = Math.round((this.game.super2 ?? 0) * 0.3);
+    }
+    this.game.buffs.speed = 0;
+    this.game.buffs.rage = 0;
+    this.game.buffs2.speed = 0;
+    this.game.buffs2.rage = 0;
+
+    // Drop a neutral center-courtyard pickup to spark opening scrambles
+    const duelPool = ["brick", "stick", "lid", "bottle", "coffee"];
+    const dropKind = duelPool[(round - 1 + Math.floor(rng.next() * duelPool.length)) % duelPool.length];
+    this.spawnPickup(W / 2, 476, dropKind);
+
+    if (!this.studio) sfx.startMusic("yard");
+    this.game.mode = "banner";
+    this.game.bannerTimer = 70;
+    const isFinal = this.game.duelWins1 >= 1 && this.game.duelWins2 >= 1;
+    const title = isFinal ? t("duelFinalRound") : t("duelRound", { n: round });
+    this.hud.showBannerText(title, t("duelSub"), isFinal);
+    sfx.wave();
+  }
+
+  /** Resolves a finished 1v1 Duel round and advances either to next round or Match Results. */
+  resolveDuelRound(winnerSlot) {
+    if (this.game.duelRoundEndTimer > 0) return;
+    if (winnerSlot === 1) this.game.duelWins1++;
+    else if (winnerSlot === 2) this.game.duelWins2++;
+    this.game.duelRoundEndTimer = 95;
+    const label = winnerSlot === 1 ? t("duelP1Wins") : (winnerSlot === 2 ? t("duelP2Wins") : t("duelDraw"));
+    const color = winnerSlot === 1 ? 0xffe14a : (winnerSlot === 2 ? 0xff6a5e : 0xc9a0ff);
+    this.spawnPopup(W / 2, 260, label, color, 26);
+  }
+
+  showDuelResult(winnerSlot) {
+    this.game.mode = "victory";
+    this.game.duelWinner = winnerSlot;
+    const saved = this.studio ? { duelStats: { p1Wins: 0, p2Wins: 0 } } : recordDuelWin(winnerSlot);
+    if (winnerSlot === 1) this.showHeroBark(this.heroId, "super", 140);
+    else if (winnerSlot === 2) this.showHeroBark("player2", "super", 140);
+    this.lastRunMeta = {
+      duel: true,
+      duelWinner: winnerSlot,
+      duelWins1: this.game.duelWins1,
+      duelWins2: this.game.duelWins2,
+      duelStats: saved.duelStats,
+      heroId: this.heroId,
+      hero2Id: this.hero2Id,
+      stats: { ...this.game.stats },
+    };
+    this.overlay.showDuelResult(this.lastRunMeta, {
+      focusIndex: 0,
+      onRematch: () => this.startGame(),
+      onTitle: () => this.returnToTitle(),
+    });
+  }
+
+  /** Starts an endless escalating survival wave in the illuminated Yerevan Courtyard arena. */
   beginCascadeWave(n) {
     this.game.wave = n;
     this.waveDamageTaken = 0;
     this.setChapterMood(2);
     const isBoss = n % 3 === 0;
-    if (!this.studio) sfx.startMusic(isBoss ? "boss" : 2);
+    if (!this.studio) sfx.startMusic(isBoss ? "boss" : "yard");
     if (n % 2 === 1) {
-      this.spawnPickup(480 + (n % 4 === 1 ? -75 : 75), 482, n % 4 === 1 ? "brick" : "coffee");
+      this.spawnPickup(480 + (n % 4 === 1 ? -75 : 75), 474, n % 4 === 1 ? "brick" : "coffee");
     }
+    if (n === 1) this.showHeroBark(this.heroId, "start", 125);
     this.game.mode = "banner";
     this.game.bannerTimer = 80;
     const bossIndex = Math.floor(n / 3) - 1;
@@ -806,7 +928,7 @@ export class GameplayScene extends Scene {
   }
 
   fillSpawnQueue(n) {
-    if (this.training) return;
+    if (this.training || this.duel) return;
     const opts = { coop: this.coop, doubleBoss: this.mutators.includes("doubleBoss") };
     const extraCrate = this.mutators.includes("weaponsOnly") ? 1 : 0;
     if (this.game.cascade) {
@@ -1607,7 +1729,7 @@ export class GameplayScene extends Scene {
         }
 
         // Co-op teammate downed state & proximity revive (~1.5s standing beside fallen partner)
-        if (this.coop && this.players.length > 1) {
+        if (this.coop && !this.duel && this.players.length > 1) {
           const aliveTeammates = this.players.filter((p) => p.alive);
           for (const pm of this.players) {
             if (!pm.alive && !pm.coopDown && aliveTeammates.length > 0) {
@@ -1785,6 +1907,8 @@ export class GameplayScene extends Scene {
         else {
           this.game.combo = 0;
           this.game.styleTier = 0;
+          this.game.styleMoves?.clear?.();
+          this.game.styleRank = "D";
         }
 
         this.combat.updatePickups(simDt);
@@ -1871,8 +1995,50 @@ export class GameplayScene extends Scene {
           }
         }
 
+        // 1v1 Courtyard Duel round loop (60s clock, periodic center item drops, Best-of-3 rounds)
+        if (this.duel && this.game.mode === "playing") {
+          const p1 = this.playerModel;
+          const p2 = this.player2Model;
+          if (this.game.duelRoundEndTimer > 0) {
+            this.game.duelRoundEndTimer -= dt;
+            if (this.game.duelRoundEndTimer <= 0) {
+              const target = this.game.duelTargetWins ?? 2;
+              if (this.game.duelWins1 >= target) {
+                this.showDuelResult(1);
+              } else if (this.game.duelWins2 >= target) {
+                this.showDuelResult(2);
+              } else {
+                this.beginDuelRound(this.game.duelRound + 1);
+              }
+            }
+          } else {
+            this.game.duelTimer = Math.max(0, this.game.duelTimer - simDt);
+            this.game.duelDropTimer -= simDt;
+            if (this.game.duelDropTimer <= 0 && this.pickups.length < 2) {
+              this.game.duelDropTimer = 540;
+              const pool = ["brick", "stick", "lid", "bottle", "coffee"];
+              const kind = pool[Math.floor(rng.next() * pool.length) % pool.length];
+              const dx = W / 2 + (rng.next() - 0.5) * 260;
+              const dy = this.floorTop + 26 + rng.next() * (this.floorBottom - this.floorTop - 52);
+              this.spawnPickup(dx, dy, kind);
+              this.particles.ring(dx, dy, { color: 0xffe14a, scale: 1.5, life: 14, flat: true });
+            }
+            if (p1 && !p1.alive && p2 && !p2.alive) {
+              this.resolveDuelRound(0);
+            } else if (p1 && !p1.alive) {
+              this.resolveDuelRound(2);
+            } else if (p2 && !p2.alive) {
+              this.resolveDuelRound(1);
+            } else if (this.game.duelTimer <= 0) {
+              const r1 = p1 ? p1.hp / Math.max(1, p1.maxHp) : 0;
+              const r2 = p2 ? p2.hp / Math.max(1, p2.maxHp) : 0;
+              this.resolveDuelRound(r1 > r2 ? 1 : (r2 > r1 ? 2 : 0));
+            }
+          }
+        }
+
         const anyAlivePlayer = this.players.some((p) => p && p.alive);
-        const waveDefeated = !this.studio && !this.training && !this.game.advancingZone && this.game.mode === "playing" && this.game.spawnQueue.length === 0
+        const waveDefeated = !this.studio && !this.training && !this.duel && !this.game.advancingZone && this.game.mode === "playing" && this.game.spawnQueue.length === 0
           && this.enemies.length === 0 && anyAlivePlayer;
         const pendingMedal = waveDefeated ? this.pickups.find((p) => p.type === "medal") ?? null : null;
         if (this.training) {
@@ -1898,7 +2064,7 @@ export class GameplayScene extends Scene {
           }
         }
 
-        if (this.players.length > 0 && !anyAlivePlayer && this.game.mode !== "gameover") {
+        if (!this.duel && this.players.length > 0 && !anyAlivePlayer && this.game.mode !== "gameover") {
           this.game.deathTimer += dt;
           if (this.game.deathTimer > 70) {
             this.showGameOver();
