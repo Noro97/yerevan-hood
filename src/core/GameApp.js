@@ -27,7 +27,7 @@ export class GameApp {
     }
   }
 
-  async init() {
+  async init({ onProgress = null, immediateHide = false } = {}) {
     await this.pixiApp.init({
       width: W,
       height: H,
@@ -37,10 +37,22 @@ export class GameApp {
       resolution: Math.min(globalThis.devicePixelRatio || 1, 2),
     });
 
-    await textureManager.init();
+    await textureManager.init(onProgress);
 
-    document.getElementById("loading")?.remove();
     document.getElementById("game")?.appendChild(this.pixiApp.canvas);
+    const loadingEl = document.getElementById("loading");
+    if (loadingEl) {
+      if (immediateHide) {
+        loadingEl.remove();
+      } else {
+        loadingEl.classList.add("ready");
+        const cleanup = () => {
+          if (loadingEl.isConnected) loadingEl.remove();
+        };
+        loadingEl.addEventListener("transitionend", cleanup, { once: true });
+        setTimeout(cleanup, 360);
+      }
+    }
 
     this.input = new InputManager();
     this.scenes = new SceneManager(this);

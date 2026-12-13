@@ -1,6 +1,6 @@
 // Yerevan Hood Service Worker — enables standalone PWA installation and offline
 // fallback without breaking live updates, Studio saves, or WebRTC phone signaling.
-const CACHE_NAME = "yerevan-hood-v7";
+const CACHE_NAME = "yerevan-hood-v8";
 const CORE_SHELL = [
   "./",
   "./index.html",
@@ -8,6 +8,7 @@ const CORE_SHELL = [
   "./assets/icons/icon-192.png",
   "./assets/icons/icon-512.png",
   "./assets/icons/apple-touch-icon.png",
+  "./assets/textures/ui/logo.png",
   "./assets/textures/manifest.json",
 ];
 

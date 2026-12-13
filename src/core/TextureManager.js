@@ -31,22 +31,33 @@ class TextureManager {
    * Loads every texture in the manifest. Rejects with one message naming every texture that is
    * missing from the manifest or failed to load, instead of failing on the first broken file.
    */
-  async init() {
-    if (this.initialized) return;
+  async init(onProgress = null) {
+    if (this.initialized) {
+      onProgress?.(1, 1, "ready");
+      return;
+    }
 
     const res = await fetch(MANIFEST_URL);
     if (!res.ok) throw new Error(`Texture manifest ${MANIFEST_URL}: HTTP ${res.status}`);
     this.manifest = await res.json();
     const keys = Object.keys(this.manifest);
+    const total = Math.max(1, keys.length);
+    let loaded = 0;
+    onProgress?.(0, total, "manifest");
 
     const results = await Promise.allSettled(keys.map(async (key) => {
       const info = this.manifest[key];
       const url = `./${info.png}`;
-      const tex = await Assets.load(info.res ? { src: url, data: { resolution: info.res } } : url);
-      tex.defaultAnchor = { x: info.anchorX, y: info.anchorY };
-      tex.pad = info.pad ?? 0;
-      if (info.content) tex.content = info.content;
-      return [key, tex];
+      try {
+        const tex = await Assets.load(info.res ? { src: url, data: { resolution: info.res } } : url);
+        tex.defaultAnchor = { x: info.anchorX, y: info.anchorY };
+        tex.pad = info.pad ?? 0;
+        if (info.content) tex.content = info.content;
+        return [key, tex];
+      } finally {
+        loaded++;
+        onProgress?.(loaded, total, key);
+      }
     }));
     const failed = keys.filter((_, i) => results[i].status === "rejected");
     const texMap = Object.fromEntries(results.filter((r) => r.status === "fulfilled").map((r) => r.value));
