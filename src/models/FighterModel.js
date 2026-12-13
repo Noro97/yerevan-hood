@@ -47,6 +47,7 @@ export class FighterModel {
     this.cooldown = 0;
     this.hurtTimer = 0;
     this.downTimer = 0;
+    this.otgHit = false;
     this.riseTimer = 0;
     this.deadTimer = 0;
     this.flash = 0;
@@ -442,6 +443,7 @@ export class FighterModel {
     if (knockdown) {
       this.state = "down";
       this.downTimer = 0;
+      this.otgHit = false;
       this.vz = 5;
       this.z = Math.max(this.z, 0.01);
       this.kbX = dir * kb * 1.3;
@@ -815,6 +817,7 @@ export class FighterModel {
         if (!airborne && this.downTimer > 42) {
           this.state = "rise";
           this.riseTimer = 0;
+          this.otgHit = false;
         }
         break;
       }

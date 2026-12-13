@@ -1,7 +1,7 @@
 import {
-  ATTACKS, WEAPONS, GRAB, COMBAT_DEPTH_BAND, PROJECTILE_DEPTH_BAND, HIT, KNOCKDOWN, COMBO_WINDOW,
+  ATTACKS, WEAPONS, STOMP, HOMERUN, GRAB, COMBAT_DEPTH_BAND, PROJECTILE_DEPTH_BAND, HIT, KNOCKDOWN, COMBO_WINDOW,
   SCORE, STYLE, PARRY, PERKS, PERK_IDS, BIN, MANGAL, HYDRANT, SUPER, BULLET, THROW, LOOT_TABLE, DROPS, PICKUP_EFFECTS,
-  BOSS_SPECIAL, BOSS_PHASE2, getDifficulty, getHero,
+  BOSS_SPECIAL, BOSS_PHASE2, COOP, getDifficulty, getHero, computeMutatorScoreMul,
 } from "../data/combat.js";
 import { BulletModel } from "../models/BulletModel.js";
 import { WORLD_W } from "../core/Constants.js";
@@ -67,7 +67,7 @@ export class CombatSystem {
   }
 
   addScore(points) {
-    const mul = this.difficultyDef().scoreMul;
+    const mul = this.difficultyDef().scoreMul * computeMutatorScoreMul(this.game?.mutators);
     this.game.score += mul === 1 ? points : Math.round(points * mul);
   }
 
@@ -120,10 +120,15 @@ export class CombatSystem {
     this.fx.sound("voiceMilestone", tier);
   }
 
-  recordDamage(target, dmg) {
+  recordDamage(target, dmg, attacker = null) {
     if (!this.game.stats || dmg <= 0) return;
-    if (target?.isPlayer) this.game.stats.damageTaken += dmg;
-    else this.game.stats.damageDealt += dmg;
+    if (target?.isPlayer) {
+      this.game.stats.damageTaken += dmg;
+    } else {
+      this.game.stats.damageDealt += dmg;
+      if (attacker?.playerSlot === 2) this.game.stats.p2Damage = (this.game.stats.p2Damage ?? 0) + dmg;
+      else this.game.stats.p1Damage = (this.game.stats.p1Damage ?? 0) + dmg;
+    }
   }
 
   addSuper(amount, pm = this.world.playerModel) {
@@ -281,16 +286,20 @@ export class CombatSystem {
             this.emit({ type: "parry", source: "throw", weapon: th.type, target: t });
             continue;
           }
-          const blocked = this.tryBlock(t, dir);
+          const guardBreak = Boolean(wDef?.shieldBreak);
+          const wouldBlock = (t.archetype === "shielder" || Boolean(t.weapon?.def?.shield)) && t.facing === -dir && t.state !== "down";
+          const brokeGuard = guardBreak && wouldBlock;
+          const blocked = guardBreak ? false : this.tryBlock(t, dir);
           const dmg = blocked ? Math.max(1, Math.round(rawDmg * HIT.blockDamageMul)) : rawDmg;
           const wantsKd = !blocked && th.type !== "pistol";
           const kd = wantsKd && !(t.boss && rng.next() < KNOCKDOWN.bossResist);
           const z = t.z;
           const killed = t.applyHit(dmg, dir, blocked ? HIT.blockKnockback : THROW.knockback, kd);
-          this.recordDamage(t, dmg);
+          const atkOwner = th.owner ?? (fromPlayer ? playerModel : null);
+          this.recordDamage(t, dmg, atkOwner);
           this.emit({
             type: blocked ? "block" : "hit", source: "throw", weapon: th.type, fromPlayer,
-            attacker: th.owner ?? (fromPlayer ? playerModel : null), target: t, dmg, z, knockdown: kd, killed,
+            attacker: atkOwner, target: t, dmg, z, knockdown: kd, guardBreak: brokeGuard, killed,
           });
           if (blocked) {
             this.markBlocked(t);
@@ -298,13 +307,24 @@ export class CombatSystem {
             this.fx.popup(t.x, t.y - 75 * t.scaleF, `-${dmg} ${tr("clang")}`, 0xb9c2cc, 13);
             this.fx.sound("clang");
           } else {
-            this.fx.popup(t.x, t.y - 75 * t.scaleF, `-${dmg}`, fromPlayer ? 0xffe7b0 : 0xff6a5e);
-            this.fx.spark(th.x, th.ry, true, th.type === "bottle" ? 0x9fe8d8 : 0xffb347);
-            this.fx.sound(th.type === "bottle" ? "glassBreak" : "heavyHit");
-            if (fromPlayer) this.registerRangedHit(th.owner ?? playerModel);
+            this.fx.popup(
+              t.x, t.y - 75 * t.scaleF,
+              brokeGuard ? `${tr("guardBreakPopup")} -${dmg}` : `-${dmg}`,
+              brokeGuard ? 0xffe14a : (fromPlayer ? 0xffe7b0 : 0xff6a5e),
+              brokeGuard ? 17 : 15,
+            );
+            this.fx.spark(th.x, th.ry, true, th.type === "bottle" ? 0x9fe8d8 : (th.type === "brick" ? 0xe09884 : 0xffb347));
+            this.fx.sound(th.type === "bottle" ? "glassBreak" : (th.type === "brick" ? "crateBreak" : "heavyHit"));
+            if (th.type === "brick") {
+              this.fx.particles("stone", t.x, t.y - 36 * t.scaleF);
+              this.fx.particles("crack", t.x, t.y, 1.0);
+              this.game.shake = Math.max(this.game.shake ?? 0, brokeGuard ? 10 : 7);
+              this.world.hitstop = HIT.hitstopHeavy;
+            }
+            if (fromPlayer) this.registerRangedHit(atkOwner);
           }
           if (fromPlayer) {
-            if (killed) this.onKill(t);
+            if (killed) this.onKill(t, atkOwner);
           } else if (killed) {
             this.game.shake = 12;
           }
@@ -351,10 +371,12 @@ export class CombatSystem {
       if (stopped) {
         this.world.despawn("throw", th);
         if (!fromPlayer || (WEAPONS[th.type] && WEAPONS[th.type].shatter)) {
-          // bottles (and enemy throws) shatter on impact/landing
-          this.fx.spark(th.x, th.gy - 18, true, 0x9fe8d8);
-          this.fx.particles("glass", th.x, th.gy - 18);
-          if (th.life <= 0) this.fx.sound("glassBreak");
+          // bottles & tuff bricks shatter on impact/landing
+          const isBrick = th.type === "brick";
+          this.fx.spark(th.x, th.gy - 18, true, isBrick ? 0xe09884 : 0x9fe8d8);
+          this.fx.particles(isBrick ? "stone" : "glass", th.x, th.gy - 18);
+          if (isBrick) this.fx.particles("crack", th.x, th.gy, 0.85);
+          if (th.life <= 0) this.fx.sound(isBrick ? "crateBreak" : "glassBreak");
         } else {
           this.world.spawnPickup(th.x, th.gy, th.type, th.meta);
         }
@@ -419,7 +441,8 @@ export class CombatSystem {
           const dmg = blocked ? BULLET.blockedDamage : b.dmg;
           const z = t.z;
           const killed = t.applyHit(dmg, bulletDir, blocked ? BULLET.blockedKnockback : BULLET.knockback);
-          this.recordDamage(t, dmg);
+          const bOwner = b.owner ?? (b.fromPlayer ? playerModel : null);
+          this.recordDamage(t, dmg, bOwner);
           this.emit({ type: blocked ? "block" : "hit", source: "bullet", fromPlayer: b.fromPlayer, target: t, dmg, z, killed });
           if (blocked) {
             this.markBlocked(t);
@@ -432,8 +455,8 @@ export class CombatSystem {
             this.fx.sound("heavyHit");
           }
           if (b.fromPlayer) {
-            if (!blocked) this.registerRangedHit(b.owner ?? playerModel);
-            if (killed) this.onKill(t);
+            if (!blocked) this.registerRangedHit(bOwner);
+            if (killed) this.onKill(t, bOwner);
           } else if (killed) {
             this.game.shake = 12;
           }
@@ -519,6 +542,12 @@ export class CombatSystem {
         buffs.rage = PICKUP_EFFECTS.rageBuff;
         this.fx.popup(px, py, tr("cognacPickup"), 0xffb347);
         break;
+      case "coffee":
+        this.addSuper(PICKUP_EFFECTS.coffeeSuperGain, pm);
+        this.fx.particles("ring", pm.x, pm.y - 30 * pm.scaleF, { color: 0xffe14a, scale: 1.5, life: 14 });
+        this.fx.popup(px, py, tr("coffeePickup"), 0xffe14a, 15);
+        sound = "coin";
+        break;
       case "coin":
         this.game.coins = (this.game.coins ?? 0) + 1;
         this.addScore(PICKUP_EFFECTS.coinScore);
@@ -532,7 +561,8 @@ export class CombatSystem {
       case "stick":
       case "bottle":
       case "pistol":
-      case "lid": {
+      case "lid":
+      case "brick": {
         if (pm.weapon || pm.state === "grab") return false;
         const def = WEAPONS[p.type];
         if (!def) return false;
@@ -578,6 +608,10 @@ export class CombatSystem {
   }
 
   lootRoll() {
+    if (this.game?.mutators?.includes("weaponsOnly")) {
+      const pool = ["stick", "bottle", "brick", "pistol", "lid"];
+      return pool[Math.floor(rng.next() * pool.length) % pool.length];
+    }
     const r = rng.next();
     return LOOT_TABLE.find(([limit]) => r < limit)[1];
   }
@@ -595,41 +629,79 @@ export class CombatSystem {
       p.hitDone = false;
     }
     if (p.state === "grab") p.releaseGrab(GRAB.breakCooldown);
+    const slot = p.playerSlot ?? 1;
+    const partner = this.game.coop
+      ? this.getPlayers().find((pl) => pl && pl !== p && pl.alive)
+      : null;
+    const isTeamSuper = Boolean(
+      partner
+      && (this.game.teamSuperWindow ?? 0) > 0
+      && this.game.teamSuperSlot !== slot
+      && Math.abs(partner.x - p.x) <= COOP.teamSuperDist,
+    );
+
     p.resetSprint();
     this.setSuper(p, 0);
     p.superSpin = SUPER.spin;
-    p.invul = Math.max(p.invul, SUPER.invul);
-    this.game.shake = SUPER.shake;
-    this.world.hitstop = SUPER.hitstop;
-    const supColor = getHero(p.heroId).superColor ?? 0xffe14a;
-    this.fx.popup(p.x, p.y - 120 * p.scaleF, tr("superShout"), supColor, 22);
-    this.fx.particles("burst", p.x, p.y - 40, true);
-    this.fx.particles("ring", p.x, p.y, { color: supColor, scale: 3.4, life: 18, flat: true });
+    p.invul = Math.max(p.invul, isTeamSuper ? SUPER.invul + 16 : SUPER.invul);
+    this.game.shake = isTeamSuper ? SUPER.shake + 6 : SUPER.shake;
+    this.world.hitstop = isTeamSuper ? SUPER.hitstop + 3 : SUPER.hitstop;
+
+    if (isTeamSuper) {
+      this.game.teamSuperWindow = 0;
+      this.game.teamSuperSlot = 0;
+      this.addScore(COOP.teamSuperBonusScore);
+      const midX = (p.x + partner.x) / 2;
+      const midY = (p.y + partner.y) / 2;
+      this.fx.popup(midX, midY - 134 * p.scaleF, tr("teamSuperShout"), 0xffe14a, 24);
+      this.fx.particles("burst", midX, midY - 40, true);
+      this.fx.particles("ring", p.x, p.y, { color: 0xffe14a, scale: 4.8, life: 22, flat: true });
+      this.fx.particles("ring", partner.x, partner.y, { color: 0xff5a52, scale: 4.8, life: 22, flat: true });
+      this.fx.particles("crack", midX, midY, 1.6);
+      this.fx.teamSuper?.();
+    } else {
+      if (this.game.coop) {
+        this.game.teamSuperWindow = COOP.teamSuperWindow;
+        this.game.teamSuperSlot = slot;
+      }
+      const supColor = p.playerSlot === 2 ? 0xff5a52 : (getHero(p.heroId).superColor ?? 0xffe14a);
+      this.fx.popup(p.x, p.y - 120 * p.scaleF, tr("superShout"), supColor, 22);
+      this.fx.particles("burst", p.x, p.y - 40, true);
+      this.fx.particles("ring", p.x, p.y, { color: supColor, scale: 3.4, life: 18, flat: true });
+    }
     this.fx.sound("super");
-    this.emit({ type: "super", attacker: p });
+    this.emit({ type: isTeamSuper ? "teamSuper" : "super", attacker: p });
+
+    const effRadius = isTeamSuper ? 960 : SUPER.radius * p.scaleF;
+    const effDepth = isTeamSuper ? 260 : SUPER.depth * p.scaleF;
+    const dmgMul = isTeamSuper ? COOP.teamSuperDmgMul : 1;
     for (const e of this.world.enemies) {
       if (!e.alive) continue;
       const dx = e.x - p.x;
-      if (Math.abs(dx) > SUPER.radius * p.scaleF || Math.abs(e.y - p.y) > SUPER.depth * p.scaleF) continue;
+      if (Math.abs(dx) > effRadius || Math.abs(e.y - p.y) > effDepth) continue;
       if (e.z > SUPER.maxTargetZ * e.scaleF) continue;
       e.invul = 0; // the storm respects no block
       if (!e.vulnerable) continue; // ...but grounded knockdowns stay safe
-      const dmg = Math.round(SUPER.damage * p.power);
+      const dmg = Math.round(SUPER.damage * p.power * dmgMul);
       const z = e.z;
       const killed = e.applyHit(dmg, Math.sign(dx) || 1, SUPER.knockback, true);
-      this.recordDamage(e, dmg);
-      this.emit({ type: "hit", source: "super", attacker: p, target: e, dmg, z, killed });
-      this.fx.popup(e.x, e.y - 75 * e.scaleF, `-${dmg}`, 0xffe14a);
+      this.recordDamage(e, dmg, p);
+      this.emit({ type: "hit", source: isTeamSuper ? "teamSuper" : "super", attacker: p, target: e, dmg, z, killed });
+      this.fx.popup(e.x, e.y - 75 * e.scaleF, `-${dmg}`, isTeamSuper ? 0xff8a52 : 0xffe14a, isTeamSuper ? 18 : 15);
       this.fx.particles("burst", e.x, e.y - 35 * e.scaleF);
-      if (killed) this.onKill(e);
+      if (killed) this.onKill(e, p);
     }
     return true;
   }
 
-  onKill(t) {
-    this.emit({ type: "kill", target: t });
+  onKill(t, attacker = null) {
+    this.emit({ type: "kill", target: t, attacker });
     const game = this.game;
-    if (game.stats) game.stats.kos++;
+    if (game.stats) {
+      game.stats.kos++;
+      if (attacker?.playerSlot === 2) game.stats.p2Kos = (game.stats.p2Kos ?? 0) + 1;
+      else game.stats.p1Kos = (game.stats.p1Kos ?? 0) + 1;
+    }
     this.addScore(SCORE.kill + game.wave * SCORE.killPerWave + (t.boss ? SCORE.bossKill : 0));
     game.shake = t.boss ? 14 : 7;
     this.fx.particles("burst", t.x, t.y - 40, t.boss);
@@ -644,6 +716,7 @@ export class CombatSystem {
     } else {
       this.fx.sound("ko");
     }
+    const coopDropBoost = game.coop ? COOP.foodBonusChance : 0;
     if (t.boss && game.wave === DROPS.medalWave && !game.endless && !game.bossRush) {
       this.world.spawnPickup(t.x, t.y, "medal");
     } else if (t.gunner) {
@@ -653,7 +726,7 @@ export class CombatSystem {
     } else if (t.archetype === "shielder") {
       t.setWeapon(null);
       this.world.spawnPickup(t.x, t.y, "lid");
-    } else if (rng.next() < Math.min(DROPS.max, DROPS.base + game.wave * DROPS.perWave) || t.boss) {
+    } else if (rng.next() < Math.min(DROPS.max + coopDropBoost, DROPS.base + coopDropBoost + game.wave * DROPS.perWave) || t.boss) {
       this.world.spawnPickup(t.x, t.y, this.lootRoll());
     }
   }
@@ -670,6 +743,65 @@ export class CombatSystem {
     } else {
       this.fx.sound("woodHit");
     }
+  }
+
+  /**
+   * Ground Stomp (OTG Kick): when pressing Kick near a downed grounded enemy, stomp them once
+   * per knockdown (`otgHit` prevents any infinite loop). Returns true if a stomp connected.
+   */
+  tryStomp(p = this.world.playerModel) {
+    if (!p || !p.alive || p.z > 0 || p.cooldown > 0) return false;
+    if (!["idle", "walk", "run"].includes(p.state)) return false;
+
+    let best = null;
+    let bestDist = Infinity;
+    for (const e of this.world.enemies) {
+      if (!e || !e.alive || e.state !== "down" || e.z > 6 || e.otgHit) continue;
+      const dx = Math.abs(e.x - p.x);
+      const dy = Math.abs(e.y - p.y);
+      const maxX = STOMP.rangeX * Math.max(p.scaleF, e.scaleF);
+      const maxY = STOMP.depth * Math.min(p.scaleF, e.scaleF);
+      if (dx <= maxX && dy <= maxY && dx < bestDist) {
+        best = e;
+        bestDist = dx;
+      }
+    }
+    if (!best) return false;
+
+    if (best.x !== p.x) p.facing = Math.sign(best.x - p.x);
+    p.beginAttack("kick");
+    p.hitDone = true; // Stomp resolves immediately instead of swinging at standing targets
+
+    best.otgHit = true;
+    const dmg = Math.max(1, Math.round(STOMP.dmg * p.power));
+    best.hp -= dmg;
+    best.flash = 8;
+    best.kbX = p.facing * STOMP.kb;
+    let killed = false;
+    if (best.hp <= 0) {
+      best.state = "dead";
+      best.deadTimer = 0;
+      killed = true;
+    } else {
+      best.downTimer = Math.min(best.downTimer, 24);
+    }
+    this.recordDamage(best, dmg, p);
+    this.emit({
+      type: "hit", source: "stomp", kind: "stomp", weapon: null,
+      attacker: p, target: best, dmg, z: 0, knockdown: false, killed,
+    });
+    this.fx.spark(best.x, best.y - 10, true, 0xffe14a);
+    this.fx.particles("dust", best.x, best.y, 8);
+    this.fx.particles("crack", best.x, best.y, 0.9);
+    this.fx.popup(best.x, best.y - 48 * best.scaleF, `${tr("stompPopup")} -${dmg}`, 0xffe14a, 16);
+    this.fx.sound("heavyHit");
+    this.world.hitstop = HIT.hitstopHeavy;
+    this.game.shake = Math.max(this.game.shake ?? 0, 5);
+    this.addSuper(STOMP.superGain, p);
+    this.bumpCombo();
+    this.addScore(STOMP.score);
+    if (killed) this.onKill(best, p);
+    return true;
   }
 
   /** Streets of Rage auto-clinch: unarmed player walking/sprinting into a standing enemy locks a grab. */
@@ -743,7 +875,7 @@ export class CombatSystem {
     const dmg = Math.round(ATTACKS.knee.dmg * p.power);
     const z = e.z;
     const killed = e.applyHit(dmg, p.facing, isFinal ? ATTACKS.hook.kb : ATTACKS.knee.kb, isFinal, { keepGrab: !isFinal });
-    this.recordDamage(e, dmg);
+    this.recordDamage(e, dmg, p);
 
     this.emit({
       type: "hit", source: "grab", kind: "knee", weapon: null,
@@ -761,7 +893,7 @@ export class CombatSystem {
     this.bumpCombo();
     if (isFinal && this.game.stats) this.game.stats.finishers++;
     this.addScore(isFinal ? SCORE.finisher : SCORE.punch);
-    if (killed) this.onKill(e);
+    if (killed) this.onKill(e, p);
     return true;
   }
 
@@ -781,7 +913,7 @@ export class CombatSystem {
 
     p.releaseGrab(GRAB.breakCooldown);
     const killed = e.applyHit(dmg, dir, 0, true);
-    this.recordDamage(e, dmg);
+    this.recordDamage(e, dmg, p);
     e.vz = GRAB.throwArcVz;
     e.z = Math.max(e.z, 0.01);
     e.kbX = 0;
@@ -807,7 +939,7 @@ export class CombatSystem {
     this.bumpCombo();
     if (this.game.stats) this.game.stats.finishers++;
     this.addScore(SCORE.finisher);
-    if (killed) this.onKill(e);
+    if (killed) this.onKill(e, p);
     return true;
   }
 
@@ -828,7 +960,7 @@ export class CombatSystem {
         const kd = !(other.boss && rng.next() < KNOCKDOWN.bossResist);
         const z = other.z;
         const killed = other.applyHit(dmg, dir, 7, kd);
-        this.recordDamage(other, dmg);
+        this.recordDamage(other, dmg, owner);
         this.emit({
           type: "hit", source: "bowling", kind: "throw", weapon: null,
           attacker: owner, target: other, dmg, z, knockdown: kd, killed,
@@ -840,7 +972,7 @@ export class CombatSystem {
         this.addSuper(SUPER.gainHeavy, owner);
         this.bumpCombo();
         this.addScore(SCORE.kick);
-        if (killed) this.onKill(other);
+        if (killed) this.onKill(other, owner);
       }
     }
   }
@@ -1000,20 +1132,40 @@ export class CombatSystem {
 
     let kd = this.rollKnockdown(atk, hit, t);
 
-    // shielders or fighters equipped with a trash lid block frontal hits
+    // shielders or fighters equipped with a trash lid block frontal hits — unless shattered by a Tuff Brick!
     let dmg = hit.dmg;
-    const blocked = this.tryBlock(t, atk.facing);
+    const guardBreak = Boolean(hit.weapon?.def?.shieldBreak);
+    const wouldBlock = (t.archetype === "shielder" || Boolean(t.weapon?.def?.shield)) && t.facing === -atk.facing && t.state !== "down";
+    const brokeGuard = guardBreak && wouldBlock;
+    const blocked = guardBreak ? false : this.tryBlock(t, atk.facing);
     if (blocked) {
       dmg = Math.max(1, Math.round(dmg * HIT.blockDamageMul));
       kd = false;
+    } else if (guardBreak) {
+      kd = !(t.boss && rng.next() < KNOCKDOWN.bossResist);
     }
+
+    const isHomerun = Boolean(atk.isPlayer && !blocked && hit.kind === "hook" && hit.weapon?.kind === "stick");
+    if (isHomerun && (!t.boss || kd)) kd = true;
 
     const z = t.z;
     const killed = t.applyHit(dmg, atk.facing, blocked ? HIT.blockKnockback : hit.kb, kd);
-    this.recordDamage(t, dmg);
+    if (isHomerun && (!t.boss || kd)) {
+      // Wooden Bat Homerun: send the victim sailing across Kond Street as a bowling projectile!
+      if (!killed) t.state = "down";
+      t.downTimer = 0;
+      t.vz = HOMERUN.vz;
+      t.z = Math.max(t.z, 0.01);
+      t.kbX = 0;
+      t.thrownVx = atk.facing * HOMERUN.speed;
+      t.thrownByPlayer = true;
+      t.thrownOwner = atk;
+      t.thrownHitIds = new Set();
+    }
+    this.recordDamage(t, dmg, atk);
     this.emit({
       type: blocked ? "block" : "hit", source: "melee", kind: hit.kind, weapon: hit.weapon?.kind ?? null,
-      attacker: atk, target: t, dmg, z, knockdown: kd, killed,
+      attacker: atk, target: t, dmg, z, knockdown: kd, guardBreak: brokeGuard, homerun: isHomerun, killed,
     });
     const isFinisher = atk.isPlayer && !blocked && (hit.kind === "hook" || hit.kind === "blitz" || Boolean(atk.airKick));
     if (blocked) {
@@ -1023,20 +1175,34 @@ export class CombatSystem {
       this.fx.sound("clang");
       this.world.hitstop = HIT.hitstopBlocked;
     } else {
-      this.fx.spark(hitX, hitY, hit.kind !== "punch");
+      this.fx.spark(hitX, hitY, hit.kind !== "punch" || guardBreak);
       this.fx.popup(
-        t.x, t.y - 75 * t.scaleF, `-${dmg}`,
-        atk.isPlayer ? (isFinisher ? 0xffe14a : hit.kind === "punch" ? 0xffe7b0 : 0xffb347) : 0xff6a5e,
-        isFinisher ? 17 : 15,
+        t.x, t.y - 75 * t.scaleF,
+        brokeGuard ? `${tr("guardBreakPopup")} -${dmg}` : `-${dmg}`,
+        atk.isPlayer ? (isFinisher || brokeGuard ? 0xffe14a : hit.kind === "punch" ? 0xffe7b0 : 0xffb347) : 0xff6a5e,
+        isFinisher || brokeGuard ? 17 : 15,
       );
+      if (isHomerun) {
+        this.fx.popup(t.x, t.y - 104 * t.scaleF, tr("homerunPopup"), 0xffe14a, 19);
+        this.fx.particles("ring", hitX, hitY, { color: 0xffe14a, scale: 2.1, life: 15 });
+        this.addScore(HOMERUN.score);
+        this.game.zoomPunch = Math.max(this.game.zoomPunch ?? 0, 9);
+        this.game.shake = Math.max(this.game.shake ?? 0, 9);
+      }
       const wKind = hit.weapon?.kind;
+      if (wKind === "brick") {
+        this.fx.particles("stone", hitX, hitY);
+        this.fx.particles("crack", t.x, t.y, 1.0);
+        this.game.shake = Math.max(this.game.shake ?? 0, brokeGuard ? 10 : 7);
+      }
       const hitSfx = wKind === "stick" ? "woodHit"
         : wKind === "bottle" ? "bottleHit"
+        : wKind === "brick" ? "crateBreak"
         : wKind === "lid" ? "clang"
         : isFinisher ? "comboFinisher"
         : (hit.kind === "kick" || atk.boss ? "heavyHit" : "hit");
       this.fx.sound(hitSfx);
-      this.world.hitstop = hit.kind === "punch" ? HIT.hitstopPunch : HIT.hitstopHeavy;
+      this.world.hitstop = hit.kind === "punch" && !guardBreak ? HIT.hitstopPunch : HIT.hitstopHeavy;
       if (isFinisher) {
         this.game.zoomPunch = Math.max(this.game.zoomPunch ?? 0, 5);
         this.game.shake = Math.max(this.game.shake ?? 0, 6);
@@ -1059,7 +1225,7 @@ export class CombatSystem {
         if (isFinisher && this.game.stats) this.game.stats.finishers++;
         this.addScore(isFinisher ? SCORE.finisher : hit.kind === "kick" ? SCORE.kick : SCORE.punch);
       }
-      if (killed) this.onKill(t);
+      if (killed) this.onKill(t, atk);
     } else if (killed) {
       this.game.shake = 12;
     }
@@ -1162,7 +1328,7 @@ export class CombatSystem {
           const kd = !(e.boss && rng.next() < KNOCKDOWN.bossResist);
           const z = e.z;
           const killed = e.applyHit(dmg, dir, BIN.kb, kd);
-          this.recordDamage(e, dmg);
+          this.recordDamage(e, dmg, owner);
           this.emit({
             type: "hit", source: "bin", kind: "bin", weapon: null,
             attacker: owner, target: e, dmg, z, knockdown: kd, killed,
@@ -1174,7 +1340,7 @@ export class CombatSystem {
           this.addSuper(SUPER.gainHeavy, owner);
           this.bumpCombo();
           this.addScore(SCORE.binBowl);
-          if (killed) this.onKill(e);
+          if (killed) this.onKill(e, owner);
           bin.vx *= 0.84;
           bin.vz = Math.max(bin.vz, 2.0);
         }
@@ -1251,8 +1417,8 @@ export class CombatSystem {
     enemy.z = Math.max(enemy.z, 0.01);
     enemy.y = Math.min(floorTop + MANGAL.topBand + 10, enemy.y + 10);
 
-    this.recordDamage(enemy, dmg);
     const owner = enemy.thrownOwner ?? this.world.playerModel;
+    this.recordDamage(enemy, dmg, owner);
     this.addSuper(SUPER.gainHeavy, owner);
     this.bumpCombo();
     this.addScore(MANGAL.score);
@@ -1270,7 +1436,7 @@ export class CombatSystem {
       this.world.mangalDropped?.add(zone.id);
       this.world.spawnPickup(enemy.x, floorTop + MANGAL.topBand + 14, "shawarma");
     }
-    if (killed) this.onKill(enemy);
+    if (killed) this.onKill(enemy, owner);
     return true;
   }
 
@@ -1331,7 +1497,7 @@ export class CombatSystem {
         const killed = e.applyHit(dmg, dir, HYDRANT.kb, kd);
         e.vz = Math.max(e.vz, 4.6);
         e.z = Math.max(e.z, 0.01);
-        this.recordDamage(e, dmg);
+        this.recordDamage(e, dmg, owner);
         this.addSuper(SUPER.gainPunch, owner);
         this.bumpCombo();
         this.addScore(HYDRANT.score);
@@ -1339,7 +1505,7 @@ export class CombatSystem {
         this.fx.popup(e.x, e.y - 76 * e.scaleF, `-${dmg}`, 0x7ef3ff, 16);
         this.fx.particles("puff", e.x, e.y - 32 * e.scaleF);
         this.emit({ type: "hydrant", action: "hit", id: h.id, target: e, attacker: owner, dmg, knockdown: kd, killed });
-        if (killed) this.onKill(e);
+        if (killed) this.onKill(e, owner);
       }
     }
   }

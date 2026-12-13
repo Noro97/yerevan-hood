@@ -10,6 +10,7 @@
 :root {
   --pad-w: 100vw;
   --pad-h: 100dvh;
+  --pad-scale: 1;
 }
 
 html, body {
@@ -126,6 +127,37 @@ body.parry-glow .pad-stage {
   font-size: 11px;
   font-weight: 900;
   letter-spacing: 1px;
+  touch-action: manipulation;
+  cursor: pointer;
+}
+
+.slot-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.slot-opt {
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1.5px solid #594180;
+  background: #120b20;
+  color: #bbaecc;
+  font: 900 12px/1 system-ui, sans-serif;
+  letter-spacing: 1.2px;
+  touch-action: manipulation;
+}
+
+.slot-opt.p1.active {
+  border-color: #ffd98a;
+  background: rgba(34, 46, 86, 0.94);
+  color: #ffe8a6;
+}
+
+.slot-opt.p2.active {
+  border-color: #ff6a62;
+  background: rgba(128, 22, 28, 0.94);
+  color: #ffdcd8;
 }
 
 .player-badge.p1 {
@@ -361,8 +393,8 @@ body.parry-glow .pad-stage {
 /* ---------- Left 50%: Oversized Console Cross D-Pad / Analog Stick ---------- */
 .dpad-shell {
   position: relative;
-  width: min(calc(var(--pad-h) * 0.80), calc(var(--pad-w) * 0.44), 315px);
-  height: min(calc(var(--pad-h) * 0.80), calc(var(--pad-w) * 0.44), 315px);
+  width: calc(min(calc(var(--pad-h) * 0.80), calc(var(--pad-w) * 0.44), 315px) * var(--pad-scale));
+  height: calc(min(calc(var(--pad-h) * 0.80), calc(var(--pad-w) * 0.44), 315px) * var(--pad-scale));
   display: flex;
   align-items: center;
   justify-content: center;
@@ -454,9 +486,15 @@ body.parry-glow .pad-stage {
 /* ---------- Right 50%: Oversized 4-Button Diamond + Full-Thumb Chord Seams ---------- */
 .diamond {
   position: relative;
-  width: min(calc(var(--pad-h) * 0.80), calc(var(--pad-w) * 0.44), 324px);
-  height: min(calc(var(--pad-h) * 0.80), calc(var(--pad-w) * 0.44), 324px);
+  width: calc(min(calc(var(--pad-h) * 0.80), calc(var(--pad-w) * 0.44), 324px) * var(--pad-scale));
+  height: calc(min(calc(var(--pad-h) * 0.80), calc(var(--pad-w) * 0.44), 324px) * var(--pad-scale));
   pointer-events: none;
+}
+
+.diamond.grabbing .btn-left,
+.diamond.grabbing .btn-bottom {
+  border-color: #ffe875;
+  box-shadow: 0 7px 0 #4d2805, 0 0 22px rgba(255, 215, 90, 0.72), inset 0 2px 0 rgba(255, 255, 255, 0.3);
 }
 
 .face-btn {

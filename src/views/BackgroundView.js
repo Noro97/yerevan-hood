@@ -17,6 +17,11 @@ const ALLEY_CAT_SPOTS = [
   { x: 695, y: 374, facing: -1 },
   { x: 3960, y: 375, facing: 1 },
 ];
+const PIGEON_SPOTS = [
+  { x: 525, y: 394, facing: 1 }, { x: 544, y: 396, facing: -1 }, { x: 562, y: 393, facing: -1 },
+  { x: 1965, y: 394, facing: 1 }, { x: 1986, y: 396, facing: -1 }, { x: 2004, y: 393, facing: 1 },
+  { x: 3530, y: 394, facing: -1 }, { x: 3550, y: 396, facing: 1 }, { x: 3568, y: 393, facing: -1 },
+];
 const LIGHTMAP_DIV = 4; // 1/4 res world lightmap (1260×135), bilinearly upscaled smoothly across 5040×540
 const LAMP_BULB_Y = -178; // Measured sodium-vapor cobra-head lens center relative to anchor (res:2 190px lamp)
 
@@ -150,6 +155,47 @@ function makeAlleyCatNode() {
   tail.position.set(5, -4);
   root.addChild(tail, body);
   return { root, tail };
+}
+
+/** Plump Kond courtyard pigeon perched on sidewalks; flaps away diagonally when combat breaks out. */
+function makePigeonNode() {
+  const root = new Container();
+  const body = new Graphics();
+  body.ellipse(0, -4.5, 5.5, 3.6).fill(0x7c879c);
+  body.ellipse(-1, -5, 3.4, 2.2).fill(0x9ca7bd);
+  body.circle(4.5, -8.5, 2.6).fill(0x5e6980);
+  body.poly([6.5, -8.8, 9.2, -7.8, 6.5, -7.2]).fill(0xe4b054); // beak
+  body.poly([-4.5, -4, -9, -2.5, -6, -6.5]).fill(0x464e62); // tail feathers
+  body.moveTo(-1, -1).lineTo(-1, 1.5).moveTo(1.5, -1).lineTo(1.5, 1.5).stroke({ width: 1.1, color: 0xc86a5e });
+
+  const wing = new Graphics();
+  wing.moveTo(-2, -5.5).quadraticCurveTo(0, -14, 4, -7).quadraticCurveTo(-1, -7.5, -2, -5.5).fill(0x667288);
+  wing.visible = false;
+
+  root.addChild(body, wing);
+  return { root, body, wing };
+}
+
+/** Distant vintage Yerevan Lada silhouette cruising quietly behind Kond buildings along the boulevard. */
+function makePassingCarNode() {
+  const root = new Container();
+  const car = new Graphics();
+  // Classic boxy Zhiguli/Lada silhouette
+  car.roundRect(-24, -12, 48, 10, 2).fill({ color: 0x191224, alpha: 0.78 });
+  car.poly([-14, -12, -8, -20, 10, -20, 16, -12]).fill({ color: 0x1e162c, alpha: 0.82 });
+  // Faint cabin glass reflection
+  car.poly([-11, -13, -7, -18.5, 8, -18.5, 13, -13]).fill({ color: 0x5c537a, alpha: 0.34 });
+  // Wheels
+  car.circle(-13, -2, 4.2).fill(0x0b0712);
+  car.circle(13, -2, 4.2).fill(0x0b0712);
+  // Warm front headlight beam & crimson taillight
+  const lights = new Graphics();
+  lights.poly([23, -9, 76, -14, 76, 1, 23, -5]).fill({ color: 0xffe9a0, alpha: 0.14 });
+  lights.circle(24, -7.5, 2.2).fill({ color: 0xfff3c4, alpha: 0.85 });
+  lights.circle(-24, -8, 2.0).fill({ color: 0xff463a, alpha: 0.72 });
+  lights.blendMode = "add";
+  root.addChild(lights, car);
+  return { root, lights };
 }
 
 // Measured lit window patches in anchor-relative coords [dx, dy, w, h, color]
@@ -381,16 +427,24 @@ export class BackgroundView {
     this.wetReflections = [];
     this.rainSplashLayer = new Graphics();
     this.fences = new TilingSprite({ texture: tex.fences, width: WORLD_W, height: tex.fences.height });
+    this.passingCarLayer = new Container();
     this.alleyCatLayer = new Container();
+    this.pigeonLayer = new Container();
     this.groundShadow = new Graphics();
     this.buildingLayer = new Container();
     this.nightWindowLayer = new Container();
     this.nightWindowLayer.alpha = 0;
     this.smokeLayer = new Container();
     this.cables = new TilingSprite({ texture: tex.cables, width: WORLD_W, height: tex.cables.height });
+    this.cascadeBackdrop = tex.cascadeNight ? new Sprite(tex.cascadeNight) : new Container();
+    this.cascadeBackdrop.visible = false;
+    this.cascadeFx = new Graphics();
+    this.cascadeFx.blendMode = "add";
+    this.cascadeFx.visible = false;
     this.scenery.addChild(
-      this.street, this.wetAsphaltLayer, this.rainSplashLayer, this.fences, this.alleyCatLayer, this.groundShadow,
-      this.buildingLayer, this.nightWindowLayer, this.smokeLayer, this.cables,
+      this.street, this.wetAsphaltLayer, this.rainSplashLayer, this.fences, this.passingCarLayer,
+      this.alleyCatLayer, this.groundShadow, this.buildingLayer, this.nightWindowLayer,
+      this.smokeLayer, this.cables, this.pigeonLayer, this.cascadeBackdrop, this.cascadeFx,
     );
 
     // Pooled Yerevan Night Rain streaks (screen-space, zero per-frame allocations)
@@ -431,6 +485,43 @@ export class BackgroundView {
         phase: Math.random() * Math.PI * 2,
       };
     });
+
+    // Perched Kond courtyard pigeons (bob peacefully, scatter diagonally on loud combat)
+    this.pigeons = PIGEON_SPOTS.map((spot) => {
+      const node = makePigeonNode();
+      node.root.position.set(spot.x, spot.y);
+      node.root.scale.x = spot.facing;
+      this.pigeonLayer.addChild(node.root);
+      return {
+        ...node,
+        homeX: spot.x,
+        homeY: spot.y,
+        x: spot.x,
+        y: spot.y,
+        vx: 0,
+        vy: 0,
+        state: "idle", // "idle" | "fly" | "away"
+        timer: 0,
+        phase: Math.random() * Math.PI * 2,
+      };
+    });
+
+    // Subtle passing vintage Lada silhouette cruising along the distant avenue behind buildings
+    const carNode = makePassingCarNode();
+    carNode.root.visible = false;
+    this.passingCarLayer.addChild(carNode.root);
+    this.passingCar = {
+      ...carNode,
+      active: false,
+      x: -100,
+      y: 368,
+      vx: 2.2,
+      dir: 1,
+      cooldown: 160 + Math.random() * 180,
+    };
+
+    this.cascadeMode = false;
+    this.forceRain = false;
     this.hydrantNodes = new Map();
 
     // Post-world lighting layers (mounted above world+actors by GameplayScene so multiply
@@ -591,8 +682,43 @@ export class BackgroundView {
     this.sky.tint = preset.skyTint;
     this.far.tint = preset.farTint;
     this.mid.tint = preset.midTint;
-    this.starLayer.alpha = preset.starAlpha;
+    this.starLayer.alpha = this.cascadeMode ? 0.82 : preset.starAlpha;
     this.rebuildLightmap(chapter);
+  }
+
+  /** Forces atmospheric Yerevan rain regardless of chapter (used by the Always Rain run mutator). */
+  setForceRain(enabled = false) {
+    this.forceRain = Boolean(enabled);
+  }
+
+  /** Switches the entire stage between Kond Street and the illuminated Night Cascade bonus arena. */
+  setCascadeMode(enabled = false) {
+    const on = Boolean(enabled);
+    this.cascadeMode = on;
+    const kondVis = !on;
+    this.far.visible = kondVis;
+    this.mid.visible = kondVis;
+    this.street.visible = kondVis;
+    this.wetAsphaltLayer.visible = kondVis;
+    this.fences.visible = kondVis;
+    this.passingCarLayer.visible = kondVis;
+    this.alleyCatLayer.visible = kondVis;
+    this.pigeonLayer.visible = kondVis;
+    this.groundShadow.visible = kondVis;
+    this.buildingLayer.visible = kondVis;
+    this.nightWindowLayer.visible = kondVis;
+    this.smokeLayer.visible = kondVis;
+    this.cables.visible = kondVis;
+    this.fore.visible = kondVis;
+    this.lightmap.visible = kondVis;
+    this.lampGlowLayer.visible = kondVis;
+    for (const p of this.propsList) {
+      if (p.sprite && !p.sprite.destroyed) p.sprite.visible = kondVis;
+      if (p.carLights && !p.carLights.destroyed) p.carLights.visible = false;
+    }
+    this.cascadeBackdrop.visible = on;
+    this.cascadeFx.visible = on;
+    this.starLayer.alpha = on ? 0.82 : (CHAPTER_LIGHTING[this.chapter]?.starAlpha ?? 0);
   }
 
   destroy() {
@@ -859,6 +985,22 @@ export class BackgroundView {
     }
   }
 
+  /** Scatters nearby Kond courtyard pigeons diagonally into the sky on loud combat/hits. */
+  triggerPigeons(worldX) {
+    if (this.cascadeMode) return;
+    for (const pg of this.pigeons) {
+      if (pg.state !== "idle") continue;
+      if (Math.abs(pg.x - worldX) > 460) continue;
+      pg.state = "fly";
+      const dir = (pg.x >= worldX ? 1 : -1) * (Math.random() < 0.25 ? -1 : 1);
+      pg.vx = dir * (2.6 + Math.random() * 1.9);
+      pg.vy = -(3.0 + Math.random() * 1.6);
+      pg.root.scale.x = dir;
+      pg.wing.visible = true;
+      pg.timer = 95 + Math.random() * 25;
+    }
+  }
+
   /** Builds cast-iron curb fire hydrant display nodes inside the y-sorted actors layer. */
   buildHydrants(actors, hydrants = this.level.hydrants ?? []) {
     for (const node of this.hydrantNodes.values()) {
@@ -1041,8 +1183,8 @@ export class BackgroundView {
       }
     }
 
-    // Yerevan Night Rain streaks, asphalt splash rings & distant sheet lightning (Chapter 2 Night)
-    const targetRain = chapter === 2 ? 1 : 0;
+    // Yerevan Night Rain streaks, asphalt splash rings & distant sheet lightning (Chapter 2 Night or Always Rain mutator)
+    const targetRain = (chapter === 2 || this.forceRain) ? 1 : 0;
     this.rainAlpha += (targetRain - this.rainAlpha) * Math.min(1, 0.06 * dt);
     if (this.rainAlpha > 0.02 && !this.rainLayer.destroyed) {
       this.rainLayer.visible = true;
@@ -1119,6 +1261,89 @@ export class BackgroundView {
           c.vy = 0;
           c.root.visible = true;
         }
+      }
+    }
+
+    // Kond courtyard pigeons (idle sidewalk pecking + startled upward scatter)
+    if (!this.cascadeMode) {
+      for (const pg of this.pigeons) {
+        if (pg.root.destroyed) continue;
+        if (pg.state === "idle") {
+          pg.root.visible = true;
+          pg.root.alpha = 1;
+          pg.wing.visible = false;
+          const peck = Math.sin(this.animTime * 0.12 + pg.phase);
+          pg.root.position.set(pg.homeX, pg.homeY + (peck > 0.72 ? 1.2 : 0));
+          pg.body.rotation = peck > 0.72 ? 0.18 : 0;
+        } else if (pg.state === "fly") {
+          pg.x += pg.vx * dt;
+          pg.y += pg.vy * dt;
+          pg.vy *= Math.pow(0.992, dt);
+          pg.timer -= dt;
+          pg.root.position.set(pg.x, pg.y);
+          pg.body.rotation = -0.22;
+          pg.wing.visible = true;
+          pg.wing.scale.y = 0.25 + 0.95 * Math.sin(this.animTime * 0.85 + pg.phase);
+          pg.root.alpha = Math.max(0, Math.min(1, pg.timer / 26));
+          if (pg.timer <= 0) {
+            pg.state = "away";
+            pg.timer = 960;
+            pg.root.visible = false;
+          }
+        } else {
+          pg.timer -= dt;
+          if (pg.timer <= 0) {
+            pg.state = "idle";
+            pg.x = pg.homeX;
+            pg.y = pg.homeY;
+            pg.vx = 0;
+            pg.vy = 0;
+            pg.root.visible = true;
+          }
+        }
+      }
+
+      // Subtle distant passing vintage Lada along the back avenue
+      const pc = this.passingCar;
+      if (pc && !pc.root.destroyed) {
+        if (pc.active) {
+          pc.x += pc.vx * dt;
+          pc.root.position.set(pc.x, pc.y);
+          pc.lights.alpha = chapter === 2 ? 1.0 : (chapter === 3 ? 0.7 : 0.45);
+          if ((pc.dir > 0 && pc.x > this.camX + W + 160) || (pc.dir < 0 && pc.x < this.camX - 160)) {
+            pc.active = false;
+            pc.root.visible = false;
+            pc.cooldown = 320 + Math.random() * 380;
+          }
+        } else {
+          pc.cooldown -= dt;
+          if (pc.cooldown <= 0) {
+            pc.active = true;
+            pc.dir = Math.random() < 0.5 ? 1 : -1;
+            pc.x = pc.dir > 0 ? this.camX - 90 : this.camX + W + 90;
+            pc.vx = pc.dir * (2.1 + Math.random() * 1.1);
+            pc.root.scale.set(pc.dir * 0.72, 0.72);
+            pc.root.position.set(pc.x, pc.y);
+            pc.root.visible = true;
+          }
+        }
+      }
+    } else if (this.cascadeFx && !this.cascadeFx.destroyed) {
+      // Illuminated Night Cascade animated fountain water shimmer & silky feathered twin lamp halos
+      this.cascadeFx.clear();
+      const pulse = 0.84 + 0.16 * Math.sin(this.animTime * 0.08);
+      for (const lx of [195, 762]) {
+        this.cascadeFx.circle(lx, 404, 48).fill({ color: 0xffc668, alpha: 0.032 * pulse });
+        this.cascadeFx.circle(lx, 404, 30).fill({ color: 0xffd47e, alpha: 0.055 * pulse });
+        this.cascadeFx.circle(lx, 404, 16).fill({ color: 0xffe4a0, alpha: 0.085 * pulse });
+        this.cascadeFx.circle(lx, 404, 7).fill({ color: 0xfff4d0, alpha: 0.14 * pulse });
+      }
+      // Shimmering water jet sparkles across the illuminated Cascade fountain basin (x=378..582, y=428..452)
+      for (let i = 0; i < 6; i++) {
+        const fx = 398 + i * 33;
+        const ripple = 0.5 + 0.5 * Math.sin(this.animTime * 0.14 + i * 1.3);
+        this.cascadeFx.ellipse(fx, 444, 10 + ripple * 8, 2.2).fill({ color: 0xffe4a8, alpha: 0.22 * ripple });
+        this.cascadeFx.circle(fx, 434 - ripple * 7, 1.8).fill({ color: 0xd8f6ff, alpha: 0.32 * ripple });
       }
     }
 

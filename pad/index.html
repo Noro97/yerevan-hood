@@ -24,6 +24,10 @@
       <form id="room-form" class="room-card" autocomplete="off">
         <button type="button" id="room-close" class="room-close" aria-label="Close" hidden>✕</button>
         <h2 id="room-title">PHONE GAMEPAD</h2>
+        <div class="slot-switch" role="group" aria-label="Player slot">
+          <button type="button" id="slot-p1-btn" class="slot-opt p1 active">P1</button>
+          <button type="button" id="slot-p2-btn" class="slot-opt p2">P2</button>
+        </div>
         <button type="button" id="room-scan-btn" class="scan-btn">SCAN QR CODE</button>
         <div id="room-or" class="room-or">OR ENTER CODE MANUALLY</div>
         <p id="room-hint">Enter the 6-character code from the game screen</p>
@@ -34,7 +38,7 @@
 
     <!-- Slim Top Center Status, Live Game HUD & System Bar -->
     <header class="top-strip">
-      <span id="player-badge" class="player-badge p1">P1</span>
+      <button type="button" id="player-badge" class="player-badge p1" aria-label="Switch player slot">P1</button>
       <div id="conn-pill" class="conn-pill offline">
         <span class="led"></span>
         <span id="conn-text">OFFLINE</span>
@@ -114,6 +118,7 @@
       <button type="button" id="qr-btn" class="mini-btn qr-chip" hidden>QR</button>
       <button type="button" id="room-btn" class="mini-btn room-chip" hidden>#------</button>
       <button type="button" id="mode-btn" class="mini-btn"></button>
+      <button type="button" id="size-btn" class="mini-btn">M</button>
       <button type="button" id="lang-btn" class="mini-btn">ՀԱՅ</button>
       <button type="button" id="fs-btn" class="mini-btn" aria-label="Fullscreen">⛶</button>
     </footer>

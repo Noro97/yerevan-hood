@@ -1,6 +1,6 @@
 import { Container, Graphics, Sprite, Text } from "pixi.js";
 import { W, H, ARM_FONT } from "../core/Constants.js";
-import { COMBO_WINDOW, PICKUP_EFFECTS, STYLE, SUPER } from "../data/combat.js";
+import { COMBO_WINDOW, PICKUP_EFFECTS, STYLE, SUPER, getHero, computeMutatorScoreMul } from "../data/combat.js";
 import { formatSpeedrunTime } from "../models/GameModel.js";
 import { t, weaponLabel, bossLabel, difficultyName, heroInfo } from "../core/i18n.js";
 import { textureManager } from "../core/TextureManager.js";
@@ -451,6 +451,9 @@ export class HUDView extends Container {
     if (this.lastHero1 !== h1) {
       this.lastHero1 = h1;
       this.hudName.text = heroInfo(h1).name;
+      const pKey = getHero(h1).portraitKey ?? "davo";
+      const pTex = textureManager.textures.portraits?.[pKey] ?? textureManager.textures.portraits?.davo;
+      if (pTex) this.portraitSprite.texture = pTex;
     }
     const h2 = player2Model ? "player2" : null;
     if (this.lastHero2 !== h2) {
@@ -578,16 +581,27 @@ export class HUDView extends Container {
     const diffBadge = gameModel.difficulty && gameModel.difficulty !== "normal"
       ? ` · ${difficultyName(gameModel.difficulty)}`
       : "";
+    const mutMul = computeMutatorScoreMul(gameModel.mutators);
+    const mutBadge = mutMul > 1 ? ` · ×${mutMul.toFixed(2)}` : "";
     if (gameModel.bossRush) {
       this.hudScore.text = formatSpeedrunTime(gameModel.stats?.elapsedFrames ?? 0);
       this.hudScore.style.fill = 0xffe14a;
       const roundText = t("bossRushRound", { n: Math.max(1, gameModel.bossRushRound || 1) });
-      this.hudWave.text = `${roundText}${diffBadge}`;
+      this.hudWave.text = `${roundText}${diffBadge}${mutBadge}`;
+    } else if (gameModel.cascade) {
+      this.hudScore.text = String(gameModel.score);
+      this.hudScore.style.fill = 0xffe8a0;
+      const cText = t("cascadeShort", { n: Math.max(1, gameModel.wave || 1) });
+      this.hudWave.text = `${cText}${mutBadge}`;
     } else {
       this.hudScore.text = String(gameModel.score);
       this.hudScore.style.fill = 0xffffff;
       const waveText = gameModel.wave > 0 ? t("waveShort", { n: gameModel.wave }) : "";
-      this.hudWave.text = `${waveText}${diffBadge}`;
+      this.hudWave.text = `${waveText}${diffBadge}${mutBadge}`;
+    }
+    this.hudWave.scale.set(1);
+    if (this.hudWave.width > 152) {
+      this.hudWave.scale.set(152 / this.hudWave.width);
     }
 
     const w = playerModel?.weapon;

@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { InputManager } from "../../src/core/InputManager.js";
 import { codesToMask } from "../../src/core/padProtocol.js";
-import { GameModel } from "../../src/models/GameModel.js";
+import { GameModel, computeCoopMvp } from "../../src/models/GameModel.js";
+import { buildWaveQueue } from "../../src/data/enemies.js";
 import { FighterModel, assignAttackSlots, nearestAlivePlayer } from "../../src/models/FighterModel.js";
 import { PickupModel } from "../../src/models/PickupModel.js";
 import { BinModel } from "../../src/models/BinModel.js";
@@ -266,4 +267,59 @@ test("2P Co-op zero friendly-fire invariant holds across melee, grab, super, bul
   assert.equal(p1.hp, 100, "hydrant geyser never hits P1");
   assert.equal(p2.hp, 100, "hydrant geyser never hits P2");
   assert.ok(enemy.hp < enemyHpBeforeHyd, "hydrant geyser blasts enemy");
+});
+
+test("2P Co-op scales waves & boss HP, tracks P1 vs P2 MVP stats, and triggers Team Super (Kond Brothers)", () => {
+  const soloW3 = buildWaveQueue(3, { coop: false });
+  const coopW3 = buildWaveQueue(3, { coop: true });
+  assert.ok(coopW3.length > soloW3.length, "2P co-op spawns extra thugs per wave");
+  const soloBoss = soloW3.find((e) => e.boss);
+  const coopBoss = coopW3.find((e) => e.boss);
+  assert.ok(coopBoss.hp > soloBoss.hp, "2P co-op scales boss HP upward");
+
+  const game = new GameModel();
+  game.reset("normal");
+  game.coop = true;
+  game.super = 100;
+  game.super2 = 100;
+
+  const p1 = new FighterModel({ x: 300, y: 460, isPlayer: true, hp: 100 });
+  p1.playerSlot = 1;
+  const p2 = new FighterModel({ x: 360, y: 460, isPlayer: true, hp: 100 });
+  p2.playerSlot = 2;
+  const farEnemy = new FighterModel({ x: 740, y: 500, isPlayer: false, hp: 60 });
+  const events = [];
+  const world = {
+    game,
+    playerModel: p1,
+    players: [p1, p2],
+    enemies: [farEnemy],
+    crates: [],
+    bins: [],
+    hydrants: [],
+    pickups: [],
+    bullets: [],
+    throws: [],
+    hitstop: 0,
+    spawnPickup() {},
+    spawnBullet() {},
+    spawnThrow() {},
+    despawn() {},
+  };
+  const fx = { spark() {}, popup() {}, sound() {}, particles() {}, propHit() {}, teamSuper() {} };
+  const combat = new CombatSystem(world, fx);
+  combat.listener = (ev) => events.push(ev);
+
+  // P1 fires normal Super -> arms teamSuperWindow
+  assert.equal(combat.trySuper(p1), true);
+  assert.ok(game.teamSuperWindow > 0 && game.teamSuperSlot === 1);
+  assert.equal(farEnemy.hp, 60, "far enemy outside normal Super radius");
+
+  // P2 fires Super shortly after while standing near P1 -> escalates into full-screen TEAM SUPER!
+  assert.equal(combat.trySuper(p2), true);
+  assert.ok(events.some((e) => e.type === "teamSuper"), "second partner super triggers teamSuper event");
+  assert.equal(farEnemy.alive, false, "full-screen Team Super KOs far enemy across the screen");
+  assert.equal(game.stats.p2Kos, 1, "P2 credited with Team Super KO");
+  assert.ok(game.stats.p2Damage > 0 && game.stats.p1Damage === 0);
+  assert.equal(computeCoopMvp(game.stats), 2, "P2 named co-op MVP");
 });

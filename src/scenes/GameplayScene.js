@@ -2,10 +2,10 @@ import { Container, Graphics, ColorMatrixFilter } from "pixi.js";
 import { Scene } from "../core/Scene.js";
 import { ParticleSystem } from "../views/ParticleSystem.js";
 import { W, H, WORLD_W, BASE_SPEED, WEAPONS, STORY, CHAPTERS, chapterOf, zoneForChapter } from "../core/Constants.js";
-import { BOSS_SPECIAL, BOSS_PHASE2, PERKS, HERO_IDS, getDifficulty, getHero } from "../data/combat.js";
+import { BOSS_SPECIAL, BOSS_PHASE2, PERKS, HERO_IDS, COOP, MUTATOR_IDS, MUTATORS, computeMutatorScoreMul, getDifficulty, getHero } from "../data/combat.js";
 import { sfx } from "../core/SoundManager.js";
 import { rng } from "../core/Random.js";
-import { loadProgress, recordRun, recordBossRush, unlockChapter, unlockAchievement } from "../core/progress.js";
+import { loadProgress, recordRun, recordBossRush, recordCascade, unlockChapter, unlockAchievement } from "../core/progress.js";
 import { getAchievement } from "../core/achievements.js";
 import { t, bossLabel, perkInfo, achievementInfo, setLang, onLangChange } from "../core/i18n.js";
 import { GameModel, computeRunRank, rollPerkOffers } from "../models/GameModel.js";
@@ -15,7 +15,7 @@ import { BinModel } from "../models/BinModel.js";
 import { PickupModel } from "../models/PickupModel.js";
 import { BackgroundView } from "../views/BackgroundView.js";
 import level from "../data/level.js";
-import { ENEMY_ARCHETYPES, bossNameFor, buildWaveQueue, BOSS_RUSH_WAVES, bossRushWaveFor, buildBossRushQueue } from "../data/enemies.js";
+import { ENEMY_ARCHETYPES, bossNameFor, buildWaveQueue, buildCascadeQueue, BOSS_RUSH_WAVES, bossRushWaveFor, buildBossRushQueue } from "../data/enemies.js";
 import { FighterView } from "../views/FighterView.js";
 import { CrateView } from "../views/CrateView.js";
 import { BinView } from "../views/BinView.js";
@@ -43,13 +43,15 @@ const ENTITY_KINDS = {
 };
 
 export class GameplayScene extends Scene {
-  /** @param {{ studio?: boolean, startChapter?: number, difficulty?: string, bossRush?: boolean, coop?: boolean, hero?: string, training?: boolean }} options studio: no story or wave progression */
-  constructor({ studio = false, startChapter = 1, difficulty = null, bossRush = false, coop = false, hero = "davo", training = false } = {}) {
+  /** @param {{ studio?: boolean, startChapter?: number, difficulty?: string, bossRush?: boolean, coop?: boolean, hero?: string, training?: boolean, cascade?: boolean, mutators?: string[] }} options studio: no story or wave progression */
+  constructor({ studio = false, startChapter = 1, difficulty = null, bossRush = false, coop = false, hero = "davo", training = false, cascade = false, mutators = [] } = {}) {
     super();
     this.studio = studio;
     this.bossRush = Boolean(bossRush);
     this.coop = Boolean(coop);
     this.training = Boolean(training);
+    this.cascade = Boolean(cascade);
+    this.mutators = Array.isArray(mutators) ? [...new Set(mutators.filter((id) => MUTATOR_IDS.includes(id)))] : [];
     this.heroId = HERO_IDS.includes(hero) ? hero : "davo";
     this.startChapter = Math.max(1, Math.min(3, startChapter));
     this.difficulty = studio ? (difficulty ?? "normal") : (difficulty ?? loadProgress().difficulty);
@@ -111,11 +113,14 @@ export class GameplayScene extends Scene {
           sfx.voiceSuper();
           this.bg?.triggerSkyFlash(0xffe878, 0.58, 24);
           this.bg?.triggerCatSpook?.(this.playerModel?.x ?? 0);
+          this.bg?.triggerPigeons?.(this.playerModel?.x ?? 0);
         } else if (name === "comboFinisher") {
           sfx.voiceKiai(1.0);
           this.bg?.triggerCatSpook?.(this.playerModel?.x ?? 0);
-        } else if (name === "gunshot" || name === "binKick") {
+          this.bg?.triggerPigeons?.(this.playerModel?.x ?? 0);
+        } else if (name === "gunshot" || name === "binKick" || name === "crateBreak" || name === "heavyHit") {
           this.bg?.triggerCatSpook?.(this.playerModel?.x ?? 0);
+          this.bg?.triggerPigeons?.(this.playerModel?.x ?? 0);
         }
         if (name === "heavyHit" || name === "comboFinisher" || name === "grabThrow" || name === "bowling" || name === "binKick" || name === "sizzle" || name === "waterJet" || name === "gunshot" || name === "hurt") {
           this.app?.remotePad?.rumble(1);
@@ -129,6 +134,10 @@ export class GameplayScene extends Scene {
       },
       mangalFlare: () => this.bg?.triggerMangalFlare?.(),
       hydrantBurst: (_id, x) => this.bg?.triggerCatSpook?.(x),
+      teamSuper: () => {
+        this.bg?.triggerSkyFlash?.(0xff7852, 0.72, 34);
+        this.app?.remotePad?.rumble(2, "all");
+      },
     });
     this.combat.onEvent = (ev) => this.handleCombatEvent(ev);
   }
@@ -150,6 +159,9 @@ export class GameplayScene extends Scene {
     if (!ev) return;
     if (ev.type === "hit" && ev.target?.isPlayer && ev.dmg > 0) {
       this.waveDamageTaken += ev.dmg;
+    }
+    if (ev.type === "hit" && ev.attacker?.boss && (ev.kind === "charge" || ev.kind === "sweep") && ev.target) {
+      this.particles?.crack?.(ev.target.x, ev.target.y, 1.2);
     }
     if (this.studio || this.training) return;
     if (ev.type === "parry") this.grantAchievement("firstParry");
@@ -238,6 +250,10 @@ export class GameplayScene extends Scene {
         try { sfx.unlock(); sfx.coin(); } catch { /* ignore */ }
       }
       this.wasPadCount = nextCount;
+      // Seamless mid-fight Drop-In: connecting Phone 2 during a solo run drops red-tracksuit P2 straight into Kond Street!
+      if (info.p2?.isPhoneConnected && !this.coop && !this.player2Model && !this.studio && !this.bossRush && !this.training) {
+        this.dropInCoop();
+      }
       if (this.paused) this.renderPauseOverlay(true);
     }) ?? null;
     document.addEventListener("visibilitychange", this.onVisibility);
@@ -378,9 +394,16 @@ export class GameplayScene extends Scene {
     this.throwViews.clear();
 
     this.bg.buildProps(this.actors);
-    this.syncBinsFromLevel();
-    this.hydrants = getHydrantZones(level.hydrants);
-    this.bg.buildHydrants(this.actors, this.hydrants);
+    if (this.cascade) {
+      this.hydrants = [];
+      this.bg.buildHydrants(this.actors, []);
+    } else {
+      this.syncBinsFromLevel();
+      this.hydrants = getHydrantZones(level.hydrants);
+      this.bg.buildHydrants(this.actors, this.hydrants);
+    }
+    this.bg.setCascadeMode?.(this.cascade);
+    this.bg.setForceRain?.(this.mutators.includes("rain"));
     // Fresh particle pool (old one died with the actors layer)
     this.particles = new ParticleSystem(this.actors);
     this.popupLayer = new PopupLayer(this.fxTop ?? this.actors);
@@ -435,7 +458,7 @@ export class GameplayScene extends Scene {
     if (h1.powerMul !== 1) this.playerModel.basePower = h1.powerMul;
     this.playerModel.playerSlot = 1;
     this.playerModel.label = this.heroId === "davo" ? "Davo" : this.heroId;
-    this.playerView = new FighterView("player", true, h1.scale, "", this.coop ? { playerSlot: 1, coopTag: "P1" } : {});
+    this.playerView = new FighterView(h1.spriteKey ?? "player", true, h1.scale, "", this.coop ? { playerSlot: 1, coopTag: "P1" } : {});
     this.actors.addChild(this.playerView);
     this.players = [this.playerModel];
 
@@ -477,9 +500,9 @@ export class GameplayScene extends Scene {
     return this.game.zoneMaxX ?? WORLD_W;
   }
 
-  /** World-space solid obstacle footprints derived live from level.props (e.g. parked Ladas). */
+  /** World-space solid obstacle footprints derived live from level.props (empty in Night Cascade). */
   getObstacles() {
-    return getPropObstacles(level.props);
+    return this.cascade ? [] : getPropObstacles(level.props);
   }
 
   /** Keeps spawned entities (crates, pickups, enemies) out of solid prop footprints. */
@@ -523,14 +546,22 @@ export class GameplayScene extends Scene {
   }
 
   startGame() {
+    this.floorTop = this.cascade ? 452 : level.floor.top;
+    this.floorBottom = this.cascade ? 532 : level.floor.bottom;
     this.clearWorld();
     this.spawnPlayer();
 
     this.game.reset(this.difficulty);
     this.game.bossRush = this.bossRush;
+    this.game.cascade = this.cascade;
+    this.game.mutators = [...this.mutators];
     this.game.coop = this.coop;
     this.lastRunMeta = null;
-    this.lockZone(zoneForChapter(this.bossRush ? 1 : this.startChapter), { placePlayer: true });
+    if (this.cascade) {
+      this.lockZone({ minX: 0, maxX: W, spawnX: 320 }, { placePlayer: true });
+    } else {
+      this.lockZone(zoneForChapter(this.bossRush ? 1 : this.startChapter), { placePlayer: true });
+    }
     this.paused = false;
     this.skipHold = 0;
     this.walkDustTimer = 0;
@@ -546,11 +577,13 @@ export class GameplayScene extends Scene {
     this.overlay.hide();
     this.hud?.setObjective("");
     this.hud?.setEdgeIndicators(0, 0);
-    this.setChapterMood(this.bossRush ? 1 : this.startChapter);
+    this.setChapterMood(this.cascade ? 2 : (this.bossRush ? 1 : this.startChapter));
     sfx.setMusicPaused(false);
 
     if (this.training) {
       this.startTrainingYard();
+    } else if (this.cascade) {
+      this.beginCascadeWave(1);
     } else if (this.bossRush) {
       sfx.startMusic("boss");
       this.beginBossRushRound(1);
@@ -579,6 +612,8 @@ export class GameplayScene extends Scene {
     this.spawnPickup(335, 492, "stick");
     this.spawnPickup(280, 492, "pistol");
     this.spawnPickup(225, 492, "bottle");
+    this.spawnPickup(445, 492, "brick");
+    this.spawnPickup(175, 492, "coffee");
     if (!this.studio) {
       this.hud.showBannerText(t("trainingTitle"), t("trainingSub"), false);
       this.game.mode = "banner";
@@ -591,6 +626,8 @@ export class GameplayScene extends Scene {
   startStudio() {
     this.coop = false;
     this.training = false;
+    this.cascade = false;
+    this.mutators = [];
     this.heroId = "davo";
     this.trainingDummy = null;
     this.trainingGunner = null;
@@ -648,6 +685,18 @@ export class GameplayScene extends Scene {
     this.actors.addChild(this.player2View);
     this.players = this.playerModel ? [this.playerModel, this.player2Model] : [this.player2Model];
     return this.player2Model;
+  }
+
+  /** Seamless mid-fight Drop-In for Player 2 (red tracksuit) without restarting the active wave. */
+  dropInCoop() {
+    if (this.player2Model || !this.playerModel) return null;
+    const p2 = this.enableCoop();
+    if (!p2) return null;
+    p2.invul = 60;
+    this.particles?.ring(p2.x, p2.y, { color: 0xff5a52, scale: 2.6, life: 18, flat: true });
+    this.spawnPopup(p2.x, p2.y - 108 * p2.scaleF, t("p2JoinedShout"), 0xff8a82, 18);
+    try { sfx.coin(); } catch { /* ignore */ }
+    return p2;
   }
 
   startEndless() {
@@ -735,15 +784,43 @@ export class GameplayScene extends Scene {
     return bossNameFor(n);
   }
 
+  /** Starts an endless escalating survival wave on the illuminated Yerevan Night Cascade plaza. */
+  beginCascadeWave(n) {
+    this.game.wave = n;
+    this.waveDamageTaken = 0;
+    this.setChapterMood(2);
+    const isBoss = n % 3 === 0;
+    if (!this.studio) sfx.startMusic(isBoss ? "boss" : 2);
+    if (n % 2 === 1) {
+      this.spawnPickup(480 + (n % 4 === 1 ? -75 : 75), 482, n % 4 === 1 ? "brick" : "coffee");
+    }
+    this.game.mode = "banner";
+    this.game.bannerTimer = 80;
+    const bossIndex = Math.floor(n / 3) - 1;
+    const bossId = isBoss ? ["gago", "mado", "vacho"][bossIndex % 3] : null;
+    const title = isBoss
+      ? `${t("cascadeShort", { n })} · ${bossLabel(bossId, "BOSS")}`
+      : (n === 1 ? t("cascadeTitle") : t("cascadeShort", { n }));
+    this.hud.showBannerText(title, t("cascadeSub"), isBoss);
+    sfx.wave();
+  }
+
   fillSpawnQueue(n) {
     if (this.training) return;
-    if (this.game.bossRush) {
-      this.game.spawnQueue.push(...buildBossRushQueue(this.game.bossRushRound));
-      this.spawnCrates(1);
+    const opts = { coop: this.coop, doubleBoss: this.mutators.includes("doubleBoss") };
+    const extraCrate = this.mutators.includes("weaponsOnly") ? 1 : 0;
+    if (this.game.cascade) {
+      this.game.spawnQueue.push(...buildCascadeQueue(n, opts));
+      this.spawnCrates(1 + extraCrate);
       return;
     }
-    this.game.spawnQueue.push(...buildWaveQueue(n));
-    this.spawnCrates(n);
+    if (this.game.bossRush) {
+      this.game.spawnQueue.push(...buildBossRushQueue(this.game.bossRushRound, opts));
+      this.spawnCrates(1 + extraCrate);
+      return;
+    }
+    this.game.spawnQueue.push(...buildWaveQueue(n, opts));
+    this.spawnCrates(n + extraCrate);
   }
 
   spawnCrates(n) {
@@ -1057,6 +1134,15 @@ export class GameplayScene extends Scene {
       }
     }
     
+    if (this.game.cascade) {
+      if (w % 3 === 0) {
+        this.openPerkDraft(() => this.beginCascadeWave(w + 1));
+      } else {
+        this.beginCascadeWave(w + 1);
+      }
+      return;
+    }
+
     if (this.game.bossRush) {
       if (this.game.bossRushRound >= BOSS_RUSH_WAVES.length) {
         this.showVictory();
@@ -1160,7 +1246,13 @@ export class GameplayScene extends Scene {
       if (grade.rank === "S") this.grantAchievement("rankS");
       if (this.game.bossRush && victory) this.grantAchievement("bossRush");
       if (!this.game.bossRush && victory) this.grantAchievement("vachoDown");
-      if (this.game.bossRush) {
+      if (this.game.cascade) {
+        saved = recordCascade({
+          score: this.game.score,
+          wave,
+          rank: grade.rank,
+        });
+      } else if (this.game.bossRush) {
         saved = victory
           ? recordBossRush({
             elapsedFrames: this.game.stats.elapsedFrames,
@@ -1186,6 +1278,11 @@ export class GameplayScene extends Scene {
       difficulty: this.game.difficulty,
       bossRush: this.game.bossRush,
       bossRushRound: this.game.bossRushRound,
+      cascade: this.game.cascade,
+      heroId: this.heroId,
+      mutators: [...(this.game.mutators ?? [])],
+      mutatorScoreMul: computeMutatorScoreMul(this.game.mutators),
+      coop: this.game.coop,
     };
     return this.lastRunMeta;
   }
@@ -1296,7 +1393,9 @@ export class GameplayScene extends Scene {
       else ok = pm.tryAttack("punch");
       if (ok) clearBuf();
     } else if (wants("kick", "KeyK", "KeyX")) {
-      const ok = pm.z > 0 ? pm.tryAirKick() : pm.tryAttack("kick");
+      const ok = pm.z > 0
+        ? pm.tryAirKick()
+        : (this.combat.tryStomp(pm) || pm.tryAttack("kick"));
       if (ok) clearBuf();
     } else if (wants("throw", "KeyE")) {
       if (this.combat.throwWeapon(pm)) clearBuf();
@@ -1430,7 +1529,7 @@ export class GameplayScene extends Scene {
           this.enemyViews.get(e)?.applyHitstopShake(this.hitstop, e);
         }
       } else {
-        let simDt = dt;
+        let simDt = this.mutators.includes("turbo") && !this.studio ? dt * MUTATORS.turbo.paceMul : dt;
         if (this.game.koSlowMo > 0) {
           this.game.koSlowMo = Math.max(0, this.game.koSlowMo - dt);
           if (!this.studio) simDt = dt * 0.3;
@@ -1465,10 +1564,14 @@ export class GameplayScene extends Scene {
           pm.power = (pm.basePower ?? 1) * (b.rage > 0 ? 2 : 1);
         }
 
+        if (this.game.teamSuperWindow > 0) {
+          this.game.teamSuperWindow = Math.max(0, this.game.teamSuperWindow - simDt);
+          if (this.game.teamSuperWindow <= 0) this.game.teamSuperSlot = 0;
+        }
         if (this.game.mode === "playing" && this.game.spawnQueue.length > 0) {
           this.game.spawnTimer -= simDt;
           const aliveCount = this.enemies.filter((e) => e.alive).length;
-          const aliveCap = this.game.wave >= 7 ? 5 : 4;
+          const aliveCap = (this.game.wave >= 7 ? 5 : 4) + (this.coop ? COOP.aliveCapBonus : 0);
           if (this.game.spawnTimer <= 0 && aliveCount < aliveCap) {
             this.spawnEnemy(this.game.spawnQueue.shift());
             this.game.spawnTimer = 30;
@@ -1604,6 +1707,9 @@ export class GameplayScene extends Scene {
           if (f.landedBurst) {
             f.landedBurst = false;
             this.particles.dust(f.x, f.y, 6);
+            if (f.state === "down" || f.state === "dead") {
+              this.particles.crack(f.x, f.y, f.boss ? 1.25 : 0.78);
+            }
           }
         }
         // walking / sprinting kicks up dust for both P1 and P2 (dt-scaled so 120Hz/144Hz matches 60Hz)

@@ -4,6 +4,7 @@ const MAX_LIVE = 240;
 const MAX_RINGS = 24;
 const MAX_CASINGS = 24;
 const MAX_GHOSTS = 12;
+const MAX_CRACKS = 16;
 const AMBIENT_COUNT = 14;
 const AMBIENT_COLORS = { 1: 0xffd98a, 2: 0xffe8a8, 3: 0xffb878 };
 
@@ -27,6 +28,8 @@ export class ParticleSystem {
     this.liveCasings = [];
     this.ghostPool = [];
     this.liveGhosts = [];
+    this.crackPool = [];
+    this.liveCracks = [];
     this.ambientMotes = [];
   }
 
@@ -175,6 +178,48 @@ export class ParticleSystem {
     this.liveGhosts.push(gh);
   }
 
+  /** Pooled flat radial asphalt impact crack placed beneath fighters (zIndex 360) that fades gently. */
+  crack(x, y, scale = 1) {
+    if (!this.actorsParent || this.actorsParent.destroyed) return;
+    if (this.liveCracks.length >= MAX_CRACKS) {
+      const oldest = this.liveCracks.shift();
+      if (oldest) {
+        oldest.g.visible = false;
+        oldest.g.parent?.removeChild(oldest.g);
+        this.crackPool.push(oldest);
+      }
+    }
+    let cr = this.crackPool.pop();
+    if (!cr) {
+      const g = new Graphics();
+      // Flattened isometric crack center + 6 jagged radiating asphalt fissures (drawn once!)
+      g.ellipse(0, 0, 14, 5.2).fill({ color: 0x0b0712, alpha: 0.42 });
+      const rays = [
+        [-28, -4, -14, -1.5, -24, -7],
+        [29, -3, 15, -1, 25, -6],
+        [-22, 7, -11, 3.5, -18, 9],
+        [24, 6.5, 12, 3, 19, 8.5],
+        [-7, -9, -3, -4.5, -9, -7.5],
+        [9, 9.5, 4.5, 4.8, 12, 7.5],
+      ];
+      for (const [ex, ey, mx, my, bx, by] of rays) {
+        g.moveTo(0, 0).lineTo(mx, my).lineTo(ex, ey).stroke({ width: 1.8, color: 0x09060f, alpha: 0.85, cap: "round" });
+        g.moveTo(mx, my).lineTo(bx, by).stroke({ width: 1.1, color: 0x161124, alpha: 0.65, cap: "round" });
+        g.moveTo(0, 0.8).lineTo(mx, my + 0.8).stroke({ width: 0.8, color: 0x7b728c, alpha: 0.25 });
+      }
+      cr = { g, life: 0, maxLife: 240 };
+    }
+    const sc = Math.max(0.55, Math.min(2.0, typeof scale === "number" ? scale : 1));
+    cr.life = cr.maxLife = 240;
+    cr.g.position.set(x, y + 1);
+    cr.g.scale.set(sc);
+    cr.g.alpha = 0.82;
+    cr.g.zIndex = 360;
+    cr.g.visible = true;
+    this.actorsParent.addChild(cr.g);
+    this.liveCracks.push(cr);
+  }
+
   update(dt) {
     for (let i = this.live.length - 1; i >= 0; i--) {
       const p = this.live[i];
@@ -249,6 +294,19 @@ export class ParticleSystem {
         this.liveGhosts.splice(i, 1);
       }
     }
+
+    for (let i = this.liveCracks.length - 1; i >= 0; i--) {
+      const cr = this.liveCracks[i];
+      cr.life -= dt;
+      const frac = Math.max(0, cr.life / cr.maxLife);
+      cr.g.alpha = frac < 0.35 ? (frac / 0.35) * 0.82 : 0.82;
+      if (cr.life <= 0) {
+        cr.g.visible = false;
+        cr.g.parent?.removeChild(cr.g);
+        this.crackPool.push(cr);
+        this.liveCracks.splice(i, 1);
+      }
+    }
   }
 
   /** Releases all pooled and live Graphics/Sprites without touching shared atlas textures. */
@@ -265,6 +323,9 @@ export class ParticleSystem {
     for (const gh of [...this.liveGhosts, ...this.ghostPool]) {
       if (!gh.s.destroyed) gh.s.destroy({ texture: false });
     }
+    for (const cr of [...this.liveCracks, ...this.crackPool]) {
+      if (!cr.g.destroyed) cr.g.destroy();
+    }
     for (const m of this.ambientMotes) {
       if (!m.g.destroyed) m.g.destroy();
     }
@@ -276,6 +337,8 @@ export class ParticleSystem {
     this.casingPool.length = 0;
     this.liveGhosts.length = 0;
     this.ghostPool.length = 0;
+    this.liveCracks.length = 0;
+    this.crackPool.length = 0;
     this.ambientMotes.length = 0;
   }
 
@@ -292,6 +355,11 @@ export class ParticleSystem {
   /** shattering bottle glass */
   glass(x, y) {
     this.emit({ x, y, count: 14, colors: [0x9fe8d8, 0x6fc8b4, 0xe8fff8], speed: 3.6, life: 20, gravity: 0.24, size: 3, shape: "rect", upBias: 1.2 });
+  }
+
+  /** pink volcanic Yerevan tuff stone shards from Tuff Brick impacts */
+  stone(x, y) {
+    this.emit({ x, y, count: 14, colors: [0xd48472, 0xb25f52, 0xe8a894, 0x7a403a], speed: 3.4, life: 24, gravity: 0.26, size: 4, shape: "rect", upBias: 1.5 });
   }
 
   /** golden KO burst */

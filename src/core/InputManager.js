@@ -111,7 +111,7 @@ export class InputManager {
         }
         this.p2.physicalKeys.add(mapped);
         this.p2.keys.add(mapped);
-        if (this.onAnyKeyPress && !e.repeat) this.onAnyKeyPress(e.code);
+        if (this.onAnyKeyPress && !e.repeat) this.onAnyKeyPress(e.code, 2);
         return;
       }
       if (!e.repeat && !this.physicalKeys.has(e.code)) {
@@ -121,7 +121,7 @@ export class InputManager {
       this.keys.add(e.code);
 
       if (this.onAnyKeyPress && !e.repeat) {
-        this.onAnyKeyPress(e.code);
+        this.onAnyKeyPress(e.code, 1);
       }
     };
 
@@ -189,12 +189,13 @@ export class InputManager {
    */
   applyRemoteState(mask, sprintDir = 0, slot = null) {
     const ch = slot === 1 ? this : slot === 2 ? this.p2 : (this.coopMode ? this.p2 : this);
+    const outSlot = ch === this.p2 ? 2 : 1;
     const next = maskToCodes(mask);
     for (const code of next) {
       if (!ch.remoteKeys.has(code)) {
         ch.justPressed.add(code);
         ch.keys.add(code);
-        if (this.onAnyKeyPress) this.onAnyKeyPress(code);
+        if (this.onAnyKeyPress) this.onAnyKeyPress(code, outSlot);
       }
     }
     for (const code of ch.remoteKeys) {

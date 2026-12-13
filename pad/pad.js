@@ -6,11 +6,17 @@ import { LANGS, LANG_LABELS, getLang, setLang, onLangChange, t } from "../src/co
 import { PadRtcClient, normalizeRoomCode, extractRoomFromQr } from "../src/core/padRtc.js";
 
 const MODE_KEY = "yerevan_hood_pad_mode_v1";
+const SIZE_KEY = "yerevan_hood_pad_size_v1";
 const LAST_ROOM_KEY = "yerevan_hood_pad_last_room_v1";
 const LAST_SLOT_KEY = "yerevan_hood_pad_last_slot_v1";
+const SIZE_STEPS = ["S", "M", "L"];
+const SIZE_SCALES = { S: 0.88, M: 1.0, L: 1.12 };
 const JSQR_CDN_URL = "https://cdn.jsdelivr.net/npm/jsqr@1.4.0/+esm";
 
 const playerBadge = document.getElementById("player-badge");
+const slotP1Btn = document.getElementById("slot-p1-btn");
+const slotP2Btn = document.getElementById("slot-p2-btn");
+const sizeBtn = document.getElementById("size-btn");
 const connPill = document.getElementById("conn-pill");
 const connText = document.getElementById("conn-text");
 const pingPill = document.getElementById("ping-pill");
@@ -87,8 +93,15 @@ let lastTxAt = 0;
 let dupTimer = null;
 let keepaliveTimer = null;
 let inGameActive = false;
+let grabbingActive = false;
 let routeLabel = "";
 let cachedLayout = null;
+let padSize = (() => {
+  try {
+    const s = localStorage.getItem(SIZE_KEY);
+    return SIZE_STEPS.includes(s) ? s : "M";
+  } catch { return "M"; }
+})();
 let moveMask = 0;
 let sprintDir = 0;
 let movePointerId = null;
@@ -166,7 +179,7 @@ document.addEventListener("touchend", (e) => {
 }, { passive: false });
 document.addEventListener("dblclick", (e) => e.preventDefault(), { passive: false });
 
-const WEAPON_TAGS = { stick: "BAT", bottle: "BTL", pistol: "GUN", lid: "LID" };
+const WEAPON_TAGS = { stick: "BAT", bottle: "BTL", pistol: "GUN", lid: "LID", brick: "TUFF" };
 
 function setPlayerSlot(slot) {
   playerSlot = slot === 2 ? 2 : 1;
@@ -177,6 +190,26 @@ function setPlayerSlot(slot) {
     playerBadge.classList.toggle("p2", playerSlot === 2);
     playerBadge.classList.toggle("p1", playerSlot !== 2);
   }
+  slotP1Btn?.classList.toggle("active", playerSlot !== 2);
+  slotP2Btn?.classList.toggle("active", playerSlot === 2);
+}
+
+function applySizeUI() {
+  const sc = SIZE_SCALES[padSize] ?? 1;
+  document.documentElement.style.setProperty("--pad-scale", String(sc));
+  if (sizeBtn) sizeBtn.textContent = padSize;
+  invalidateLayout();
+}
+
+function syncGrabLabels(grabbing) {
+  const next = Boolean(grabbing);
+  if (grabbingActive === next) return;
+  grabbingActive = next;
+  diamondEl?.classList.toggle("grabbing", next);
+  const leftLbl = btnLeft?.querySelector(".lbl");
+  const bottomLbl = btnBottom?.querySelector(".lbl");
+  if (leftLbl) leftLbl.textContent = t(next ? "touchKnee" : "touchPunch");
+  if (bottomLbl) bottomLbl.textContent = t(next ? "touchGrabThrow" : "touchKick");
 }
 
 function readSavedSlot() {
@@ -186,6 +219,7 @@ function readSavedSlot() {
 function clearTelemetryUI() {
   inGameActive = false;
   syncKeepalive();
+  syncGrabLabels(false);
   if (padHud) padHud.hidden = true;
   cueSuper?.classList.remove("ready");
   diamondEl?.classList.remove("super-ready");
@@ -199,6 +233,7 @@ function applyTelemetryUI(tel) {
   }
   inGameActive = true;
   syncKeepalive();
+  syncGrabLabels(tel.grabbing);
   if (padHud) padHud.hidden = false;
   if (padHpFill) padHpFill.style.width = `${tel.hpPct}%`;
   padHp?.classList.toggle("low", tel.lowHp);
@@ -261,6 +296,11 @@ function refreshLanguage() {
   if (roomHint) roomHint.textContent = t("padEnterCode");
   if (roomSubmit) roomSubmit.textContent = t("padConnectBtn");
   applyModeUI();
+  applySizeUI();
+  if (grabbingActive) {
+    grabbingActive = false;
+    syncGrabLabels(true);
+  }
   updateStatusUI();
 }
 
@@ -980,6 +1020,37 @@ modeBtn.addEventListener("pointerdown", (e) => {
   try { localStorage.setItem(MODE_KEY, stickMode ? "stick" : "dpad"); } catch { /* ignore */ }
   applyModeUI();
   vibrate(10);
+});
+
+sizeBtn?.addEventListener("pointerdown", (e) => {
+  e.preventDefault();
+  const nextIdx = (SIZE_STEPS.indexOf(padSize) + 1) % SIZE_STEPS.length;
+  padSize = SIZE_STEPS[nextIdx];
+  try { localStorage.setItem(SIZE_KEY, padSize); } catch { /* ignore */ }
+  applySizeUI();
+  vibrate(10);
+});
+
+playerBadge?.addEventListener("pointerdown", (e) => {
+  e.preventDefault();
+  vibrate(10);
+  if (ws && !rtc) {
+    // Local LAN mode: swap slot immediately and reconnect to the other slot!
+    releaseAll();
+    setPlayerSlot(playerSlot === 1 ? 2 : 1);
+    try { ws.close(); } catch { /* ignore */ }
+  } else {
+    openRoomPicker();
+  }
+});
+
+slotP1Btn?.addEventListener("click", () => {
+  setPlayerSlot(1);
+  vibrate(8);
+});
+slotP2Btn?.addEventListener("click", () => {
+  setPlayerSlot(2);
+  vibrate(8);
 });
 
 langBtn.addEventListener("pointerdown", (e) => {

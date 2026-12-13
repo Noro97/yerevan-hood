@@ -53,6 +53,23 @@ export const WEAPONS = {
   bottle: { melee: true, range: 58, dmg: 13, kb: 5, uses: 4, throwDmg: 20, shatter: true, label: "ՇԻՇ" },
   pistol: { melee: false, ammo: 6, dmg: 24, throwDmg: 10, label: "ՄԱԿԱՐՈՎ" },
   lid: { melee: true, range: 54, dmg: 8, kb: 4, uses: 6, throwDmg: 14, shield: true, label: "ԿԱՓԱԿ" },
+  brick: { melee: true, range: 52, dmg: 18, kb: 9, uses: 1, throwDmg: 28, shatter: true, shieldBreak: true, label: "ՏՈՒՖ" },
+};
+
+// Ground Stomp (OTG kick on downed enemies — strictly 1 per knockdown) and Wooden Bat Homerun launch.
+export const STOMP = {
+  rangeX: 54,
+  depth: 30,
+  dmg: 12,
+  kb: 4,
+  superGain: 7,
+  score: 20,
+};
+
+export const HOMERUN = {
+  speed: 11.4,
+  vz: 5.8,
+  score: 30,
 };
 
 // Max |Δy| between attacker and target lanes (× the smaller scaleF for melee).
@@ -180,13 +197,15 @@ export const THROW = {
 
 // Cumulative thresholds: the first entry whose limit is above the roll wins.
 export const LOOT_TABLE = [
-  [0.28, "shawarma"],
-  [0.46, "coin"],
-  [0.6, "stick"],
-  [0.7, "bottle"],
-  [0.8, "tan"],
-  [0.88, "khorovats"],
-  [0.95, "cognac"],
+  [0.25, "shawarma"],
+  [0.41, "coin"],
+  [0.53, "stick"],
+  [0.62, "bottle"],
+  [0.71, "brick"],
+  [0.79, "tan"],
+  [0.86, "coffee"],
+  [0.92, "khorovats"],
+  [0.96, "cognac"],
   [1, "pistol"],
 ];
 
@@ -205,6 +224,7 @@ export const PICKUP_EFFECTS = {
   khorovatsFullBonus: 200,
   speedBuff: 600,
   rageBuff: 480,
+  coffeeSuperGain: 40,
   coinScore: 75,
   medalScore: 500,
 };
@@ -334,18 +354,52 @@ export const HERO_IDS = ["davo", "hayk", "vardan"];
 
 // Distinct playable Kond heroes (davo preserves exact 1.0 baseline stats for golden traces).
 export const HEROES = {
-  davo: { hp: 100, speedMul: 1.0, powerMul: 1.0, rollCd: 42, scale: 1.08, attackCd: 5, hookKd: 0.6, tint: 0xffffff, accent: 0xffd98a, superColor: 0xffe14a },
-  hayk: { hp: 90, speedMul: 1.18, powerMul: 0.92, rollCd: 28, scale: 1.04, attackCd: 3, hookKd: 0.55, tint: 0xbce8ff, accent: 0x62e6ff, superColor: 0x66e6ff },
-  vardan: { hp: 125, speedMul: 0.88, powerMul: 1.22, rollCd: 48, scale: 1.15, attackCd: 6, hookKd: 1.0, tint: 0xffd4bc, accent: 0xff9a44, superColor: 0xff8a3c },
+  davo: { hp: 100, speedMul: 1.0, powerMul: 1.0, rollCd: 42, scale: 1.08, attackCd: 5, hookKd: 0.6, tint: 0xffffff, spriteKey: "player", portraitKey: "davo", accent: 0xffd98a, superColor: 0xffe14a },
+  hayk: { hp: 90, speedMul: 1.18, powerMul: 0.92, rollCd: 28, scale: 1.04, attackCd: 3, hookKd: 0.55, tint: 0xffffff, spriteKey: "hayk", portraitKey: "hayk", accent: 0x5be89b, superColor: 0x5be89b },
+  vardan: { hp: 125, speedMul: 0.88, powerMul: 1.22, rollCd: 48, scale: 1.15, attackCd: 6, hookKd: 1.0, tint: 0xffffff, spriteKey: "vardan", portraitKey: "vardan", accent: 0xf4c44e, superColor: 0xffa83c },
 };
 
 export function getHero(id = "davo") {
   return HEROES[id] ?? HEROES.davo;
 }
 
+// 2P Co-op dynamic scaling and Team Super ("Kond Brothers") tuning.
+export const COOP = {
+  waveCountMul: 1.4,
+  aliveCapBonus: 2,
+  bossHpMul: 1.25,
+  foodBonusChance: 0.14,
+  teamSuperWindow: 65,
+  teamSuperDist: 280,
+  teamSuperDmgMul: 1.85,
+  teamSuperBonusScore: 250,
+};
+
+// Optional replayability Run Mutators (stackable score bonus, disabled by default).
+export const MUTATOR_IDS = ["rain", "turbo", "doubleBoss", "weaponsOnly"];
+
+export const MUTATORS = {
+  rain: { scoreBonus: 0.15 },
+  turbo: { paceMul: 1.25, scoreBonus: 0.15 },
+  doubleBoss: { scoreBonus: 0.25 },
+  weaponsOnly: { scoreBonus: 0.15 },
+};
+
+export function computeMutatorScoreMul(mutators = []) {
+  if (!Array.isArray(mutators) || !mutators.length) return 1;
+  let bonus = 0;
+  const seen = new Set();
+  for (const id of mutators) {
+    if (seen.has(id) || !MUTATORS[id]) continue;
+    seen.add(id);
+    bonus += MUTATORS[id].scoreBonus ?? 0;
+  }
+  return Math.round((1 + bonus) * 100) / 100;
+}
+
 const TABLES = {
-  ATTACKS, AIR_KICK, WEAPONS, RUN, GRAB, HIT, KNOCKDOWN, SCORE, STYLE, PARRY, BIN, SUPER, BULLET, THROW,
-  LOOT_TABLE, DROPS, PICKUP_EFFECTS, RECOIL, TELEGRAPH, BOSS_SPECIAL, BOSS_PHASE2, MANGAL, HYDRANT, PERKS, AI, DIFFICULTIES, HEROES,
+  ATTACKS, AIR_KICK, WEAPONS, STOMP, HOMERUN, RUN, GRAB, HIT, KNOCKDOWN, SCORE, STYLE, PARRY, BIN, SUPER, BULLET, THROW,
+  LOOT_TABLE, DROPS, PICKUP_EFFECTS, RECOIL, TELEGRAPH, BOSS_SPECIAL, BOSS_PHASE2, MANGAL, HYDRANT, PERKS, AI, DIFFICULTIES, HEROES, COOP, MUTATORS,
 };
 
 const SCALARS = {

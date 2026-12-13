@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { loadProgress, recordRun, recordBossRush, setDifficulty, unlockChapter } from "../../src/core/progress.js";
+import { loadProgress, recordRun, recordBossRush, recordCascade, setDifficulty, unlockChapter } from "../../src/core/progress.js";
 import { computeRunRank, formatSpeedrunTime } from "../../src/models/GameModel.js";
 
 function memoryStorage() {
@@ -13,7 +13,16 @@ function memoryStorage() {
 
 test("loadProgress returns clean defaults on empty or corrupt storage", () => {
   const s = memoryStorage();
-  const expected = { highScores: [], unlockedChapter: 1, campaignCleared: false, difficulty: "normal", hero: "davo", bossRushBest: {}, achievements: {} };
+  const expected = {
+    highScores: [],
+    unlockedChapter: 1,
+    campaignCleared: false,
+    difficulty: "normal",
+    hero: "davo",
+    bossRushBest: {},
+    cascadeBest: { wave: 0, score: 0, rank: null },
+    achievements: {},
+  };
   assert.deepEqual(loadProgress(s), expected);
   s.setItem("yerevan-hood.progress", "{not-json");
   assert.deepEqual(loadProgress(s), expected);
@@ -108,4 +117,26 @@ test("recordBossRush persists fastest time per difficulty and formatSpeedrunTime
   assert.equal(hard.isNewTimeBest, true);
   assert.equal(hard.progress.bossRushBest.normal.timeTenths, 705);
   assert.equal(hard.progress.bossRushBest.hard.timeTenths, 850);
+});
+
+test("recordCascade tracks highest wave and tie-breaks by score", () => {
+  const s = memoryStorage();
+  const c1 = recordCascade({ wave: 4, score: 2200, rank: "B" }, s);
+  assert.equal(c1.isNewBest, true);
+  assert.deepEqual(c1.progress.cascadeBest, { wave: 4, score: 2200, rank: "B" });
+
+  // Lower wave does not overwrite best even with higher score
+  const lower = recordCascade({ wave: 3, score: 5000, rank: "A" }, s);
+  assert.equal(lower.isNewBest, false);
+  assert.equal(lower.progress.cascadeBest.wave, 4);
+
+  // Same wave higher score overwrites
+  const tieWin = recordCascade({ wave: 4, score: 3100, rank: "A" }, s);
+  assert.equal(tieWin.isNewBest, true);
+  assert.deepEqual(tieWin.progress.cascadeBest, { wave: 4, score: 3100, rank: "A" });
+
+  // Higher wave overwrites
+  const higher = recordCascade({ wave: 7, score: 2800, rank: "S" }, s);
+  assert.equal(higher.isNewBest, true);
+  assert.deepEqual(higher.progress.cascadeBest, { wave: 7, score: 2800, rank: "S" });
 });

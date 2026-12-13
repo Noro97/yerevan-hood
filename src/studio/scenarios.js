@@ -1663,4 +1663,89 @@ export const SCENARIOS = [
       t.equal(s.memo.queued, 1, "second simultaneous trophy queued cleanly in FIFO");
     },
   },
+  {
+    id: "combat.stomp-otg",
+    group: "Combat",
+    title: "Ground Stomp (OTG Kick) strikes downed enemy once per knockdown",
+    frames: 30,
+    input: [{ at: 4, press: ["KeyK"] }, { at: 24, press: ["KeyK"] }],
+    setup(s) {
+      s.setPlayer({ x: 300, y: 470, facing: 1 });
+      const e = s.scene.spawnCustomEnemy({ paletteKey: "thug1", hp: 60 }, 326, 470);
+      e.state = "down";
+      e.z = 0;
+      e.downTimer = 8;
+      s.memo.e = e;
+    },
+    check(t, s) {
+      t.ok(s.memo.e.hp < 60, "downed enemy damaged by OTG stomp");
+      t.ok(s.memo.e.otgHit, "otgHit locks out infinite OTG loop");
+      t.equal(s.events("hit").filter((ev) => ev.source === "stomp").length, 1, "strictly 1 stomp per knockdown");
+    },
+  },
+  {
+    id: "combat.brick-guardbreak",
+    group: "Combat",
+    title: "Thrown Tuff Brick shatters Shielder frontal guard and knocks down",
+    frames: 35,
+    input: [{ at: 2, press: ["KeyE"] }],
+    setup(s) {
+      s.setPlayer({ x: 280, y: 470, facing: 1 });
+      s.player.setWeapon({ kind: "brick", def: WEAPONS.brick, uses: 1 });
+      const sh = s.scene.spawnCustomEnemy({ archetype: "shielder", paletteKey: "shielder", hp: 80 }, 375, 470);
+      sh.facing = -1;
+      s.memo.sh = sh;
+    },
+    check(t, s) {
+      t.equal(s.memo.sh.hp, 80 - WEAPONS.brick.throwDmg, "brick deals full throw damage through shield");
+      t.ok(s.events("hit").some((ev) => ev.guardBreak === true), "emits guardBreak event");
+    },
+  },
+  {
+    id: "combat.bat-homerun",
+    group: "Combat",
+    title: "Wooden Bat 3rd-hit hook launches enemy across the street into crowd",
+    frames: 40,
+    setup(s) {
+      s.setPlayer({ x: 300, y: 470, facing: 1 });
+      s.player.setWeapon({ kind: "stick", def: WEAPONS.stick, uses: 5 });
+      const e1 = s.scene.spawnCustomEnemy({ paletteKey: "thug1", hp: 90 }, 346, 470);
+      const e2 = s.scene.spawnCustomEnemy({ paletteKey: "thug2", hp: 90 }, 435, 470);
+      s.memo.e1 = e1;
+      s.memo.e2 = e2;
+      s.player.beginAttack("hook");
+    },
+    check(t, s) {
+      t.ok(s.events("hit").some((ev) => ev.homerun === true), "hook with stick emits homerun");
+      t.ok(s.memo.e2.hp < 90, "bystander behind victim struck by bowling flight");
+    },
+  },
+  {
+    id: "modes.night-cascade",
+    group: "Modes",
+    title: "Night Cascade bonus arena locks to illuminated Cascade plaza with coffee & brick",
+    frames: 24,
+    setup(s) {
+      s.scene.cascade = true;
+      s.scene.mutators = ["rain"];
+      s.scene.bg.setCascadeMode(true);
+      s.scene.bg.setForceRain(true);
+      s.scene.floorTop = 452;
+      s.scene.floorBottom = 532;
+      s.scene.lockZone({ minX: 0, maxX: 960, spawnX: 320 }, { placePlayer: true });
+      s.scene.spawnPickup(420, 482, "coffee");
+      s.scene.spawnPickup(510, 482, "brick");
+    },
+    onFrame(s, f) {
+      if (f === 20) {
+        s.memo.cascadeVisible = s.scene.bg.cascadeBackdrop.visible;
+        s.memo.rainAlpha = s.scene.bg.rainAlpha;
+      }
+    },
+    check(t, s) {
+      t.ok(s.memo.cascadeVisible, "Night Cascade res:2 backdrop active");
+      t.ok(s.memo.rainAlpha > 0.3, "Always Rain mutator drives rain streaks in Cascade");
+      t.equal(s.scene.getObstacles().length, 0, "Kond Lada obstacles excluded from Cascade plaza");
+    },
+  },
 ];

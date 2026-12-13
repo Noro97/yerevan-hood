@@ -10,7 +10,19 @@ const EMPTY_STATS = () => ({
   elapsedFrames: 0,
   finishers: 0,
   parries: 0,
+  p1Kos: 0,
+  p1Damage: 0,
+  p2Kos: 0,
+  p2Damage: 0,
 });
+
+/** Returns 1 if P1 led the co-op brawl, 2 if P2 led, or 0 on a dead heat. */
+export function computeCoopMvp(stats = {}) {
+  const s1 = (stats.p1Kos ?? 0) * 120 + (stats.p1Damage ?? 0);
+  const s2 = (stats.p2Kos ?? 0) * 120 + (stats.p2Damage ?? 0);
+  if (s1 === s2) return 0;
+  return s1 > s2 ? 1 : 2;
+}
 
 /**
  * Pure deterministic arcade grade (`S` / `A` / `B` / `C`) computed from campaign progress,
@@ -110,12 +122,16 @@ export class GameModel {
     this.koSlowMo = 0;  // dramatic slow-motion frames on boss / final-enemy KOs
     this.super = 0;     // P1 ԿԱՅԾԱԿ meter, 0..100
     this.super2 = 0;    // P2 ԿԱՅԾԱԿ meter, 0..100
+    this.teamSuperWindow = 0;
+    this.teamSuperSlot = 0;
     this.bannerTimer = 0;
     this.waveClearDelay = 0;
     this.deathTimer = 0;
     this.endless = false;
     this.bossRush = false;
     this.bossRushRound = 0;
+    this.cascade = false;
+    this.mutators = [];
     this.coop = false;
   }
 
@@ -149,12 +165,16 @@ export class GameModel {
     this.koSlowMo = 0;
     this.super = 0;
     this.super2 = 0;
+    this.teamSuperWindow = 0;
+    this.teamSuperSlot = 0;
     this.bannerTimer = 0;
     this.waveClearDelay = 0;
     this.deathTimer = 0;
     this.endless = false;
     this.bossRush = false;
     this.bossRushRound = 0;
+    this.cascade = false;
+    this.mutators = [];
     this.coop = false;
   }
 }

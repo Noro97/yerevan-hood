@@ -12,8 +12,8 @@ export const MSG_STATUS = 0x05;    // [0x05, hostConnected] (2 bytes: 0 = waitin
 export const MSG_TELEMETRY = 0x06; // [0x06, hpPct, superPct, weaponId, weaponCount, flags] (6 bytes)
 export const MSG_KEEPALIVE = 0x07; // [0x07] (1 byte — keeps phone Wi-Fi radio out of Power Save sleep)
 
-export const WEAPON_KINDS = [null, "stick", "bottle", "pistol", "lid"];
-export const WEAPON_TO_ID = { stick: 1, bottle: 2, pistol: 3, lid: 4 };
+export const WEAPON_KINDS = [null, "stick", "bottle", "pistol", "lid", "brick"];
+export const WEAPON_TO_ID = { stick: 1, bottle: 2, pistol: 3, lid: 4, brick: 5 };
 
 export const TEL_IN_GAME = 1;
 export const TEL_LOW_HP = 2;

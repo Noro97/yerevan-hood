@@ -22,12 +22,14 @@ export const ITEMS = {
   bottle: { real: 0.3, show: 1.5, grip: [16, 10], carry: 0 },
   pistol: { real: 0.18, show: 1.8, grip: [16, 16], carry: -0.9 },
   lid: { real: 0.5, show: 1, grip: [28, 35], carry: 0 },
+  brick: { real: 0.24, show: 1.5, grip: [24, 35], carry: -0.25 },
 
   // Food & valuables (floor only).
   shawarma: { real: 0.25, show: 1.6 },
   khorovats: { real: 0.45, show: 1.2 },
   tan: { real: 0.12, show: 2.4 },
   cognac: { real: 0.25, show: 1.5 },
+  coffee: { real: 0.14, show: 2.1 },
   coin: { real: 0.04, show: 7 },
   medal: { real: 0.1, show: 4 },
 };

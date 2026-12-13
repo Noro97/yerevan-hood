@@ -1,4 +1,5 @@
 import { rng } from "../core/Random.js";
+import { COOP } from "./combat.js";
 
 // Single source of truth for enemy archetypes, chapter bosses, Studio spawn presets,
 // and wave spawn queue generation. Pure simulation data (no Pixi dependency).
@@ -28,10 +29,15 @@ export function bossRushWaveFor(round) {
   return BOSS_RUSH_WAVES[idx];
 }
 
-/** Pure 1v1 boss duel spawn queue for Boss Rush round 1..3. */
-export function buildBossRushQueue(round) {
+/** Pure 1v1 (or double-boss mutator) boss duel spawn queue for Boss Rush round 1..3. */
+export function buildBossRushQueue(round, { coop = false, doubleBoss = false } = {}) {
   const wave = bossRushWaveFor(round);
-  return [{ ...BOSSES[wave] }];
+  const makeBoss = () => {
+    const cfg = { ...BOSSES[wave] };
+    if (coop) cfg.hp = Math.round(cfg.hp * COOP.bossHpMul);
+    return cfg;
+  };
+  return doubleBoss ? [makeBoss(), makeBoss()] : [makeBoss()];
 }
 
 /** Presets shown in Studio's Spawn tab, derived from the same archetype and boss tables. */
@@ -73,11 +79,12 @@ export function bossConfigFor(wave) {
 }
 
 /** Builds the deterministic spawn queue for wave `n` using the seeded gameplay RNG. */
-export function buildWaveQueue(n) {
+export function buildWaveQueue(n, { coop = false, doubleBoss = false } = {}) {
   const queue = [];
   const bossName = bossNameFor(n);
-  // gentler late-game curve: fewer thugs, slower damage growth
-  const count = bossName ? 3 : Math.min(2 + Math.ceil(n * 0.7), 8);
+  // gentler late-game curve: fewer thugs, slower damage growth; scaled up cleanly in 2P co-op
+  const baseCount = bossName ? 3 : Math.min(2 + Math.ceil(n * 0.7), 8);
+  const count = coop ? Math.min(12, Math.max(baseCount + 1, Math.round(baseCount * COOP.waveCountMul))) : baseCount;
 
   for (let i = 0; i < count; i++) {
     const cfg = {
@@ -101,7 +108,7 @@ export function buildWaveQueue(n) {
 
   // shielders: trash-lid tanks that must be flanked or floored
   if (n >= 5) {
-    const num = n >= 8 ? 2 : 1;
+    const num = (n >= 8 ? 2 : 1) + (coop && n >= 6 ? 1 : 0);
     for (let i = 0; i < num; i++) {
       queue.push({
         ...ENEMY_ARCHETYPES.shielder,
@@ -112,7 +119,7 @@ export function buildWaveQueue(n) {
   }
 
   if (n >= 4) {
-    const gunners = Math.min(2, 1 + Math.floor((n - 4) / 4));
+    const gunners = Math.min(coop ? 3 : 2, 1 + Math.floor((n - 4) / 4) + (coop && n >= 7 ? 1 : 0));
     for (let i = 0; i < gunners; i++) {
       queue.push({
         ...ENEMY_ARCHETYPES.gunner,
@@ -122,8 +129,73 @@ export function buildWaveQueue(n) {
   }
 
   if (bossName) {
-    queue.push(bossConfigFor(n));
+    const bosses = doubleBoss ? 2 : 1;
+    for (let b = 0; b < bosses; b++) {
+      const bCfg = bossConfigFor(n);
+      if (coop) bCfg.hp = Math.round(bCfg.hp * COOP.bossHpMul);
+      queue.push(bCfg);
+    }
   }
 
+  return queue;
+}
+
+/**
+ * Escalating survival wave queue for the Night Cascade bonus arena:
+ * mixed Kond street squads from wave 1, rotating chapter bosses every 3 waves,
+ * and dual/enraged boss climaxes on wave 9+ or when the Double Boss mutator is active.
+ */
+export function buildCascadeQueue(wave = 1, { coop = false, doubleBoss = false } = {}) {
+  const n = Math.max(1, Math.round(wave));
+  const queue = [];
+  const isBossWave = n % 3 === 0;
+  const baseCount = isBossWave ? 3 : Math.min(3 + Math.ceil(n * 0.75), 9);
+  const count = coop ? Math.min(12, Math.max(baseCount + 1, Math.round(baseCount * COOP.waveCountMul))) : baseCount;
+
+  for (let i = 0; i < count; i++) {
+    const cfg = {
+      paletteKey: THUG_PALETTES[(i + n) % THUG_PALETTES.length],
+      hp: 28 + n * 7,
+      speed: 1.3 + rng.next() * 0.55 + Math.min(0.65, n * 0.05),
+      power: 0.55 + Math.min(0.85, n * 0.05),
+      scale: 0.98 + rng.next() * 0.1,
+      aiCool: Math.max(42, 82 - n * 4),
+    };
+    if (i % 4 === 1) {
+      Object.assign(cfg, ENEMY_ARCHETYPES.rusher, { hp: Math.round(cfg.hp * 0.85) });
+    } else if (n >= 2 && i % 5 === 2) {
+      Object.assign(cfg, ENEMY_ARCHETYPES.grappler, { hp: Math.round(cfg.hp * 1.45), power: cfg.power * 1.15 });
+    }
+    queue.push(cfg);
+  }
+
+  if (n >= 2) {
+    const shielders = Math.min(2 + (coop ? 1 : 0), 1 + Math.floor(n / 4));
+    for (let i = 0; i < shielders; i++) {
+      queue.push({ ...ENEMY_ARCHETYPES.shielder, hp: 32 + n * 7, power: 0.55 + Math.min(0.6, n * 0.04) });
+    }
+  }
+  if (n >= 3) {
+    const gunners = Math.min(coop ? 3 : 2, 1 + Math.floor(n / 5));
+    for (let i = 0; i < gunners; i++) {
+      queue.push({ ...ENEMY_ARCHETYPES.gunner, hp: 26 + n * 6 });
+    }
+  }
+
+  if (isBossWave) {
+    const bossCount = doubleBoss || n >= 12 ? 2 : 1;
+    const bossIndex = Math.floor(n / 3) - 1;
+    for (let b = 0; b < bossCount; b++) {
+      const waveMap = [3, 6, 9][(bossIndex + b) % 3];
+      const base = BOSSES[waveMap];
+      const scaleHp = 1 + Math.max(0, n - 3) * 0.06;
+      const bCfg = {
+        ...base,
+        hp: Math.round(base.hp * scaleHp * (coop ? COOP.bossHpMul : 1)),
+        power: Math.min(1.65, base.power + Math.max(0, n - 3) * 0.03),
+      };
+      queue.push(bCfg);
+    }
+  }
   return queue;
 }

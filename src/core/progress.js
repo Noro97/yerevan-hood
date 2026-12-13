@@ -13,6 +13,7 @@ const EMPTY = () => ({
   difficulty: "normal",
   hero: "davo",
   bossRushBest: {},
+  cascadeBest: { wave: 0, score: 0, rank: null },
   achievements: {},
 });
 
@@ -62,6 +63,16 @@ function sanitize(raw) {
       }
     }
   }
+  const cascadeBest = { wave: 0, score: 0, rank: null };
+  if (raw.cascadeBest && typeof raw.cascadeBest === "object") {
+    const cw = Number.isFinite(raw.cascadeBest.wave) ? Math.max(0, Math.round(raw.cascadeBest.wave)) : 0;
+    const cs = Number.isFinite(raw.cascadeBest.score) ? Math.max(0, Math.round(raw.cascadeBest.score)) : 0;
+    if (cw > 0 || cs > 0) {
+      cascadeBest.wave = cw;
+      cascadeBest.score = cs;
+      if (VALID_RANKS.has(raw.cascadeBest.rank)) cascadeBest.rank = raw.cascadeBest.rank;
+    }
+  }
   const achievements = {};
   if (raw.achievements && typeof raw.achievements === "object") {
     for (const id of ACHIEVEMENT_IDS) {
@@ -75,6 +86,7 @@ function sanitize(raw) {
     difficulty: sanitizeDifficulty(raw.difficulty),
     hero: sanitizeHero(raw.hero),
     bossRushBest,
+    cascadeBest,
     achievements,
   };
 }
@@ -174,4 +186,21 @@ export function recordBossRush({ elapsedFrames = 0, score = 0, rank = null, diff
     progress.bossRushBest[diff] = entry;
   }
   return { progress: saveProgress(progress, storage), isNewTimeBest, timeTenths };
+}
+
+/** Records a Night Cascade survival run (highest wave, then score wins); returns `{ progress, isNewBest }`. */
+export function recordCascade({ score = 0, wave = 1, rank = null }, storage = defaultStorage()) {
+  const progress = loadProgress(storage);
+  const cleanWave = Math.max(1, Math.round(wave));
+  const cleanScore = Math.max(0, Math.round(score));
+  const prev = progress.cascadeBest ?? { wave: 0, score: 0, rank: null };
+  const isNewBest = cleanScore > 0 && (cleanWave > prev.wave || (cleanWave === prev.wave && cleanScore > prev.score));
+  if (isNewBest) {
+    progress.cascadeBest = {
+      wave: cleanWave,
+      score: cleanScore,
+      rank: VALID_RANKS.has(rank) ? rank : null,
+    };
+  }
+  return { progress: saveProgress(progress, storage), isNewBest };
 }

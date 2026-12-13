@@ -278,8 +278,9 @@ export class FighterView extends Container {
 
   resolveHandSocket(clipName, frameIdx, frameMeta) {
     const key = String(frameIdx);
+    const playerLike = this.paletteKey === "player2" || this.paletteKey === "hayk" || this.paletteKey === "vardan";
     const override = socketOverrides[this.paletteKey]?.[clipName]?.[key]
-      ?? (this.paletteKey === "player2" ? socketOverrides.player?.[clipName]?.[key] : null);
+      ?? (playerLike ? socketOverrides.player?.[clipName]?.[key] : null);
     return override ?? frameMeta?.hand ?? null;
   }
 

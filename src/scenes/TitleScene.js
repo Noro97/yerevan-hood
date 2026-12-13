@@ -1,6 +1,6 @@
 import { Container } from "pixi.js";
 import { Scene } from "../core/Scene.js";
-import { DIFFICULTY_IDS, HERO_IDS, getHero } from "../data/combat.js";
+import { DIFFICULTY_IDS, HERO_IDS, MUTATOR_IDS, getHero } from "../data/combat.js";
 import { loadProgress, setDifficulty, setHero } from "../core/progress.js";
 import { sfx } from "../core/SoundManager.js";
 import { setLang, onLangChange } from "../core/i18n.js";
@@ -15,8 +15,8 @@ const IGNORED_KEYS = new Set([
   "AltLeft", "AltRight", "MetaLeft", "MetaRight", "Tab",
 ]);
 const MAIN_ITEMS = 4; // 0: Play, 1: Trophies, 2: Controls, 3: Settings
-const PLAY_MODES = ["story", "coop", "rush", "training"];
-const SETUP_ROWS = 5; // 0: Mode, 1: Fighter, 2: Chapter, 3: Difficulty, 4: Start Fight
+const PLAY_MODES = ["story", "coop", "cascade", "rush", "training"];
+const SETUP_ROWS = 6; // 0: Mode, 1: Fighter, 2: Chapter, 3: Difficulty, 4: Mutators, 5: Start Fight
 
 export class TitleScene extends Scene {
   constructor() {
@@ -26,17 +26,21 @@ export class TitleScene extends Scene {
     this.progress = null;
     this.screen = "main"; // "main" | "play" | "trophies" | "moves" | "settings" | "pad"
     this.menuIndex = 0;
-    this.setupFocus = 4; // defaults to Start Fight CTA for 1-click/1-Enter launch
+    this.setupFocus = 5; // defaults to Start Fight CTA for 1-click/1-Enter launch
     this.playMode = "story";
     this.selectedChapter = 1;
     this.difficulty = "normal";
     this.hero = "davo";
+    this.mutators = [];
+    this.mutatorCursor = 0;
     this.heroStage = null;
     this.previewModel = null;
     this.previewView = null;
     this.preview2Model = null;
     this.preview2View = null;
     this.padReturnScreen = "settings";
+    this.readyP1 = false;
+    this.readyP2 = false;
     this.offLang = null;
     this.offPad = null;
     this.wasPadCount = 0;
@@ -48,12 +52,16 @@ export class TitleScene extends Scene {
     this.progress = loadProgress();
     this.screen = "main";
     this.padReturnScreen = "settings";
+    this.readyP1 = false;
+    this.readyP2 = false;
     this.menuIndex = 0;
-    this.setupFocus = 4;
+    this.setupFocus = 5;
     this.playMode = "story";
     this.selectedChapter = 1;
     this.difficulty = this.progress.difficulty ?? "normal";
     this.hero = this.progress.hero ?? "davo";
+    this.mutators = [];
+    this.mutatorCursor = 0;
     this.wasPadCount = app.remotePad?.connectedCount ?? 0;
     app.remotePad?.sendTelemetry({ inGame: false }, "all");
 
@@ -64,7 +72,7 @@ export class TitleScene extends Scene {
     this.overlay = new OverlayView();
     this.addChild(
       this.bg.sky, this.bg.far, this.bg.skyFx, this.bg.mid,
-      this.bg.scenery, this.bg.fore, this.overlay, this.heroStage,
+      this.bg.scenery, this.bg.fore, this.bg.rainLayer, this.overlay, this.heroStage,
     );
     this.renderOverlay();
 
@@ -77,7 +85,7 @@ export class TitleScene extends Scene {
       this.wasPadCount = nextCount;
       this.renderOverlay();
     }) ?? null;
-    this.app.input.onAnyKeyPress = (code) => this.handleKey(code);
+    this.app.input.onAnyKeyPress = (code, slot = 1) => this.handleKey(code, slot);
   }
 
   /** Spawns or refreshes the live standing Kond hero preview(s) on the right sidewalk. */
@@ -100,7 +108,7 @@ export class TitleScene extends Scene {
     });
     this.previewModel.facing = -1;
     if (flex) this.previewModel.tryAttack("punch");
-    this.previewView = new FighterView("player", true, sc);
+    this.previewView = new FighterView(cfg.spriteKey ?? "player", true, sc);
     this.previewView.updateView(0, this.previewModel);
     this.heroStage.addChild(this.previewView);
 
@@ -129,18 +137,43 @@ export class TitleScene extends Scene {
       this.padReturnScreen = returnFromPad ?? (prev === "play" ? "play" : "settings");
       this.app?.remotePad?.startDualP2P?.();
     }
-    if (next === "play") this.setupFocus = 4;
+    if (next === "play") this.setupFocus = 5;
     if ((prev === "play" || next === "play") && this.playMode === "coop") {
       this.buildHeroPreview(false);
     }
+    this.syncStagePreview();
     this.renderOverlay();
+  }
+
+  /** Syncs live Night Cascade backdrop & Always Rain preview while toggling Fight Setup options. */
+  syncStagePreview() {
+    if (!this.bg) return;
+    const isCascade = this.screen === "play" && this.playMode === "cascade";
+    this.bg.setCascadeMode(isCascade);
+    this.bg.setForceRain(this.screen === "play" && this.mutators.includes("rain"));
   }
 
   selectMode(id) {
     if (!PLAY_MODES.includes(id)) return;
     const wasCoop = this.playMode === "coop";
     this.playMode = id;
+    this.readyP1 = false;
+    this.readyP2 = false;
     if (wasCoop !== (id === "coop")) this.buildHeroPreview(id === "coop");
+    this.syncStagePreview();
+    this.renderOverlay();
+  }
+
+  toggleMutator(id) {
+    if (!MUTATOR_IDS.includes(id)) return;
+    if (this.mutators.includes(id)) {
+      this.mutators = this.mutators.filter((m) => m !== id);
+    } else {
+      this.mutators = [...this.mutators, id];
+    }
+    this.mutatorCursor = Math.max(0, MUTATOR_IDS.indexOf(id));
+    this.navTick();
+    this.syncStagePreview();
     this.renderOverlay();
   }
 
@@ -188,6 +221,7 @@ export class TitleScene extends Scene {
 
   launchSelectedMode() {
     if (this.playMode === "coop") this.startCoop();
+    else if (this.playMode === "cascade") this.startCascade();
     else if (this.playMode === "rush") this.startBossRush();
     else if (this.playMode === "training") this.startTraining();
     else this.startGame();
@@ -205,6 +239,10 @@ export class TitleScene extends Scene {
       playMode: this.playMode,
       difficulty: this.difficulty,
       hero: this.hero,
+      mutators: this.mutators,
+      mutatorCursor: this.mutatorCursor,
+      readyP1: this.readyP1,
+      readyP2: this.readyP2,
       showHeroBadge: this.screen === "play",
       muted: sfx.muted,
       musicMuted: sfx.musicMuted,
@@ -234,6 +272,10 @@ export class TitleScene extends Scene {
       onSelectDifficulty: (id) => {
         this.setupFocus = 3;
         this.selectDifficulty(id);
+      },
+      onToggleMutator: (id) => {
+        this.setupFocus = 4;
+        this.toggleMutator(id);
       },
       onLaunch: () => this.launchSelectedMode(),
       onToggleMute: () => {
@@ -269,7 +311,7 @@ export class TitleScene extends Scene {
     });
   }
 
-  handleKey(code) {
+  handleKey(code, slot = 1) {
     if (IGNORED_KEYS.has(code)) return;
     if (code === "KeyF") {
       this.app?.toggleFullscreen?.();
@@ -326,6 +368,10 @@ export class TitleScene extends Scene {
         else if (this.setupFocus === 1) this.cycleHero(delta);
         else if (this.setupFocus === 2) this.cycleChapter(delta);
         else if (this.setupFocus === 3) this.cycleDifficulty(delta);
+        else if (this.setupFocus === 4) {
+          this.mutatorCursor = (this.mutatorCursor + delta + MUTATOR_IDS.length) % MUTATOR_IDS.length;
+          this.renderOverlay();
+        }
         return;
       }
       if (code === "Digit1" || code === "Digit2" || code === "Digit3") {
@@ -337,6 +383,23 @@ export class TitleScene extends Scene {
         return;
       }
       if (code === "Enter" || code === "Space" || code === "KeyJ" || code === "KeyZ") {
+        if (this.setupFocus === 4 && this.playMode !== "training") {
+          this.toggleMutator(MUTATOR_IDS[this.mutatorCursor]);
+          return;
+        }
+        // Dual-phone READY-up handshake in 2P Co-op: when 2 phones are linked, each phone presses Punch/Jump to ready up and launch hands-free!
+        const dualPhones = this.playMode === "coop" && (this.app?.remotePad?.connectedCount ?? 0) >= 2;
+        if (dualPhones && code !== "Enter") {
+          if (slot === 2) this.readyP2 = !this.readyP2;
+          else this.readyP1 = !this.readyP1;
+          this.navTick();
+          if (this.readyP1 && this.readyP2) {
+            this.launchSelectedMode();
+          } else {
+            this.renderOverlay();
+          }
+          return;
+        }
         this.launchSelectedMode();
       }
       return;
@@ -390,10 +453,11 @@ export class TitleScene extends Scene {
 
   update(dt) {
     this.frame += dt;
-    const drift = (Math.sin(this.frame * 0.004) * 0.5 + 0.5) * 420;
+    const isCascade = Boolean(this.bg?.cascadeMode);
+    const drift = isCascade ? 0 : (Math.sin(this.frame * 0.004) * 0.5 + 0.5) * 420;
     this.bg.scenery.x = -drift;
     this.bg.updateCamera(drift);
-    this.bg.update(dt, 1);
+    this.bg.update(dt, isCascade ? 2 : 1);
     if (this.previewModel && this.previewView && this.heroStage?.visible) {
       this.previewModel.update(dt);
       this.previewView.updateView(dt, this.previewModel);
@@ -411,6 +475,7 @@ export class TitleScene extends Scene {
       startChapter: this.selectedChapter,
       difficulty: this.difficulty,
       hero: this.hero,
+      mutators: [...this.mutators],
     }));
   }
 
@@ -421,6 +486,20 @@ export class TitleScene extends Scene {
       difficulty: this.difficulty,
       hero: this.hero,
       coop: true,
+      mutators: [...this.mutators],
+    }));
+  }
+
+  startCascade() {
+    sfx.unlock();
+    const hasP2 = (this.app?.remotePad?.connectedCount ?? 0) >= 2;
+    this.app.scenes.switchScene(new GameplayScene({
+      startChapter: 1,
+      difficulty: this.difficulty,
+      hero: this.hero,
+      cascade: true,
+      coop: hasP2,
+      mutators: [...this.mutators],
     }));
   }
 
@@ -431,6 +510,7 @@ export class TitleScene extends Scene {
       difficulty: this.difficulty,
       hero: this.hero,
       bossRush: true,
+      mutators: [...this.mutators],
     }));
   }
 
