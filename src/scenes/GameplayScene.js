@@ -85,6 +85,8 @@ export class GameplayScene extends Scene {
     this.throws = [];   // Weapons in flight
     this.paused = false;
     this.showPadModal = false;
+    this.showMovesModal = false;
+    this.pauseMovesTab = "kb";
     this.nightOverride = false;
     this.lightingChapter = 1;
     this.offPad = null;
@@ -285,7 +287,11 @@ export class GameplayScene extends Scene {
       volume: sfx.volume,
       musicVolume: sfx.musicVolume,
       showPad: this.showPadModal,
+      showMoves: this.showMovesModal,
+      movesTab: this.pauseMovesTab,
       padInfo: this.app?.remotePad?.getPairInfo() ?? null,
+      nightActive: this.lightingChapter === 2,
+      isFullscreen: Boolean(this.app?.isFullscreen),
       onResume: () => this.resume(),
       onRestart: () => {
         this.resume();
@@ -295,6 +301,17 @@ export class GameplayScene extends Scene {
       onTitle: () => this.returnToTitle(),
       onToggleMute: () => this.toggleMute(),
       onToggleMusic: () => this.toggleMusic(),
+      onSetVolume: (v) => {
+        sfx.setVolume(v);
+        this.hud.setMuted(sfx.muted);
+        try { sfx.unlock(); sfx.pickup(); } catch { /* ignore */ }
+        this.renderPauseOverlay(true);
+      },
+      onSetMusicVolume: (v) => {
+        sfx.setMusicVolume(v);
+        this.hud.setMusicMuted(sfx.musicMuted);
+        this.renderPauseOverlay(true);
+      },
       onStepVolume: (d) => {
         sfx.stepVolume(d);
         this.hud.setMuted(sfx.muted);
@@ -307,10 +324,36 @@ export class GameplayScene extends Scene {
         this.renderPauseOverlay(true);
       },
       onChangeLang: (code) => setLang(code),
+      onToggleMoves: (open) => {
+        this.showMovesModal = Boolean(open);
+        if (this.showMovesModal) this.showPadModal = false;
+        this.renderPauseOverlay(false);
+      },
+      onSelectMovesTab: (tab) => {
+        this.pauseMovesTab = tab === "pad" ? "pad" : "kb";
+        this.renderPauseOverlay(false);
+      },
+      onToggleNight: !this.studio
+        ? () => {
+          this.toggleNightMode();
+          this.renderPauseOverlay(true);
+        }
+        : null,
+      onToggleFullscreen: !this.studio
+        ? () => {
+          this.app?.toggleFullscreen?.();
+          setTimeout(() => {
+            if (this.paused && !this.destroyed) this.renderPauseOverlay(true);
+          }, 120);
+        }
+        : null,
       onTogglePad: this.app?.remotePad
         ? (open) => {
           this.showPadModal = Boolean(open);
-          if (this.showPadModal) this.app.remotePad.startDualP2P();
+          if (this.showPadModal) {
+            this.showMovesModal = false;
+            this.app.remotePad.startDualP2P();
+          }
           this.renderPauseOverlay(false);
         }
         : null,
@@ -328,6 +371,7 @@ export class GameplayScene extends Scene {
     if (this.paused || !["playing", "banner", "dialogue"].includes(this.game.mode)) return;
     this.paused = true;
     this.showPadModal = false;
+    this.showMovesModal = false;
     this.inputBuffers.clear();
     for (const pm of this.players) pm?.resetSprint();
     sfx.setMusicPaused(true);
@@ -337,6 +381,7 @@ export class GameplayScene extends Scene {
   resume() {
     this.paused = false;
     this.showPadModal = false;
+    this.showMovesModal = false;
     sfx.unlock();
     sfx.setMusicPaused(false);
     this.overlay.hide();
@@ -354,11 +399,11 @@ export class GameplayScene extends Scene {
     if (this.paused) this.renderPauseOverlay(true);
   }
 
-  returnToTitle() {
+  returnToTitle(initialScreen = "main") {
     if (this.studio) return;
     import("./TitleScene.js").then(({ TitleScene }) => {
       if (this.app?.scenes?.currentScene === this) {
-        this.app.scenes.switchScene(new TitleScene());
+        this.app.scenes.switchScene(new TitleScene({ initialScreen }));
       }
     });
   }
@@ -1406,6 +1451,7 @@ export class GameplayScene extends Scene {
     this.overlay.showGameOver(this.game.score, this.game.wave, this.lastRunMeta, {
       focusIndex: preserveFocus ? this.overlay.focusIndex : 0,
       onRestart: () => (this.studio ? this.startStudio() : this.startGame()),
+      onChangeFighter: !this.studio ? () => this.returnToTitle("play") : null,
       onTitle: () => this.returnToTitle(),
     });
   }
@@ -1531,9 +1577,15 @@ export class GameplayScene extends Scene {
     if (input.isPressed("KeyM")) this.toggleMute();
     if (input.isPressed("KeyB")) this.toggleMusic();
     if (!this.studio && input.isPressed("KeyF")) this.app?.toggleFullscreen?.();
-    if (!this.studio && input.isPressed("KeyN")) this.toggleNightMode();
+    if (!this.studio && input.isPressed("KeyN")) {
+      this.toggleNightMode();
+      if (this.paused) this.renderPauseOverlay(true);
+    }
     if (input.isAnyPressed("Escape")) {
-      if (this.paused && this.showPadModal) {
+      if (this.paused && this.showMovesModal) {
+        this.showMovesModal = false;
+        this.renderPauseOverlay(false);
+      } else if (this.paused && this.showPadModal) {
         this.showPadModal = false;
         this.renderPauseOverlay(false);
       } else if (this.paused) {
@@ -1543,6 +1595,18 @@ export class GameplayScene extends Scene {
       }
     }
     if (this.paused) {
+      this.overlay.updateView(this.frame, "pause", dt);
+      if (this.showMovesModal) {
+        if (input.isPressed("ArrowLeft", "ArrowRight", "KeyA", "KeyD")) {
+          this.pauseMovesTab = this.pauseMovesTab === "kb" ? "pad" : "kb";
+          try { sfx.unlock(); sfx.pickup(); } catch { /* ignore */ }
+          this.renderPauseOverlay(false);
+        } else if (input.isPressed("Enter", "Space", "KeyJ", "KeyZ", "KeyK")) {
+          this.showMovesModal = false;
+          this.renderPauseOverlay(false);
+        }
+        return;
+      }
       if (this.showPadModal) {
         if (input.isPressed("Enter", "Space", "KeyJ", "KeyZ", "KeyK", "KeyP")) {
           this.showPadModal = false;
@@ -1552,7 +1616,14 @@ export class GameplayScene extends Scene {
       }
       if (input.isPressed("KeyP") && this.app?.remotePad) {
         this.showPadModal = true;
+        this.showMovesModal = false;
         this.app.remotePad.startDualP2P();
+        this.renderPauseOverlay(false);
+        return;
+      }
+      if (input.isPressed("KeyH")) {
+        this.showMovesModal = true;
+        this.showPadModal = false;
         this.renderPauseOverlay(false);
         return;
       }
@@ -2107,7 +2178,7 @@ export class GameplayScene extends Scene {
         this.app.remotePad.sendTelemetry({ inGame: false }, 2);
       }
     }
-    this.overlay.updateView(this.frame, this.game.mode);
+    this.overlay.updateView(this.frame, this.game.mode, dt);
   }
 
   syncViews(dt) {

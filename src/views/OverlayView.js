@@ -2,7 +2,7 @@ import { Container, Graphics, Sprite, Text, Texture } from "pixi.js";
 import { W, H, ARM_FONT } from "../core/Constants.js";
 import { DIFFICULTY_IDS, HERO_IDS, MUTATOR_IDS, computeMutatorScoreMul, getHero } from "../data/combat.js";
 import { formatSpeedrunTime, computeCoopMvp } from "../models/GameModel.js";
-import { LANGS, LANG_LABELS, getLang, t, chapterName, difficultyName, perkInfo, heroInfo, mutatorName, achievementInfo } from "../core/i18n.js";
+import { LANGS, LANG_LABELS, getLang, t, chapterName, difficultyName, perkInfo, heroInfo, heroTrait, modeDesc, mutatorName, achievementInfo, bossLabel } from "../core/i18n.js";
 import { ACHIEVEMENTS, countUnlocked } from "../core/achievements.js";
 import { textureManager } from "../core/TextureManager.js";
 import { sfx } from "../core/SoundManager.js";
@@ -104,6 +104,23 @@ export class OverlayView extends Container {
     this.playBtn = null;
     this.navButtons = [];
     this.focusIndex = 0;
+    this.transT = 1;
+    this.lastScreenKey = "";
+  }
+
+  /** Triggers a crisp ~140ms slide-and-fade entrance when switching between distinct screens/modals. */
+  triggerTransition(screenKey) {
+    if (screenKey && screenKey !== this.lastScreenKey) {
+      const firstOpen = this.lastScreenKey === "";
+      this.lastScreenKey = screenKey;
+      this.transT = 0;
+      this.content.alpha = firstOpen ? 0.35 : 0.12;
+      this.content.y = 8;
+    } else {
+      this.transT = 1;
+      this.content.alpha = 1;
+      this.content.y = 0;
+    }
   }
 
   resetContent(dimAlpha = 0.62, { useScrim = false } = {}) {
@@ -126,6 +143,9 @@ export class OverlayView extends Container {
     this.playBtn = null;
     this.navButtons = [];
     this.focusIndex = 0;
+    this.transT = 1;
+    this.content.alpha = 1;
+    this.content.y = 0;
   }
 
   registerNav(btn) {
@@ -179,6 +199,226 @@ export class OverlayView extends Container {
       if (register) this.registerNav(btn);
       this.content.addChild(btn);
     });
+  }
+
+  /** Draws a single beveled 3D arcade keycap badge (e.g. `WASD`, `J / Z`, `SPACE`) and returns its width. */
+  drawKeycap(x, y, label, accent = 0xffe14a, minW = 54, h = 24) {
+    const txt = makeText(label, 9.8, 0xfff6dc, "900", { letterSpacing: 0.6 });
+    txt.anchor.set(0.5);
+    const w = Math.max(minW, Math.ceil(txt.width + 18));
+    const g = new Graphics();
+    // 3D drop bevel
+    g.roundRect(x, y + 2, w, h, 6).fill({ color: 0x07040e, alpha: 0.92 });
+    // Keycap body
+    g.roundRect(x, y, w, h, 6).fill({ color: 0x25193a, alpha: 0.96 });
+    g.roundRect(x + 2, y + 1, w - 4, 2, 1).fill({ color: 0xffffff, alpha: 0.16 });
+    g.roundRect(x, y, w, h, 6).stroke({ width: 1.3, color: accent, alpha: 0.72 });
+    txt.position.set(x + w / 2, y + h / 2);
+    this.content.addChild(g, txt);
+    return w;
+  }
+
+  /** Renders a 2-tab visual keycap Controls & Special Combos modal (`kb` | `pad`). */
+  addVisualMovesModal(cardX, cardY, cardW, cardH, { tab = "kb", onSelectTab = null, onClose = null } = {}) {
+    const padX = 24;
+    const innerX = cardX + padX;
+    const innerW = cardW - padX * 2;
+
+    // Header + Tab Switcher (KEYBOARD | PHONE / GAMEPAD)
+    const hdr = makeText(t("movesTitle"), 17.5, 0xffd98a, "900", { align: "left", letterSpacing: 1.6 });
+    hdr.position.set(innerX, cardY + 18);
+    this.content.addChild(hdr);
+
+    const tabW = 148, tabH = 30, tabGap = 8;
+    const tabX = cardX + cardW - padX - (tabW * 2 + tabGap);
+    const kbBtn = new UIButton({
+      label: t("movesTabKb"),
+      x: tabX,
+      y: cardY + 14,
+      width: tabW,
+      height: tabH,
+      radius: 8,
+      variant: "chip",
+      fontSize: 10.5,
+      active: tab === "kb",
+      onClick: () => onSelectTab?.("kb"),
+    });
+    const padBtn = new UIButton({
+      label: t("movesTabPad"),
+      x: tabX + tabW + tabGap,
+      y: cardY + 14,
+      width: tabW,
+      height: tabH,
+      radius: 8,
+      variant: "chip",
+      fontSize: 10.5,
+      active: tab === "pad",
+      onClick: () => onSelectTab?.("pad"),
+    });
+    this.content.addChild(kbBtn, padBtn);
+
+    // 2×4 Keycap Bindings Inset Tray
+    const gridY = cardY + 54;
+    const gridH = 186;
+    const gTray = new Graphics();
+    drawInsetTray(gTray, innerX, gridY, innerW, gridH);
+    this.content.addChild(gTray);
+
+    const rows = tab === "pad" ? t("padKeycaps") : t("kbKeycaps");
+    const colW = Math.floor((innerW - 28) / 2);
+    const keyAccent = tab === "pad" ? 0x7ac8ff : 0xffe14a;
+    rows.forEach(([keyLabel, desc], idx) => {
+      const col = idx < 4 ? 0 : 1;
+      const row = idx % 4;
+      const rx = innerX + 14 + col * (colW + 10);
+      const ry = gridY + 14 + row * 42;
+      const capW = this.drawKeycap(rx, ry + 4, keyLabel, keyAccent, 86, 26);
+      const dTxt = makeText(desc, 10.8, 0xeee6fa, "700", {
+        align: "left", letterSpacing: 0.15, wordWrapWidth: Math.max(90, colW - capW - 14), lineHeight: 14,
+      });
+      dTxt.anchor.set(0, 0.5);
+      dTxt.position.set(rx + capW + 10, ry + 17);
+      this.content.addChild(dTxt);
+    });
+
+    // Bottom 2×2 Special Combos & Tech Tray
+    const comboY = gridY + gridH + 12;
+    const comboH = 114;
+    const cTray = new Graphics();
+    drawInsetTray(cTray, innerX, comboY, innerW, comboH);
+    cTray.roundRect(innerX + 14, comboY + 1, innerW - 28, 2, 1).fill({ color: 0xe89a38, alpha: 0.85 });
+    this.content.addChild(cTray);
+
+    const cHdr = makeText(t("combosHeader"), 10, 0xffe14a, "900", { align: "left", letterSpacing: 1.4 });
+    cHdr.position.set(innerX + 14, comboY + 9);
+    this.content.addChild(cHdr);
+
+    const tips = t("comboTips");
+    tips.forEach(([tag, desc], idx) => {
+      const col = idx % 2;
+      const row = Math.floor(idx / 2);
+      const tx = innerX + 14 + col * (colW + 10);
+      const ty = comboY + 30 + row * 40;
+      const tagTxt = makeText(tag, 10, 0xffd98a, "900", { align: "left", letterSpacing: 0.7 });
+      tagTxt.position.set(tx, ty);
+      const descTxt = makeText(desc, 10, 0xd8c8f0, "600", { align: "left", letterSpacing: 0.15 });
+      descTxt.position.set(tx, ty + 14);
+      this.content.addChild(tagTxt, descTxt);
+    });
+
+    const closeBtn = new UIButton({
+      label: t("backBtn"),
+      x: cardX + cardW / 2 - 110,
+      y: cardY + cardH - 54,
+      width: 220,
+      height: 40,
+      variant: "primary",
+      fontSize: 14.5,
+      onClick: () => onClose?.(),
+    });
+    this.registerNav(closeBtn);
+    this.setFocusIndex(0);
+    this.content.addChild(closeBtn);
+  }
+
+  /** Compact 2×2 special-tech strip shown at the bottom of the Pause card. */
+  addCompactCombosBar(x, y, w, h) {
+    const g = new Graphics();
+    drawInsetTray(g, x, y, w, h);
+    g.roundRect(x + 14, y + 1, w - 28, 2, 1).fill({ color: 0xe89a38, alpha: 0.75 });
+    this.content.addChild(g);
+
+    const hdr = makeText(t("combosHeader"), 9.8, 0xffe14a, "900", { align: "left", letterSpacing: 1.4 });
+    hdr.position.set(x + 14, y + 8);
+    this.content.addChild(hdr);
+
+    const tips = t("comboTips");
+    const colW = Math.floor((w - 32) / 2);
+    tips.forEach(([tag, desc], idx) => {
+      const col = idx % 2;
+      const row = Math.floor(idx / 2);
+      const tx = x + 14 + col * (colW + 10);
+      const ty = y + 26 + row * 32;
+      const tagTxt = makeText(tag, 9.8, 0xffd98a, "900", { align: "left", letterSpacing: 0.6 });
+      tagTxt.position.set(tx, ty);
+      const descTxt = makeText(desc, 9.5, 0xd8c8f0, "600", { align: "left", letterSpacing: 0.12 });
+      descTxt.position.set(tx, ty + 13);
+      this.content.addChild(tagTxt, descTxt);
+    });
+  }
+
+  /** Interactive 10-segment volume meter row (mute chip + clickable 10-bar meter + minus/plus). */
+  addVolumeBarRow(x, y, w, { label, muted, volume, accent = 0xffe14a, onToggle, onSet, onStep }) {
+    const pct = Math.round((volume ?? 0) * 100);
+    const chipW = 104;
+    const toggleBtn = new UIButton({
+      label: muted ? `${label}: OFF` : label,
+      x,
+      y,
+      width: chipW,
+      height: 30,
+      radius: 8,
+      variant: "chip",
+      fontSize: 10.5,
+      active: !muted,
+      onClick: () => onToggle?.(),
+    });
+    this.content.addChild(toggleBtn);
+
+    const stepW = 26;
+    const pctW = 38;
+    const barsX = x + chipW + 10;
+    const barsRight = x + w - stepW * 2 - pctW - 14;
+    const barsW = Math.max(80, barsRight - barsX);
+    const segs = 10;
+    const segGap = 4;
+    const segW = (barsW - segGap * (segs - 1)) / segs;
+    const filled = muted ? 0 : Math.round((volume ?? 0) * segs);
+
+    for (let i = 0; i < segs; i++) {
+      const sx = barsX + i * (segW + segGap);
+      const lit = i < filled;
+      const seg = new Container();
+      seg.position.set(sx, y + 3);
+      seg.eventMode = "static";
+      seg.cursor = "pointer";
+      const sg = new Graphics();
+      const segH = 12 + Math.round((i / (segs - 1)) * 12);
+      const sy = 24 - segH;
+      sg.rect(0, 0, segW, 24).fill({ color: 0x000000, alpha: 0.001 });
+      sg.roundRect(0, sy, segW, segH, 2.5).fill({
+        color: lit ? accent : 0x261a3b,
+        alpha: lit ? 0.94 : 0.85,
+      });
+      if (lit) {
+        sg.roundRect(0, sy, segW, 3, 1.5).fill({ color: 0xffffff, alpha: 0.3 });
+      } else {
+        sg.roundRect(0, sy, segW, segH, 2.5).stroke({ width: 1, color: 0x453263, alpha: 0.7 });
+      }
+      seg.addChild(sg);
+      seg.on("pointertap", (e) => {
+        e.stopPropagation();
+        if (onSet) onSet((i + 1) / segs);
+        else onStep?.((i + 1) / segs - (volume ?? 0));
+      });
+      this.content.addChild(seg);
+    }
+
+    const pctTxt = makeText(muted ? "0%" : `${pct}%`, 11, muted ? 0x7b6a99 : 0xfff0cc, "900", { align: "right", letterSpacing: 0.4 });
+    pctTxt.anchor.set(1, 0.5);
+    pctTxt.position.set(x + w - stepW * 2 - 12, y + 15);
+    this.content.addChild(pctTxt);
+
+    const minusBtn = new UIButton({
+      label: "−", x: x + w - stepW * 2 - 4, y, width: stepW, height: 30, radius: 7, variant: "secondary", fontSize: 15,
+      onClick: () => onStep?.(-0.1),
+    });
+    const plusBtn = new UIButton({
+      label: "+", x: x + w - stepW, y, width: stepW, height: 30, radius: 7, variant: "secondary", fontSize: 15,
+      onClick: () => onStep?.(0.1),
+    });
+    this.content.addChild(minusBtn, plusBtn);
+    return toggleBtn;
   }
 
   addMovesGrid(x, y, w, h) {
@@ -507,59 +747,170 @@ export class OverlayView extends Container {
     });
   }
 
-  /** Renders the focused Settings modal (SFX/Music volume steppers, Language, and Phone Pad pairing). */
+  /** Top-right quick utility bar for Main Title & Fight Setup: Pads 0/2 pill + Audio toggle + Language pill. */
+  addTitleTopBar(opts) {
+    this.addMinimalLangStrip(W - 24, 18, opts.onChangeLang);
+
+    // Quick Audio Mute pill with crisp vector speaker glyph (zero emojis)
+    const muteX = W - 234;
+    const muteY = 18;
+    const muted = Boolean(opts.muted);
+    const muteBtn = new Container();
+    muteBtn.position.set(muteX, muteY);
+    muteBtn.eventMode = "static";
+    muteBtn.cursor = "pointer";
+    const mg = new Graphics();
+    const drawSpeaker = (hover) => {
+      mg.clear();
+      mg.roundRect(0, 0, 36, 28, 14).fill({ color: muted ? 0x24101c : 0x120b20, alpha: hover ? 0.92 : 0.76 });
+      mg.roundRect(0, 0, 36, 28, 14).stroke({ width: 1.1, color: muted ? 0xd95858 : (hover ? 0xffe14a : 0x6f5899), alpha: 0.75 });
+      const col = muted ? 0xff7a70 : (hover ? 0xffe14a : 0xe4d6fa);
+      // Speaker cone
+      mg.poly([10, 11, 14, 11, 19, 7.5, 19, 20.5, 14, 17, 10, 17]).fill(col);
+      if (muted) {
+        mg.moveTo(22, 10.5).lineTo(27.5, 17.5).stroke({ width: 1.8, color: 0xff6a5e, cap: "round" });
+        mg.moveTo(27.5, 10.5).lineTo(22, 17.5).stroke({ width: 1.8, color: 0xff6a5e, cap: "round" });
+      } else {
+        const a0 = -0.7, a1 = 0.7;
+        mg.moveTo(19.5 + Math.cos(a0) * 4.2, 14 + Math.sin(a0) * 4.2)
+          .arc(19.5, 14, 4.2, a0, a1)
+          .stroke({ width: 1.5, color: col, cap: "round" });
+        const b0 = -0.65, b1 = 0.65;
+        mg.moveTo(19.5 + Math.cos(b0) * 7.2, 14 + Math.sin(b0) * 7.2)
+          .arc(19.5, 14, 7.2, b0, b1)
+          .stroke({ width: 1.3, color: col, alpha: 0.7, cap: "round" });
+      }
+    };
+    drawSpeaker(false);
+    muteBtn.addChild(mg);
+    muteBtn.on("pointerover", () => drawSpeaker(true));
+    muteBtn.on("pointerout", () => drawSpeaker(false));
+    muteBtn.on("pointertap", (e) => {
+      e.stopPropagation();
+      opts.onToggleMute?.();
+    });
+    this.content.addChild(muteBtn);
+
+    // Quick Dual-Phone status pill (live P1 blue / P2 red connection dots — 1 click opens Dual QR!)
+    if (opts.onTogglePad) {
+      const p1On = Boolean(opts.padInfo?.p1?.isPhoneConnected ?? opts.padInfo?.isPhoneConnected);
+      const p2On = Boolean(opts.padInfo?.p2?.isPhoneConnected);
+      const cnt = (p1On ? 1 : 0) + (p2On ? 1 : 0);
+      const padW = 114;
+      const padX = muteX - padW - 8;
+      const padBtn = new Container();
+      padBtn.position.set(padX, muteY);
+      padBtn.eventMode = "static";
+      padBtn.cursor = "pointer";
+      const pg = new Graphics();
+      const lbl = makeText(t("padsShort", { n: cnt }), 10.2, cnt > 0 ? 0x7ef3a8 : 0xdccff0, "800", { align: "left", letterSpacing: 0.6 });
+      lbl.anchor.set(0, 0.5);
+      lbl.position.set(12, 14);
+      const drawPadPill = (hover) => {
+        pg.clear();
+        pg.roundRect(0, 0, padW, 28, 14).fill({ color: cnt > 0 ? 0x112a1d : 0x120b20, alpha: hover ? 0.94 : 0.78 });
+        pg.roundRect(0, 0, padW, 28, 14).stroke({ width: 1.1, color: cnt > 0 ? 0x45d47b : (hover ? 0xffe14a : 0x6f5899), alpha: 0.78 });
+        // P1 (blue) & P2 (red) live connection indicator dots
+        pg.circle(padW - 26, 14, 4).fill(p1On ? 0x52a8ff : 0x261d3a);
+        pg.circle(padW - 26, 14, 4).stroke({ width: 1.1, color: p1On ? 0xa8d6ff : 0x5274b8 });
+        pg.circle(padW - 14, 14, 4).fill(p2On ? 0xff5a52 : 0x261d3a);
+        pg.circle(padW - 14, 14, 4).stroke({ width: 1.1, color: p2On ? 0xffb2ac : 0x994246 });
+      };
+      drawPadPill(false);
+      padBtn.addChild(pg, lbl);
+      padBtn.on("pointerover", () => drawPadPill(true));
+      padBtn.on("pointerout", () => drawPadPill(false));
+      padBtn.on("pointertap", (e) => {
+        e.stopPropagation();
+        try { sfx.unlock(); sfx.pickup(); } catch { /* ignore */ }
+        opts.onTogglePad?.(true, opts.screen ?? "main");
+      });
+      this.content.addChild(padBtn);
+    }
+  }
+
+  /** Renders a sleek translucent Fighter Specs card (HP / SPEED / POWER bars + trait) in the right twilight sky. */
+  addHeroStatsCard(heroId, x = 612, y = 60, w = 324) {
+    const cfg = getHero(heroId);
+    const hi = heroInfo(heroId);
+    const accent = cfg.accent ?? 0xffd98a;
+    const h = 98;
+
+    const g = new Graphics();
+    g.roundRect(x, y, w, h, 12).fill({ color: 0x120b20, alpha: 0.8 });
+    g.roundRect(x, y, w, h, 12).stroke({ width: 1.4, color: accent, alpha: 0.78 });
+    g.roundRect(x + 14, y + 1, w - 28, 2.5, 1.2).fill({ color: accent, alpha: 0.92 });
+    this.content.addChild(g);
+
+    const nm = makeText(hi.name, 13.5, 0xfff6dc, "900", { align: "left", letterSpacing: 1.5 });
+    nm.position.set(x + 14, y + 8);
+    const tg = makeText(hi.tag.toUpperCase(), 9.5, accent, "900", { align: "right", letterSpacing: 1.1 });
+    tg.anchor.set(1, 0);
+    tg.position.set(x + w - 14, y + 11);
+    this.content.addChild(nm, tg);
+
+    // Normalized stat bars: HP (max 135), SPEED (max 1.25), POWER (max 1.3)
+    const stats = [
+      [t("statHp"), Math.min(1, cfg.hp / 135), 0x7ec850],
+      [t("statSpd"), Math.min(1, cfg.speedMul / 1.25), 0x7ac8ff],
+      [t("statPwr"), Math.min(1, cfg.powerMul / 1.3), 0xffb347],
+    ];
+    const barG = new Graphics();
+    const labelW = 74;
+    const barW = w - labelW - 34;
+    stats.forEach(([lbl, frac, col], i) => {
+      const ry = y + 30 + i * 16;
+      const st = makeText(lbl, 9, 0xcab8e0, "800", { align: "left", letterSpacing: 0.9 });
+      st.position.set(x + 14, ry - 1);
+      this.content.addChild(st);
+      const bx = x + 14 + labelW;
+      barG.roundRect(bx, ry + 2, barW, 6.5, 3).fill({ color: 0x090512, alpha: 0.88 });
+      barG.roundRect(bx, ry + 2, barW, 6.5, 3).stroke({ width: 0.9, color: 0x3f2d5e, alpha: 0.9 });
+      barG.roundRect(bx + 1, ry + 3, Math.max(8, (barW - 2) * frac), 4.5, 2.2).fill(col);
+      barG.roundRect(bx + 2, ry + 3, Math.max(4, (barW - 4) * frac), 1.6, 1).fill({ color: 0xffffff, alpha: 0.25 });
+    });
+    this.content.addChild(barG);
+
+    const trait = makeText(heroTrait(heroId), 9.8, 0xe8dff5, "700", { align: "left", letterSpacing: 0.2 });
+    trait.position.set(x + 14, y + 79);
+    this.content.addChild(trait);
+  }
+
+  /** Renders the focused Settings modal (10-bar SFX/Music volume meters, Language, and Phone Pad pairing). */
   addSettingsModal(cardX, cardY, cardW, cardH, opts) {
     const hdr = makeText(t("settingsTitle"), 22, 0xffd98a, "900", { letterSpacing: 2 });
     hdr.anchor.set(0.5, 0);
     hdr.position.set(cardX + cardW / 2, cardY + 20);
     this.content.addChild(hdr);
 
-    const trayX = cardX + 28, trayW = cardW - 56;
-    const audioY = cardY + 66;
+    const trayX = cardX + 26, trayW = cardW - 52;
+    const audioY = cardY + 64;
     const audioG = new Graphics();
     drawInsetTray(audioG, trayX, audioY, trayW, 114);
     this.content.addChild(audioG);
 
-    const audioLbl = makeText(t("audioLabel"), 10.5, 0xb8a3d8, "800", { align: "left", letterSpacing: 1.5 });
-    audioLbl.position.set(trayX + 16, audioY + 10);
+    const audioLbl = makeText(t("audioLabel"), 10, 0xb8a3d8, "800", { align: "left", letterSpacing: 1.5 });
+    audioLbl.position.set(trayX + 14, audioY + 10);
     this.content.addChild(audioLbl);
 
-    const muted = Boolean(opts.muted);
-    const musicMuted = Boolean(opts.musicMuted);
-    const sfxPct = Math.round((opts.volume ?? 1) * 100);
-    const musPct = Math.round((opts.musicVolume ?? 0.55) * 100);
-
-    const drawVolRow = (rowY, label, isMuted, pct, onToggle, onStep) => {
-      const nameTxt = makeText(label, 13, 0xf2ebfc, "800", { align: "left", letterSpacing: 0.9 });
-      nameTxt.anchor.set(0, 0.5);
-      nameTxt.position.set(trayX + 18, rowY + 16);
-      this.content.addChild(nameTxt);
-
-      const toggleBtn = new UIButton({
-        label: isMuted ? "OFF" : `${pct}%`,
-        x: trayX + trayW - 208,
-        y: rowY,
-        width: 112,
-        height: 32,
-        radius: 8,
-        variant: "chip",
-        fontSize: 12,
-        active: !isMuted,
-        onClick: () => onToggle?.(),
-      });
-      const minusBtn = new UIButton({
-        label: "−", x: trayX + trayW - 88, y: rowY, width: 34, height: 32, radius: 8, variant: "secondary", fontSize: 16,
-        onClick: () => onStep?.(-0.1),
-      });
-      const plusBtn = new UIButton({
-        label: "+", x: trayX + trayW - 48, y: rowY, width: 34, height: 32, radius: 8, variant: "secondary", fontSize: 16,
-        onClick: () => onStep?.(0.1),
-      });
-      this.content.addChild(toggleBtn, minusBtn, plusBtn);
-    };
-
-    drawVolRow(audioY + 32, t("sfxVolLabel"), muted, sfxPct, opts.onToggleMute, opts.onStepVolume);
-    drawVolRow(audioY + 72, t("musicVolLabel"), musicMuted, musPct, opts.onToggleMusic, opts.onStepMusicVolume);
+    this.addVolumeBarRow(trayX + 14, audioY + 32, trayW - 28, {
+      label: t("sfxVolLabel"),
+      muted: Boolean(opts.muted),
+      volume: opts.volume ?? 1,
+      accent: 0xffe14a,
+      onToggle: opts.onToggleMute,
+      onSet: opts.onSetVolume,
+      onStep: opts.onStepVolume,
+    });
+    this.addVolumeBarRow(trayX + 14, audioY + 72, trayW - 28, {
+      label: t("musicVolLabel"),
+      muted: Boolean(opts.musicMuted),
+      volume: opts.musicVolume ?? 0.55,
+      accent: 0xc9a0ff,
+      onToggle: opts.onToggleMusic,
+      onSet: opts.onSetMusicVolume,
+      onStep: opts.onStepMusicVolume,
+    });
 
     const langLbl = makeText(t("languageLabel"), 10.5, 0xb8a3d8, "800", { letterSpacing: 1.5 });
     langLbl.anchor.set(0.5, 0);
@@ -747,7 +1098,7 @@ export class OverlayView extends Container {
     return trayH;
   }
 
-  /** Clean arcade Title screen: painted res:2 logo + 4 minimal main items + focused Play/Trophies/Controls/Settings sub-screens. */
+  /** Clean arcade Title screen: painted res:2 logo + quick top bar + context-aware Fight Setup + visual Moves/Settings/Trophies. */
   showTitle(progress = null, selectedChapter = 1, opts = {}) {
     this.visible = true;
     this.mode = "title";
@@ -759,8 +1110,9 @@ export class OverlayView extends Container {
 
     if (screen === "trophies" || screen === "moves" || screen === "settings" || (screen === "pad" && opts.padInfo)) {
       this.resetContent(0.68);
-      const cardW = screen === "settings" ? 540 : (screen === "pad" ? 740 : 668);
-      const cardH = screen === "trophies" ? 454 : (screen === "pad" ? 456 : (screen === "settings" ? (opts.onTogglePad ? 386 : 332) : 410));
+      this.triggerTransition(`title:${screen}`);
+      const cardW = screen === "settings" ? 592 : (screen === "pad" ? 740 : (screen === "moves" ? 740 : 668));
+      const cardH = screen === "trophies" ? 454 : (screen === "pad" ? 456 : (screen === "moves" ? 448 : (opts.onTogglePad ? 386 : 332)));
       const cardX = (W - cardW) / 2;
       const cardY = Math.round((H - cardH) / 2);
       const cardG = new Graphics();
@@ -770,20 +1122,11 @@ export class OverlayView extends Container {
       if (screen === "trophies") {
         this.addTrophiesModal(cardX, cardY, cardW, cardH, progress, () => opts.onSetScreen?.("main"));
       } else if (screen === "moves") {
-        this.addMovesGrid(cardX + 24, cardY + 24, cardW - 48, 296);
-        const closeBtn = new UIButton({
-          label: t("backBtn"),
-          x: W / 2 - 110,
-          y: cardY + cardH - 64,
-          width: 220,
-          height: 44,
-          variant: "primary",
-          fontSize: 15.5,
-          onClick: () => opts.onSetScreen?.("main"),
+        this.addVisualMovesModal(cardX, cardY, cardW, cardH, {
+          tab: opts.movesTab ?? "kb",
+          onSelectTab: opts.onSelectMovesTab,
+          onClose: () => opts.onSetScreen?.("main"),
         });
-        this.registerNav(closeBtn);
-        this.setFocusIndex(0);
-        this.content.addChild(closeBtn);
       } else if (screen === "pad") {
         this.addPadModal(cardX, cardY, cardW, cardH, opts.padInfo, () => opts.onClosePad?.(), opts.onNewPadCode);
       } else {
@@ -792,77 +1135,111 @@ export class OverlayView extends Container {
       return;
     }
 
-    // Main screen & Fight Setup keep live Kond Street + standing hero(es) completely vivid on the right
+    // Main screen & Fight Setup keep live Kond Street / Yerevan Courtyard + standing hero(es) vivid on the right
     this.resetContent(0, { useScrim: true });
-    this.addMinimalLangStrip(W - 24, 18, opts.onChangeLang);
+    this.triggerTransition(`title:${screen}`);
+    this.addTitleTopBar({ ...opts, screen });
 
-    // Subtle right-side hero ground nameplate(s) underneath the live standing fighter(s)
-    if (opts.showHeroBadge !== false) {
+    // Right-side live hero ground nameplate(s) + twilight-sky Fighter Specs card (solo)
+    const isTwoP = screen === "play" && (playMode === "coop" || playMode === "duel");
+    if (isTwoP) {
       const hi = heroInfo(hero);
       const hero2 = opts.hero2 ?? "davo";
-      if (playMode === "coop" || playMode === "duel") {
-        const p1X = 690, p2X = 838, plateY = 486;
-        const p1Ready = Boolean(opts.readyP1);
-        const p2Ready = Boolean(opts.readyP2);
-        const p1G = new Graphics();
-        p1G.roundRect(p1X - 66, plateY, 132, 36, 9).fill({ color: p1Ready ? 0x132b1c : 0x120b20, alpha: 0.86 });
-        p1G.roundRect(p1X - 66, plateY, 132, 36, 9).stroke({ width: p1Ready ? 1.8 : 1.3, color: p1Ready ? 0x7ef3a8 : 0xffd98a, alpha: 0.9 });
-        const hn1 = makeText(`P1 · ${hi.name}`, 11.5, 0xfff6dc, "900", { letterSpacing: 1.2 });
-        hn1.anchor.set(0.5, 0);
-        hn1.position.set(p1X, plateY + 4);
-        const ht1 = makeText(p1Ready ? t("readyTag") : hi.tag, 9, p1Ready ? 0x7ef3a8 : 0xffd98a, "800", { letterSpacing: 0.6 });
-        ht1.anchor.set(0.5, 0);
-        ht1.position.set(p1X, plateY + 20);
+      const p1X = 690, p2X = 838, plateY = 486;
+      const p1Ready = Boolean(opts.readyP1);
+      const p2Ready = Boolean(opts.readyP2);
 
-        const p2G = new Graphics();
-        p2G.roundRect(p2X - 66, plateY, 132, 36, 9).fill({ color: p2Ready ? 0x132b1c : 0x200c14, alpha: 0.86 });
-        p2G.roundRect(p2X - 66, plateY, 132, 36, 9).stroke({ width: p2Ready ? 1.8 : 1.3, color: p2Ready ? 0x7ef3a8 : 0xff5a52, alpha: 0.9 });
-        const hi2 = heroInfo(hero2);
-        const p2Label = hero2 === "davo" ? `P2 · ${t("p2Name")}` : `P2 · ${hi2.name}`;
-        const hn2 = makeText(p2Label, 11.5, 0xffd8d4, "900", { letterSpacing: 1.2 });
-        hn2.anchor.set(0.5, 0);
-        hn2.position.set(p2X, plateY + 4);
-        const ht2 = makeText(p2Ready ? t("readyTag") : hi2.tag, 9, p2Ready ? 0x7ef3a8 : 0xff8a82, "800", { letterSpacing: 0.6 });
-        ht2.anchor.set(0.5, 0);
-        ht2.position.set(p2X, plateY + 20);
-        this.content.addChild(p1G, hn1, ht1, p2G, hn2, ht2);
-      } else {
-        const plateX = 745, plateY = 486;
-        const plateG = new Graphics();
-        plateG.roundRect(plateX - 78, plateY, 156, 36, 9).fill({ color: 0x120b20, alpha: 0.78 });
-        plateG.roundRect(plateX - 78, plateY, 156, 36, 9).stroke({ width: 1.2, color: heroCfg.accent ?? 0xffd98a, alpha: 0.75 });
-        const hn = makeText(hi.name, 12.5, 0xfff6dc, "900", { letterSpacing: 1.6 });
+      const makePlate = (cx, title, sub, bgCol, strokeCol, titleCol, subCol, onClick) => {
+        const box = new Container();
+        box.position.set(cx - 66, plateY);
+        box.eventMode = "static";
+        box.cursor = "pointer";
+        const g = new Graphics();
+        g.roundRect(0, 0, 132, 36, 9).fill({ color: bgCol, alpha: 0.88 });
+        g.roundRect(0, 0, 132, 36, 9).stroke({ width: 1.5, color: strokeCol, alpha: 0.92 });
+        const hn = makeText(title, 11.2, titleCol, "900", { letterSpacing: 1.1 });
         hn.anchor.set(0.5, 0);
-        hn.position.set(plateX, plateY + 4);
-        const ht = makeText(hi.tag, 9.5, heroCfg.accent ?? 0xffd98a, "700", { letterSpacing: 0.6 });
+        hn.position.set(66, 4);
+        const ht = makeText(sub, 8.8, subCol, "800", { letterSpacing: 0.5 });
         ht.anchor.set(0.5, 0);
-        ht.position.set(plateX, plateY + 20);
-        this.content.addChild(plateG, hn, ht);
+        ht.position.set(66, 20);
+        box.addChild(g, hn, ht);
+        box.on("pointertap", (e) => {
+          e.stopPropagation();
+          onClick?.();
+        });
+        this.content.addChild(box);
+      };
+
+      makePlate(
+        p1X, `P1 · ${hi.name}`, p1Ready ? t("readyTag") : `${hi.tag} · ↻`,
+        p1Ready ? 0x132b1c : 0x120b20, p1Ready ? 0x7ef3a8 : 0xffd98a,
+        0xfff6dc, p1Ready ? 0x7ef3a8 : 0xffd98a,
+        () => opts.onCycleHero?.(1),
+      );
+      const hi2 = heroInfo(hero2);
+      const p2Label = hero2 === "davo" ? `P2 · ${t("p2Name")}` : `P2 · ${hi2.name}`;
+      makePlate(
+        p2X, p2Label, p2Ready ? t("readyTag") : `${hi2.tag} · ↻`,
+        p2Ready ? 0x132b1c : 0x200c14, p2Ready ? 0x7ef3a8 : 0xff5a52,
+        0xffd8d4, p2Ready ? 0x7ef3a8 : 0xff8a82,
+        () => opts.onCycleHero2?.(1),
+      );
+    } else {
+      // Solo Setup shows rich HP/SPEED/POWER stats card in upper twilight sky; Main Title shows clean clickable nameplate
+      if (screen === "play") {
+        this.addHeroStatsCard(hero, 608, 58, 328);
       }
+      const hi = heroInfo(hero);
+      const plateX = 745, plateY = 482;
+      const plate = new Container();
+      plate.position.set(plateX - 90, plateY);
+      plate.eventMode = "static";
+      plate.cursor = "pointer";
+      const plateG = new Graphics();
+      plateG.roundRect(0, 0, 180, 40, 10).fill({ color: 0x120b20, alpha: 0.82 });
+      plateG.roundRect(0, 0, 180, 40, 10).stroke({ width: 1.3, color: heroCfg.accent ?? 0xffd98a, alpha: 0.82 });
+      const hn = makeText(hi.name, 12.5, 0xfff6dc, "900", { letterSpacing: 1.5 });
+      hn.anchor.set(0.5, 0);
+      hn.position.set(90, 4);
+      const subStr = screen === "main" ? `${hi.tag}  ·  ${t("clickToCycle")}` : t("clickToCycle");
+      const ht = makeText(subStr, 9, heroCfg.accent ?? 0xffd98a, "800", { letterSpacing: 0.5 });
+      ht.anchor.set(0.5, 0);
+      ht.position.set(90, 22);
+      plate.addChild(plateG, hn, ht);
+      plate.on("pointertap", (e) => {
+        e.stopPropagation();
+        opts.onCycleHero?.(1);
+      });
+      this.content.addChild(plate);
     }
 
-    // PLAY SETUP sub-screen: clean left-side panel leaving the live fighter visible on the right
+    // CONTEXT-AWARE PLAY SETUP sub-screen: shows ONLY controls relevant to the selected mode (zero grey dead buttons!)
     if (screen === "play") {
       const setupFocus = opts.setupFocus ?? 5;
       const hero2 = opts.hero2 ?? "davo";
       const mutators = Array.isArray(opts.mutators) ? opts.mutators : [];
       const mutCursor = opts.mutatorCursor ?? 0;
-      const cardX = 34, cardY = 18, cardW = 540, cardH = 504;
+      const cardX = 30, cardY = 18, cardW = 548, cardH = 504;
       const cardG = new Graphics();
-      const cardTrim = playMode === "duel" ? 0xff5a52 : (playMode === "cascade" ? 0x7ac8ff : 0xe89a38);
+      const cardTrim = playMode === "duel" ? 0xff5a52
+        : playMode === "cascade" ? 0x7ac8ff
+        : playMode === "rush" ? 0xff9a44
+        : playMode === "training" ? 0x7ec850
+        : 0xe89a38;
       drawCard(cardG, cardX, cardY, cardW, cardH, cardTrim);
       this.content.addChild(cardG);
 
-      const hdr = makeText(t("playSetupTitle"), 18.5, 0xffd98a, "900", { align: "left", letterSpacing: 1.8 });
+      const hdr = makeText(t("playSetupTitle"), 18, 0xffd98a, "900", { align: "left", letterSpacing: 1.8 });
       hdr.position.set(cardX + 24, cardY + 12);
       this.content.addChild(hdr);
 
       const innerX = cardX + 22;
       const innerW = cardW - 44;
 
-      // Row 0: Spacious 3×2 Mode Grid (Story | 2P Co-op | 1v1 Duel / Night Yard | Boss Rush | Dojo)
-      const modeLbl = makeText(t("selectMode"), 10, 0xb8a3d8, "800", { align: "left", letterSpacing: 1.5 });
-      modeLbl.position.set(innerX + 2, cardY + 40);
+      // Row 0: Spacious 3×2 Mode Grid + crisp 1-line description of the active mode
+      const modeLbl = makeText(t("selectMode"), 9.5, 0xb8a3d8, "800", { align: "left", letterSpacing: 1.5 });
+      modeLbl.position.set(innerX + 2, cardY + 38);
       this.content.addChild(modeLbl);
       const modes = [
         { id: "story", label: t("modeCampaign") },
@@ -881,9 +1258,9 @@ export class OverlayView extends Container {
         const btn = new UIButton({
           label: m.label,
           x: innerX + col * (mW + mGapX),
-          y: cardY + 55 + row * (30 + mGapY),
+          y: cardY + 52 + row * (29 + mGapY),
           width: mW,
-          height: 30,
+          height: 29,
           radius: 8,
           variant: "chip",
           fontSize: 10.5,
@@ -894,12 +1271,16 @@ export class OverlayView extends Container {
         this.content.addChild(btn);
       });
 
-      // Row 1: Fighter P1 (3 chips with real res:2 hero portrait thumbnails)
-      const heroLbl = makeText(t("selectHero"), 10, 0xb8a3d8, "800", { align: "left", letterSpacing: 1.5 });
-      heroLbl.position.set(innerX + 2, cardY + 127);
-      const heroTag = makeText(heroInfo(hero).tag, 10.5, heroCfg.accent ?? 0xffd98a, "800", { align: "right", letterSpacing: 0.6 });
+      const descTxt = makeText(modeDesc(playMode), 10.2, 0xe8dff5, "600", { align: "left", letterSpacing: 0.2 });
+      descTxt.position.set(innerX + 2, cardY + 120);
+      this.content.addChild(descTxt);
+
+      // Row 1: Fighter P1 Selector (always active, real res:2 portrait thumbnails)
+      const heroLbl = makeText(t("selectHero"), 9.5, 0xb8a3d8, "800", { align: "left", letterSpacing: 1.5 });
+      heroLbl.position.set(innerX + 2, cardY + 142);
+      const heroTag = makeText(heroInfo(hero).tag, 10, heroCfg.accent ?? 0xffd98a, "800", { align: "right", letterSpacing: 0.6 });
       heroTag.anchor.set(1, 0);
-      heroTag.position.set(innerX + innerW - 2, cardY + 126);
+      heroTag.position.set(innerX + innerW - 2, cardY + 141);
       this.content.addChild(heroLbl, heroTag);
 
       const hGap = 10;
@@ -911,12 +1292,12 @@ export class OverlayView extends Container {
         const btn = new UIButton({
           label: hi.name,
           x: innerX + idx * (hW + hGap),
-          y: cardY + 142,
+          y: cardY + 157,
           width: hW,
           height: 36,
           radius: 9,
           variant: "chip",
-          fontSize: 12.2,
+          fontSize: 12,
           active,
           onClick: () => opts.onSelectHero?.(id),
         });
@@ -937,49 +1318,87 @@ export class OverlayView extends Container {
         this.content.addChild(btn);
       });
 
-      // Row 2: P2 Fighting Style in 1v1 Duel OR Chapter Selector in Campaign/Co-op/Yard
-      if (playMode === "duel") {
-        const p2Lbl = makeText(t("p2StyleLabel"), 10, 0xff8a82, "800", { align: "left", letterSpacing: 1.5 });
-        p2Lbl.position.set(innerX + 2, cardY + 186);
-        const ds = progress?.duelStats;
-        if (ds && (ds.p1Wins > 0 || ds.p2Wins > 0)) {
-          const tally = makeText(t("duelLifetime", { p1: ds.p1Wins, p2: ds.p2Wins }), 10, 0xffd98a, "800", { align: "right", letterSpacing: 0.5 });
-          tally.anchor.set(1, 0);
-          tally.position.set(innerX + innerW - 2, cardY + 186);
-          this.content.addChild(tally);
-        }
-        this.content.addChild(p2Lbl);
-        HERO_IDS.forEach((id, idx) => {
-          const active = id === hero2;
-          const hi2 = heroInfo(id);
+      // Helper for Difficulty row (only drawn for AI modes)
+      const drawDifficultyRow = (rowY) => {
+        const diffLbl = makeText(t("selectDifficulty"), 9.5, 0xb8a3d8, "800", { align: "left", letterSpacing: 1.5 });
+        diffLbl.position.set(innerX + 2, rowY);
+        this.content.addChild(diffLbl);
+        DIFFICULTY_IDS.forEach((id, idx) => {
+          const active = id === difficulty;
           const btn = new UIButton({
-            label: `${hi2.name}`,
-            subLabel: hi2.tag,
+            label: difficultyName(id),
             x: innerX + idx * (hW + hGap),
-            y: cardY + 201,
+            y: rowY + 14,
             width: hW,
-            height: 38,
-            radius: 9,
+            height: 32,
+            radius: 8,
             variant: "chip",
             fontSize: 11.5,
             active,
-            onClick: () => opts.onSelectHero2?.(id),
+            onClick: () => opts.onSelectDifficulty?.(id),
           });
-          if (setupFocus === 2 && active) btn.setFocused(true);
+          if (setupFocus === 3 && active) btn.setFocused(true);
           this.content.addChild(btn);
         });
-      } else {
-        const chapterEnabled = playMode === "story" || playMode === "coop";
-        const chLbl = makeText(t("selectChapter"), 10, chapterEnabled ? 0xb8a3d8 : 0x6f5e8f, "800", { align: "left", letterSpacing: 1.5 });
-        chLbl.position.set(innerX + 2, cardY + 186);
-        this.content.addChild(chLbl);
-        if (playMode === "cascade" && progress?.cascadeBest?.wave > 0) {
-          const cb = progress.cascadeBest;
-          const cbTxt = makeText(t("cascadeBestLine", { wave: cb.wave, score: cb.score }), 10, 0x7ac8ff, "800", { align: "right", letterSpacing: 0.6 });
-          cbTxt.anchor.set(1, 0);
-          cbTxt.position.set(innerX + innerW - 2, cardY + 186);
-          this.content.addChild(cbTxt);
+      };
+
+      // Helper for Mutators row (3 chips in Duel without 2x Boss, 4 chips in AI modes)
+      const drawMutatorsRow = (rowY, ids, showBonus = true) => {
+        const mutMul = computeMutatorScoreMul(mutators);
+        const mutLbl = makeText(t("mutatorsLabel"), 9.5, 0xb8a3d8, "800", { align: "left", letterSpacing: 1.5 });
+        mutLbl.position.set(innerX + 2, rowY);
+        this.content.addChild(mutLbl);
+        if (showBonus && mutMul > 1) {
+          const bonusTxt = makeText(t("mutatorsBonus", { mul: mutMul.toFixed(2) }), 10, 0xffe14a, "900", { align: "right", letterSpacing: 0.8 });
+          bonusTxt.anchor.set(1, 0);
+          bonusTxt.position.set(innerX + innerW - 2, rowY - 1);
+          this.content.addChild(bonusTxt);
         }
+        const mGap = 8;
+        const mw = Math.floor((innerW - mGap * (ids.length - 1)) / ids.length);
+        ids.forEach((id, idx) => {
+          const active = mutators.includes(id);
+          const btn = new UIButton({
+            label: mutatorName(id),
+            x: innerX + idx * (mw + mGap),
+            y: rowY + 14,
+            width: mw,
+            height: 30,
+            radius: 8,
+            variant: "chip",
+            fontSize: 10.2,
+            active,
+            onClick: () => opts.onToggleMutator?.(id),
+          });
+          if (setupFocus === 4 && idx === mutCursor) btn.setFocused(true);
+          this.content.addChild(btn);
+        });
+      };
+
+      const drawPadRow = (rowY) => {
+        if (!opts.onTogglePad) return;
+        const cnt = opts.padInfo?.connectedCount ?? (opts.padInfo?.isPhoneConnected ? 1 : 0);
+        const padBtn = new UIButton({
+          label: t("padBtnDual", { n: cnt }),
+          x: innerX,
+          y: rowY,
+          width: innerW,
+          height: 34,
+          radius: 9,
+          variant: "secondary",
+          fontSize: 12,
+          active: cnt > 0,
+          onClick: () => opts.onTogglePad?.(true, "play"),
+        });
+        this.content.addChild(padBtn);
+      };
+
+      // --- CONTEXTUAL MIDDLE AREA (y = 202..424) ---
+      if (playMode === "story" || playMode === "coop") {
+        // Chapters 1..3 + Difficulty + Mutators (+ Pads in Co-op)
+        const chLbl = makeText(t("selectChapter"), 9.5, 0xb8a3d8, "800", { align: "left", letterSpacing: 1.5 });
+        chLbl.position.set(innerX + 2, cardY + 202);
+        this.content.addChild(chLbl);
         const unlocked = progress?.unlockedChapter ?? 1;
         for (let ch = 1; ch <= 3; ch++) {
           const locked = ch > unlocked;
@@ -988,101 +1407,161 @@ export class OverlayView extends Container {
             label: `${ch}. ${chapterName(ch)}`,
             subLabel: locked ? t("lockedTag") : "",
             x: innerX + (ch - 1) * (hW + hGap),
-            y: cardY + 201,
+            y: cardY + 216,
             width: hW,
             height: 38,
             radius: 9,
             variant: "chip",
-            fontSize: 11.8,
-            active: chapterEnabled && selected && !locked,
-            disabled: !chapterEnabled || locked,
+            fontSize: 11.5,
+            active: selected && !locked,
+            disabled: locked,
             onClick: () => opts.onSelectChapter?.(ch),
           });
-          if (chapterEnabled && setupFocus === 2 && selected && !locked) btn.setFocused(true);
+          if (setupFocus === 2 && selected && !locked) btn.setFocused(true);
           this.content.addChild(btn);
         }
-      }
-
-      // Row 3: Difficulty (or P2 Style in 2P Co-op? Keep Difficulty for AI modes, show P2 Style neatly in Coop!)
-      const diffEnabled = playMode !== "training" && playMode !== "duel";
-      const diffLbl = makeText(t("selectDifficulty"), 10, diffEnabled ? 0xb8a3d8 : 0x6f5e8f, "800", { align: "left", letterSpacing: 1.5 });
-      diffLbl.position.set(innerX + 2, cardY + 247);
-      this.content.addChild(diffLbl);
-      DIFFICULTY_IDS.forEach((id, idx) => {
-        const active = id === difficulty;
-        const btn = new UIButton({
-          label: difficultyName(id),
-          x: innerX + idx * (hW + hGap),
-          y: cardY + 262,
-          width: hW,
-          height: 32,
-          radius: 8,
-          variant: "chip",
-          fontSize: 11.8,
-          active: diffEnabled && active,
-          disabled: !diffEnabled,
-          onClick: () => opts.onSelectDifficulty?.(id),
+        drawDifficultyRow(cardY + 264);
+        drawMutatorsRow(cardY + 320, MUTATOR_IDS, true);
+        if (playMode === "coop") drawPadRow(cardY + 374);
+      } else if (playMode === "duel") {
+        // 1v1 DUEL: P2 Style + Lifetime Series Tally + 3 Duel Mutators (NO grey Difficulty / NO grey 2x Boss!) + Phones button
+        const p2Lbl = makeText(t("p2StyleLabel"), 9.5, 0xff8a82, "800", { align: "left", letterSpacing: 1.5 });
+        p2Lbl.position.set(innerX + 2, cardY + 204);
+        const ds = progress?.duelStats;
+        if (ds && (ds.p1Wins > 0 || ds.p2Wins > 0)) {
+          const tally = makeText(t("duelLifetime", { p1: ds.p1Wins, p2: ds.p2Wins }), 10, 0xffd98a, "800", { align: "right", letterSpacing: 0.5 });
+          tally.anchor.set(1, 0);
+          tally.position.set(innerX + innerW - 2, cardY + 203);
+          this.content.addChild(tally);
+        }
+        this.content.addChild(p2Lbl);
+        HERO_IDS.forEach((id, idx) => {
+          const active = id === hero2;
+          const hi2 = heroInfo(id);
+          const btn = new UIButton({
+            label: hi2.name,
+            subLabel: hi2.tag,
+            x: innerX + idx * (hW + hGap),
+            y: cardY + 219,
+            width: hW,
+            height: 40,
+            radius: 9,
+            variant: "chip",
+            fontSize: 11.8,
+            active,
+            onClick: () => opts.onSelectHero2?.(id),
+          });
+          if (setupFocus === 2 && active) btn.setFocused(true);
+          this.content.addChild(btn);
         });
-        if (diffEnabled && setupFocus === 3 && active) btn.setFocused(true);
-        this.content.addChild(btn);
-      });
+        drawMutatorsRow(cardY + 276, MUTATOR_IDS.filter((id) => id !== "doubleBoss"), false);
+        drawPadRow(cardY + 336);
+        const duelCtrl = makeText(t("coopHint"), 9.2, 0xb8a3d8, "600", { align: "left", letterSpacing: 0.15, wordWrapWidth: innerW });
+        duelCtrl.position.set(innerX + 2, cardY + 380);
+        this.content.addChild(duelCtrl);
+      } else if (playMode === "cascade") {
+        // NIGHT YARD: Courtyard Best Record Card + Difficulty + Mutators + Phones
+        const recY = cardY + 204;
+        const recH = 54;
+        const rTray = new Graphics();
+        drawInsetTray(rTray, innerX, recY, innerW, recH);
+        rTray.roundRect(innerX + 12, recY + 1, innerW - 24, 2, 1).fill({ color: 0x7ac8ff, alpha: 0.85 });
+        this.content.addChild(rTray);
+        const rHdr = makeText(t("yardRecordCard"), 9.5, 0x7ac8ff, "900", { align: "left", letterSpacing: 1.4 });
+        rHdr.position.set(innerX + 14, recY + 9);
+        const cb = progress?.cascadeBest;
+        const rVal = cb?.wave > 0
+          ? `${t("cascadeBestLine", { wave: cb.wave, score: cb.score })}${cb.rank ? `  ·  ${t("rankLabel")} ${cb.rank}` : ""}`
+          : t("yardFirstRun");
+        const rTxt = makeText(rVal, 12.2, cb?.wave > 0 ? 0xffe49c : 0xcab8e0, "800", { align: "left", letterSpacing: 0.4 });
+        rTxt.position.set(innerX + 14, recY + 27);
+        this.content.addChild(rHdr, rTxt);
 
-      // Row 4: Toggleable Run Mutators (RAIN | TURBO | 2× BOSS | WEAPONS) + Score Multiplier
-      const mutEnabled = playMode !== "training";
-      const mutMul = computeMutatorScoreMul(mutators);
-      const mutLbl = makeText(t("mutatorsLabel"), 10, mutEnabled ? 0xb8a3d8 : 0x6f5e8f, "800", { align: "left", letterSpacing: 1.5 });
-      mutLbl.position.set(innerX + 2, cardY + 302);
-      this.content.addChild(mutLbl);
-      if (mutEnabled && mutMul > 1 && playMode !== "duel") {
-        const bonusTxt = makeText(t("mutatorsBonus", { mul: mutMul.toFixed(2) }), 10.5, 0xffe14a, "900", { align: "right", letterSpacing: 0.8 });
-        bonusTxt.anchor.set(1, 0);
-        bonusTxt.position.set(innerX + innerW - 2, cardY + 301);
-        this.content.addChild(bonusTxt);
-      }
-      const mutGap = 8;
-      const mutW = Math.floor((innerW - mutGap * 3) / 4);
-      MUTATOR_IDS.forEach((id, idx) => {
-        const active = mutators.includes(id);
-        const disabled = !mutEnabled || (playMode === "duel" && id === "doubleBoss");
-        const btn = new UIButton({
-          label: mutatorName(id),
-          x: innerX + idx * (mutW + mutGap),
-          y: cardY + 317,
-          width: mutW,
-          height: 30,
-          radius: 8,
-          variant: "chip",
-          fontSize: 10.2,
-          active: !disabled && active,
-          disabled,
-          onClick: () => opts.onToggleMutator?.(id),
-        });
-        if (!disabled && setupFocus === 4 && idx === mutCursor) btn.setFocused(true);
-        this.content.addChild(btn);
-      });
+        drawDifficultyRow(cardY + 268);
+        drawMutatorsRow(cardY + 322, MUTATOR_IDS, true);
+        drawPadRow(cardY + 376);
+      } else if (playMode === "rush") {
+        // BOSS RUSH: Boss Gauntlet Showcase (Gago -> Mado -> Sev Vacho portraits + Personal Best speedrun time!)
+        const gY = cardY + 204;
+        const gH = 74;
+        const gTray = new Graphics();
+        drawInsetTray(gTray, innerX, gY, innerW, gH);
+        gTray.roundRect(innerX + 12, gY + 1, innerW - 24, 2, 1).fill({ color: 0xff9a44, alpha: 0.88 });
+        this.content.addChild(gTray);
+        const gHdr = makeText(t("bossGauntletTitle"), 9.5, 0xff9a44, "900", { align: "left", letterSpacing: 1.4 });
+        gHdr.position.set(innerX + 14, gY + 8);
+        const rb = progress?.bossRushBest?.[difficulty];
+        const rbStr = rb ? t("bossRushBest", { time: formatSpeedrunTime(rb.timeTenths * 6) }) : t("rushNoRecord");
+        const rbTxt = makeText(rbStr, 9.8, rb ? 0xffe14a : 0x9b8ab8, "800", { align: "right", letterSpacing: 0.5 });
+        rbTxt.anchor.set(1, 0);
+        rbTxt.position.set(innerX + innerW - 14, gY + 8);
+        this.content.addChild(gHdr, rbTxt);
 
-      if ((playMode === "coop" || playMode === "duel" || playMode === "cascade") && opts.onTogglePad) {
-        const cnt = opts.padInfo?.connectedCount ?? (opts.padInfo?.isPhoneConnected ? 1 : 0);
-        const padBtn = new UIButton({
-          label: t("padBtnDual", { n: cnt }),
-          x: innerX,
-          y: cardY + 360,
-          width: innerW,
-          height: 34,
-          radius: 9,
-          variant: "secondary",
-          fontSize: 12.2,
-          active: cnt > 0,
-          onClick: () => opts.onTogglePad?.(true, "play"),
+        const bosses = [
+          { id: "gago", key: "gago" },
+          { id: "mado", key: "mado" },
+          { id: "vacho", key: "vacho" },
+        ];
+        const slotW = Math.floor((innerW - 28) / 3);
+        bosses.forEach((b, i) => {
+          const bx = innerX + 14 + i * slotW;
+          const by = gY + 28;
+          const pTex = textureManager.textures.portraits?.[b.key];
+          const fr = new Graphics();
+          fr.roundRect(bx, by, 34, 34, 7).fill({ color: 0x160d24 });
+          fr.roundRect(bx, by, 34, 34, 7).stroke({ width: 1.4, color: i === 2 ? 0xff6a5e : 0xe89a38 });
+          this.content.addChild(fr);
+          if (pTex) {
+            const sp = new Sprite(pTex);
+            sp.anchor.set(0.5);
+            sp.width = 30;
+            sp.height = 30;
+            sp.position.set(bx + 17, by + 17);
+            this.content.addChild(sp);
+          }
+          const bn = makeText(`${i + 1}. ${bossLabel(b.id, b.id)}`, 10.5, 0xf6ecff, "800", { align: "left", letterSpacing: 0.5 });
+          bn.anchor.set(0, 0.5);
+          bn.position.set(bx + 42, by + 17);
+          this.content.addChild(bn);
+          if (i < 2) {
+            const arr = makeText("▸", 12, 0xffd98a, "900");
+            arr.anchor.set(0.5);
+            arr.position.set(bx + slotW - 10, by + 17);
+            this.content.addChild(arr);
+          }
         });
-        this.content.addChild(padBtn);
+
+        drawDifficultyRow(cardY + 290);
+        drawMutatorsRow(cardY + 348, MUTATOR_IDS, true);
+      } else {
+        // DOJO (TRAINING): Clean focused Dojo Features Card — ZERO greyed-out controls!
+        const dY = cardY + 210;
+        const dH = 152;
+        const dTray = new Graphics();
+        drawInsetTray(dTray, innerX, dY, innerW, dH);
+        dTray.roundRect(innerX + 14, dY + 1, innerW - 28, 2.5, 1.2).fill({ color: 0x7ec850, alpha: 0.9 });
+        this.content.addChild(dTray);
+
+        const dHdr = makeText(t("dojoCardTitle"), 11.5, 0x9ef078, "900", { align: "left", letterSpacing: 1.5 });
+        dHdr.position.set(innerX + 18, dY + 14);
+        this.content.addChild(dHdr);
+
+        const feats = t("dojoFeatures");
+        feats.forEach((line, idx) => {
+          const ly = dY + 46 + idx * 32;
+          const dot = new Graphics();
+          dot.circle(innerX + 24, ly + 7, 3.5).fill(0x7ec850);
+          const fTxt = makeText(line, 12, 0xf2ebfc, "700", { align: "left", letterSpacing: 0.25 });
+          fTxt.position.set(innerX + 38, ly);
+          this.content.addChild(dot, fTxt);
+        });
       }
 
       const startBtn = new UIButton({
         label: t("startFightBtn"),
         x: innerX,
-        y: cardY + cardH - 58,
-        width: 318,
+        y: cardY + cardH - 60,
+        width: 326,
         height: 44,
         radius: 12,
         variant: (playMode === "rush" || playMode === "duel") ? "accent" : "primary",
@@ -1094,9 +1573,9 @@ export class OverlayView extends Container {
 
       const backBtn = new UIButton({
         label: t("backBtn"),
-        x: innerX + 332,
-        y: cardY + cardH - 58,
-        width: innerW - 332,
+        x: innerX + 338,
+        y: cardY + cardH - 60,
+        width: innerW - 338,
         height: 44,
         radius: 12,
         variant: "secondary",
@@ -1107,7 +1586,7 @@ export class OverlayView extends Container {
       return;
     }
 
-    // MAIN TITLE SCREEN — Iconic Painted Logo + 4 Clean Arcade Menu Items
+    // MAIN TITLE SCREEN — Iconic Painted Logo + 4 Clean Arcade Menu Items + Unified Records Strip
     const logoTex = textureManager.textures.logo;
     if (logoTex) {
       const logo = new Sprite(logoTex);
@@ -1115,10 +1594,10 @@ export class OverlayView extends Container {
       const targetW = 356;
       const sc = targetW / logoTex.width;
       logo.scale.set(sc);
-      logo.position.set(228, 122);
+      logo.position.set(228, 120);
       this.titleHero = logo;
       this.titleBig = logo;
-      this.titleHeroBaseY = 122;
+      this.titleHeroBaseY = 120;
       this.content.addChild(logo);
     } else {
       const fallback = makeText(t("gameTitle"), 46, 0xffd98a, "900", { align: "left", letterSpacing: 3 });
@@ -1130,9 +1609,9 @@ export class OverlayView extends Container {
     }
 
     const subBar = new Graphics();
-    subBar.roundRect(54, 224, 26, 3, 1.5).fill({ color: 0xffe14a, alpha: 0.95 });
+    subBar.roundRect(54, 222, 26, 3, 1.5).fill({ color: 0xffe14a, alpha: 0.95 });
     const tagline = makeText(t("gameSubtitle"), 11.5, 0xe4d4f7, "800", { align: "left", letterSpacing: 2.2 });
-    tagline.position.set(90, 217);
+    tagline.position.set(90, 215);
     this.content.addChild(subBar, tagline);
 
     const menuIndex = opts.menuIndex ?? 0;
@@ -1148,8 +1627,8 @@ export class OverlayView extends Container {
         label: item.label,
         badge: item.badge ?? "",
         x: 52,
-        y: 256 + idx * 46,
-        width: 332,
+        y: 252 + idx * 45,
+        width: 336,
         height: 40,
         focused: menuIndex === idx,
         onClick: item.onClick,
@@ -1158,24 +1637,33 @@ export class OverlayView extends Container {
       if (idx === 0) this.playBtn = row;
     });
 
+    // Unified compact Records Pill (Campaign Best | Night Yard Best | 1v1 Duel Tally)
     const best = progress?.highScores?.[0];
-    const rushBest = progress?.bossRushBest?.[difficulty];
-    if (best || rushBest) {
-      const parts = [];
-      if (best) {
-        const rankBadge = best.rank ? ` · ${t("rankLabel")} ${best.rank}` : "";
-        parts.push(`${t("bestScore", { score: best.score, wave: best.wave })}${rankBadge}`);
-      }
-      if (rushBest) {
-        parts.push(t("bossRushBest", { time: formatSpeedrunTime(rushBest.timeTenths * 6) }));
-      }
-      const recTxt = makeText(parts.join("   |   "), 11.5, 0xffd98a, "800", { align: "left", letterSpacing: 0.6 });
-      recTxt.position.set(54, 476);
-      this.content.addChild(recTxt);
+    const yardBest = progress?.cascadeBest;
+    const duelStats = progress?.duelStats;
+    const recParts = [];
+    if (best) {
+      const rk = best.rank ? ` [${best.rank}]` : "";
+      recParts.push(`${t("bestScore", { score: best.score, wave: best.wave })}${rk}`);
+    }
+    if (yardBest?.wave > 0) {
+      recParts.push(t("cascadeBestLine", { wave: yardBest.wave, score: yardBest.score }));
+    }
+    if (duelStats && (duelStats.p1Wins > 0 || duelStats.p2Wins > 0)) {
+      recParts.push(`1v1  P1 ${duelStats.p1Wins}—${duelStats.p2Wins} P2`);
+    }
+    if (recParts.length) {
+      const recTxt = makeText(recParts.join("   ·   "), 10.5, 0xffd98a, "800", { align: "left", letterSpacing: 0.45 });
+      recTxt.position.set(62, 468);
+      const pillW = Math.min(540, Math.ceil(recTxt.width + 24));
+      const recBg = new Graphics();
+      recBg.roundRect(50, 461, pillW, 26, 8).fill({ color: 0x120b20, alpha: 0.78 });
+      recBg.roundRect(50, 461, pillW, 26, 8).stroke({ width: 1, color: 0x6f5899, alpha: 0.55 });
+      this.content.addChild(recBg, recTxt);
     }
 
-    const hintTxt = makeText("↑↓  ·  ENTER", 10, 0x9b8ab8, "700", { align: "left", letterSpacing: 1.6 });
-    hintTxt.position.set(54, 502);
+    const hintTxt = makeText("↑↓  ·  ENTER  ·  P", 10, 0x9b8ab8, "700", { align: "left", letterSpacing: 1.6 });
+    hintTxt.position.set(54, 498);
     this.content.addChild(hintTxt);
   }
 
@@ -1183,9 +1671,11 @@ export class OverlayView extends Container {
     this.visible = true;
     this.mode = "pause";
     this.resetContent(0.68);
+    const subKey = opts.showPad ? "pause:pad" : (opts.showMoves ? "pause:moves" : "pause:main");
+    this.triggerTransition(subKey);
 
-    const cardW = opts.showPad ? 740 : 668;
-    const cardH = opts.showPad ? 456 : 442;
+    const cardW = (opts.showPad || opts.showMoves) ? 740 : 684;
+    const cardH = opts.showPad ? 456 : (opts.showMoves ? 448 : 420);
     const cardX = (W - cardW) / 2, cardY = Math.round((H - cardH) / 2);
     const g = new Graphics();
     drawCard(g, cardX, cardY, cardW, cardH, opts.showPad ? 0xe89a38 : 0xc9a0ff);
@@ -1196,119 +1686,131 @@ export class OverlayView extends Container {
       return;
     }
 
-    const title = makeText(t("paused"), 40, 0xffd98a, "900", { letterSpacing: 2.5 });
+    if (opts.showMoves) {
+      this.addVisualMovesModal(cardX, cardY, cardW, cardH, {
+        tab: opts.movesTab ?? "kb",
+        onSelectTab: opts.onSelectMovesTab,
+        onClose: () => opts.onToggleMoves?.(false),
+      });
+      return;
+    }
+
+    const title = makeText(t("paused"), 36, 0xffd98a, "900", { letterSpacing: 2.5 });
     title.anchor.set(0.5, 0);
-    title.position.set(W / 2, cardY + 18);
+    title.position.set(W / 2, cardY + 16);
     this.titleBig = title;
     this.content.addChild(title);
 
-    if (opts.onTogglePad) {
-      const cnt = opts.padInfo?.connectedCount ?? (opts.padInfo?.isPhoneConnected ? 1 : 0);
-      const padBtn = new UIButton({
-        label: cnt > 0 ? t("padBtnDual", { n: cnt }) : t("padBtn"),
-        x: cardX + cardW - 172,
-        y: cardY + 22,
-        width: 150,
-        height: 34,
-        radius: 9,
-        variant: "chip",
-        fontSize: 11,
-        active: cnt > 0,
-        onClick: () => opts.onTogglePad?.(true),
-      });
-      this.content.addChild(padBtn);
-    }
-
-    // Main action buttons
-    const btnY = cardY + 78;
-    const btnW = 194, btnH = 44, gap = 14;
-    const startX = W / 2 - (3 * btnW + 2 * gap) / 2;
+    // Main action row (navButtons[0..2] preserved for gamepad/Esc tests!)
+    const padX = 24;
+    const innerX = cardX + padX;
+    const innerW = cardW - padX * 2;
+    const btnY = cardY + 68;
+    const gap = 12;
+    const btnW = Math.floor((innerW - gap * 2) / 3);
     const resumeBtn = this.registerNav(new UIButton({
       label: t("continueBtn"),
-      x: startX,
+      x: innerX,
       y: btnY,
       width: btnW,
-      height: btnH,
+      height: 42,
       variant: "primary",
       fontSize: 14,
       onClick: () => opts.onResume?.(),
     }));
     const restartBtn = this.registerNav(new UIButton({
       label: t("restartBtn"),
-      x: startX + (btnW + gap),
+      x: innerX + (btnW + gap),
       y: btnY,
       width: btnW,
-      height: btnH,
+      height: 42,
       variant: "secondary",
       fontSize: 14,
       onClick: () => opts.onRestart?.(),
     }));
     const menuBtn = this.registerNav(new UIButton({
       label: t("menuBtn"),
-      x: startX + 2 * (btnW + gap),
+      x: innerX + 2 * (btnW + gap),
       y: btnY,
       width: btnW,
-      height: btnH,
+      height: 42,
       variant: "secondary",
       fontSize: 14,
       onClick: () => opts.onTitle?.(),
     }));
     this.content.addChild(resumeBtn, restartBtn, menuBtn);
 
-    // Settings row: SFX Volume stepper, Music Volume stepper, and Language switcher
-    const setY = cardY + 134;
-    const sfxPct = Math.round((opts.volume ?? 1) * 100);
-    const musPct = Math.round((opts.musicVolume ?? 0.55) * 100);
+    // Quick Tools Strip: MOVES · PHONE PADS · NIGHT (N) · FULL (F)
+    const toolY = cardY + 120;
+    const tools = [];
+    if (opts.onToggleMoves) {
+      tools.push({ label: t("controlsBtn"), active: false, onClick: () => opts.onToggleMoves?.(true) });
+    }
+    if (opts.onTogglePad) {
+      const cnt = opts.padInfo?.connectedCount ?? (opts.padInfo?.isPhoneConnected ? 1 : 0);
+      tools.push({ label: t("padsShort", { n: cnt }), active: cnt > 0, onClick: () => opts.onTogglePad?.(true) });
+    }
+    if (opts.onToggleNight) {
+      tools.push({ label: t("nightToggle"), active: Boolean(opts.nightActive), onClick: () => opts.onToggleNight?.() });
+    }
+    if (opts.onToggleFullscreen) {
+      tools.push({ label: t("fsToggle"), active: Boolean(opts.isFullscreen), onClick: () => opts.onToggleFullscreen?.() });
+    }
+    if (tools.length) {
+      const tGap = 8;
+      const tW = Math.floor((innerW - tGap * (tools.length - 1)) / tools.length);
+      tools.forEach((tool, i) => {
+        const tb = new UIButton({
+          label: tool.label,
+          x: innerX + i * (tW + tGap),
+          y: toolY,
+          width: tW,
+          height: 30,
+          radius: 8,
+          variant: "chip",
+          fontSize: 10.5,
+          active: tool.active,
+          onClick: tool.onClick,
+        });
+        this.content.addChild(tb);
+      });
+    }
 
-    const sfxBtn = this.registerNav(new UIButton({
-      label: muted ? `${t("sfxVolLabel")}: OFF` : `${t("sfxVolLabel")} ${sfxPct}%`,
-      x: cardX + 24,
-      y: setY,
-      width: 110,
-      height: 32,
-      radius: 8,
-      variant: "chip",
-      fontSize: 11,
-      active: !muted,
-      onClick: () => opts.onToggleMute?.(),
-    }));
-    const sfxDown = new UIButton({
-      label: "−", x: cardX + 138, y: setY, width: 28, height: 32, radius: 7, variant: "secondary", fontSize: 15,
-      onClick: () => opts.onStepVolume?.(-0.1),
-    });
-    const sfxUp = new UIButton({
-      label: "+", x: cardX + 170, y: setY, width: 28, height: 32, radius: 7, variant: "secondary", fontSize: 15,
-      onClick: () => opts.onStepVolume?.(0.1),
-    });
+    // Visual 10-Bar Audio Meters + Language Switcher inside clean glass tray
+    const audY = cardY + 160;
+    const audH = 122;
+    const audG = new Graphics();
+    drawInsetTray(audG, innerX, audY, innerW, audH);
+    this.content.addChild(audG);
 
-    const musicBtn = this.registerNav(new UIButton({
-      label: musicMuted ? `${t("musicVolLabel")}: OFF` : `${t("musicVolLabel")} ${musPct}%`,
-      x: cardX + 210,
-      y: setY,
-      width: 120,
-      height: 32,
-      radius: 8,
-      variant: "chip",
-      fontSize: 11,
-      active: !musicMuted,
-      onClick: () => opts.onToggleMusic?.(),
-    }));
-    const musDown = new UIButton({
-      label: "−", x: cardX + 334, y: setY, width: 28, height: 32, radius: 7, variant: "secondary", fontSize: 15,
-      onClick: () => opts.onStepMusicVolume?.(-0.1),
+    const sfxChip = this.addVolumeBarRow(innerX + 14, audY + 10, innerW - 28, {
+      label: t("sfxVolLabel"),
+      muted,
+      volume: opts.volume ?? 1,
+      accent: 0xffe14a,
+      onToggle: opts.onToggleMute,
+      onSet: opts.onSetVolume,
+      onStep: opts.onStepVolume,
     });
-    const musUp = new UIButton({
-      label: "+", x: cardX + 366, y: setY, width: 28, height: 32, radius: 7, variant: "secondary", fontSize: 15,
-      onClick: () => opts.onStepMusicVolume?.(0.1),
-    });
+    this.registerNav(sfxChip);
 
-    this.content.addChild(sfxBtn, sfxDown, sfxUp, musicBtn, musDown, musUp);
-    this.addLangBar(cardX + cardW - 134, setY, 70, 32, 6, opts.onChangeLang, { register: true });
+    const musChip = this.addVolumeBarRow(innerX + 14, audY + 46, innerW - 28, {
+      label: t("musicVolLabel"),
+      muted: musicMuted,
+      volume: opts.musicVolume ?? 0.55,
+      accent: 0xc9a0ff,
+      onToggle: opts.onToggleMusic,
+      onSet: opts.onSetMusicVolume,
+      onStep: opts.onStepMusicVolume,
+    });
+    this.registerNav(musChip);
+
+    this.addLangBar(cardX + cardW / 2, audY + 84, 96, 28, 10, opts.onChangeLang, { register: true });
 
     this.setFocusIndex(opts.focusIndex ?? 0);
 
-    // Combat 2.0 Move List inset card
-    this.addMovesGrid(cardX + 24, cardY + 184, cardW - 48, 232);
+    // Compact Special Combos & Tech reference bar at the bottom
+    this.addCompactCombosBar(innerX, cardY + 292, innerW, 110);
   }
 
   /** Displays the 1v1 Courtyard Duel match winner screen with round tally, portraits & rematch button. */
@@ -1445,27 +1947,63 @@ export class OverlayView extends Container {
     this.addLeaderboard(cardX + 34, cursorY, cardW - 68, meta?.progress, meta?.isNewBest, meta);
 
     const btnY = cardY + 372;
-    const retryBtn = this.registerNav(new UIButton({
-      label: t("restartBtn"),
-      x: W / 2 - 218,
-      y: btnY,
-      width: 206,
-      height: 48,
-      variant: "primary",
-      fontSize: 15.5,
-      onClick: () => opts.onRestart?.(),
-    }));
-    const menuBtn = this.registerNav(new UIButton({
-      label: t("menuBtn"),
-      x: W / 2 + 12,
-      y: btnY,
-      width: 206,
-      height: 48,
-      variant: "secondary",
-      fontSize: 15.5,
-      onClick: () => opts.onTitle?.(),
-    }));
-    this.content.addChild(retryBtn, menuBtn);
+    if (opts.onChangeFighter) {
+      const btnW = 176, gap = 12;
+      const startX = W / 2 - (3 * btnW + 2 * gap) / 2;
+      const retryBtn = this.registerNav(new UIButton({
+        label: t("restartBtn"),
+        x: startX,
+        y: btnY,
+        width: btnW,
+        height: 46,
+        variant: "primary",
+        fontSize: 14,
+        onClick: () => opts.onRestart?.(),
+      }));
+      const fighterBtn = this.registerNav(new UIButton({
+        label: t("changeFighterBtn"),
+        x: startX + (btnW + gap),
+        y: btnY,
+        width: btnW,
+        height: 46,
+        variant: "secondary",
+        fontSize: 12.5,
+        onClick: () => opts.onChangeFighter?.(),
+      }));
+      const menuBtn = this.registerNav(new UIButton({
+        label: t("menuBtn"),
+        x: startX + 2 * (btnW + gap),
+        y: btnY,
+        width: btnW,
+        height: 46,
+        variant: "secondary",
+        fontSize: 14,
+        onClick: () => opts.onTitle?.(),
+      }));
+      this.content.addChild(retryBtn, fighterBtn, menuBtn);
+    } else {
+      const retryBtn = this.registerNav(new UIButton({
+        label: t("restartBtn"),
+        x: W / 2 - 218,
+        y: btnY,
+        width: 206,
+        height: 48,
+        variant: "primary",
+        fontSize: 15.5,
+        onClick: () => opts.onRestart?.(),
+      }));
+      const menuBtn = this.registerNav(new UIButton({
+        label: t("menuBtn"),
+        x: W / 2 + 12,
+        y: btnY,
+        width: 206,
+        height: 48,
+        variant: "secondary",
+        fontSize: 15.5,
+        onClick: () => opts.onTitle?.(),
+      }));
+      this.content.addChild(retryBtn, menuBtn);
+    }
     this.setFocusIndex(opts.focusIndex ?? 0);
   }
 
@@ -1695,10 +2233,20 @@ export class OverlayView extends Container {
   hide() {
     this.visible = false;
     this.mode = "hidden";
+    this.lastScreenKey = "";
+    this.transT = 1;
+    this.content.alpha = 1;
+    this.content.y = 0;
   }
 
-  updateView(frame, mode) {
+  updateView(frame, mode, dt = 1) {
     if (!this.visible) return;
+    if (this.transT < 1) {
+      this.transT = Math.min(1, this.transT + Math.max(0.2, dt) / 8.5);
+      const ease = 1 - Math.pow(1 - this.transT, 3);
+      this.content.alpha = ease;
+      this.content.y = (1 - ease) * 8;
+    }
     if (mode === "title" && this.titleHero && !this.titleHero.destroyed) {
       this.titleHero.y = this.titleHeroBaseY + Math.sin(frame * 0.04) * 4;
     }

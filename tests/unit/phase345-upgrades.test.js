@@ -9,7 +9,7 @@ import { GameModel, computeLiveStyleRank } from "../../src/models/GameModel.js";
 import { PickupModel } from "../../src/models/PickupModel.js";
 import { CombatSystem } from "../../src/systems/CombatSystem.js";
 import { sfx, BGM_TRACKS } from "../../src/core/SoundManager.js";
-import { heroBark, setLang, getLang } from "../../src/core/i18n.js";
+import { heroBark, modeDesc, heroTrait, t, setLang, getLang } from "../../src/core/i18n.js";
 import {
   HEROES, WEAPONS, STOMP, HOMERUN, PICKUP_EFFECTS, MUTATOR_IDS, computeMutatorScoreMul,
 } from "../../src/data/combat.js";
@@ -307,4 +307,63 @@ test("1v1 Duel enables full PvP damage & KO between P1 and P2 while Co-op keeps 
   assert.equal(duel.combat.throwWeapon(p1), true);
   for (let i = 0; i < 15 && duel.world.throws.length; i++) duel.combat.updateThrows(1);
   assert.equal(p2.hp, hpAfterPunch - WEAPONS.brick.throwDmg, "Duel thrown brick hits rival player");
+});
+
+test("4-frame bottle_run clip is head-locked and consistent across all 4 playable hero atlases", () => {
+  for (const key of ["player", "player2", "hayk", "vardan"]) {
+    const sheet = manifest[`sprites/${key}`];
+    assert.ok(sheet, `missing sheet sprites/${key}`);
+    const clip = sheet.clips.bottle_run;
+    assert.ok(clip, `${key}: missing bottle_run clip`);
+    assert.equal(clip.bakedWeapon, true, `${key}: bottle_run must mark bakedWeapon`);
+    assert.equal(clip.loop, true, `${key}: bottle_run must loop`);
+    assert.equal(clip.frames.length, 4, `${key}: bottle_run must have 4 smooth sprint frames`);
+    assert.equal(resolveSheetClip(sheet.clips, ["run", "walk", "idle"], "bottle"), "bottle_run", `${key}: running with bottle resolves bottle_run`);
+    assert.equal(isClipWeaponBaked(sheet.clips, "bottle_run"), true);
+
+    const hs = clip.frames.map((fr) => fr.h);
+    assert.ok(Math.max(...hs) - Math.min(...hs) <= 4, `${key}: bottle_run height spread ${Math.max(...hs) - Math.min(...hs)} > 4`);
+    for (const fr of clip.frames) {
+      assert.ok(fr.x >= 0 && fr.x + fr.w <= sheet.width, `${key}: bottle_run frame x out of bounds`);
+      assert.ok(fr.y >= 0 && fr.y + fr.h <= sheet.height, `${key}: bottle_run frame y out of bounds`);
+      assert.ok(fr.ax > 0.3 && fr.ax < 0.8 && fr.ay > 0.9 && fr.ay <= 1.0, `${key}: bottle_run anchor plausible`);
+    }
+  }
+});
+
+test("redesigned menu strings (modeDesc, heroTrait, visual keycaps, dojo card) localize HY/RU/EN with zero emojis", () => {
+  const prevLang = getLang();
+  const EMOJI_RE = /\p{Extended_Pictographic}/u;
+  const MODES = ["story", "coop", "duel", "cascade", "rush", "training"];
+  try {
+    for (const lang of ["hy", "ru", "en"]) {
+      setLang(lang);
+      for (const m of MODES) {
+        const d = modeDesc(m, lang);
+        assert.ok(typeof d === "string" && d.length >= 10, `${lang}: modeDesc(${m}) non-empty`);
+        assert.equal(EMOJI_RE.test(d), false, `${lang}: modeDesc(${m}) contains no emoji`);
+      }
+      for (const h of ["davo", "hayk", "vardan"]) {
+        const tr = heroTrait(h, lang);
+        assert.ok(typeof tr === "string" && tr.length >= 8, `${lang}: heroTrait(${h}) non-empty`);
+        assert.equal(EMOJI_RE.test(tr), false, `${lang}: heroTrait(${h}) contains no emoji`);
+      }
+      const kb = t("kbKeycaps");
+      const pad = t("padKeycaps");
+      const combos = t("comboTips");
+      const dojo = t("dojoFeatures");
+      assert.equal(kb.length, 8, `${lang}: 8 keyboard keycap entries`);
+      assert.equal(pad.length, 8, `${lang}: 8 gamepad keycap entries`);
+      assert.equal(combos.length, 4, `${lang}: 4 special combo entries`);
+      assert.equal(dojo.length, 3, `${lang}: 3 dojo feature bullets`);
+      for (const list of [kb, pad, combos]) {
+        for (const [k, v] of list) {
+          assert.ok(k.length > 0 && v.length > 0, `${lang}: keycap/combo pair non-empty`);
+          assert.equal(EMOJI_RE.test(k) || EMOJI_RE.test(v), false, `${lang}: no emoji in ${k} / ${v}`);
+        }
+      }
+    }
+  } finally {
+    setLang(prevLang);
+  }
 });

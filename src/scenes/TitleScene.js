@@ -16,15 +16,16 @@ const IGNORED_KEYS = new Set([
 ]);
 const MAIN_ITEMS = 4; // 0: Play, 1: Trophies, 2: Controls, 3: Settings
 const PLAY_MODES = ["story", "coop", "duel", "cascade", "rush", "training"];
-const SETUP_ROWS = 6; // 0: Mode, 1: Fighter, 2: Chapter / P2 Style, 3: Difficulty, 4: Mutators, 5: Start Fight
 
 export class TitleScene extends Scene {
-  constructor() {
+  constructor({ initialScreen = "main" } = {}) {
     super();
+    this.initialScreen = initialScreen;
     this.app = null;
     this.frame = 0;
     this.progress = null;
-    this.screen = "main"; // "main" | "play" | "trophies" | "moves" | "settings" | "pad"
+    this.screen = initialScreen; // "main" | "play" | "trophies" | "moves" | "settings" | "pad"
+    this.movesTab = "kb"; // "kb" | "pad"
     this.menuIndex = 0;
     this.setupFocus = 5; // defaults to Start Fight CTA for 1-click/1-Enter launch
     this.playMode = "story";
@@ -51,7 +52,8 @@ export class TitleScene extends Scene {
     this.app = app;
     this.frame = 0;
     this.progress = loadProgress();
-    this.screen = "main";
+    this.screen = this.initialScreen ?? "main";
+    this.movesTab = "kb";
     this.padReturnScreen = "settings";
     this.readyP1 = false;
     this.readyP2 = false;
@@ -113,6 +115,13 @@ export class TitleScene extends Scene {
     if (flex) this.previewModel.tryAttack("punch");
     this.previewView = new FighterView(cfg.spriteKey ?? "player", true, sc);
     this.previewView.updateView(0, this.previewModel);
+    this.previewView.eventMode = "static";
+    this.previewView.cursor = "pointer";
+    this.previewView.on("pointertap", (e) => {
+      e.stopPropagation();
+      this.navTick();
+      this.cycleHero(1);
+    });
     this.heroStage.addChild(this.previewView);
 
     if (isTwoPlayerPreview) {
@@ -129,6 +138,13 @@ export class TitleScene extends Scene {
       if (flex) this.preview2Model.tryAttack("punch");
       this.preview2View = new FighterView("player2", true, sc2);
       this.preview2View.updateView(0, this.preview2Model);
+      this.preview2View.eventMode = "static";
+      this.preview2View.cursor = "pointer";
+      this.preview2View.on("pointertap", (e) => {
+        e.stopPropagation();
+        this.navTick();
+        this.cycleHero2(1);
+      });
       this.heroStage.addChild(this.preview2View);
     }
   }
@@ -157,12 +173,38 @@ export class TitleScene extends Scene {
     this.bg.setForceRain(this.screen === "play" && this.mutators.includes("rain"));
   }
 
+  activeMutatorIds() {
+    return this.playMode === "duel"
+      ? MUTATOR_IDS.filter((id) => id !== "doubleBoss")
+      : MUTATOR_IDS;
+  }
+
+  validSetupRows() {
+    if (this.playMode === "training") return [0, 1, 5];
+    if (this.playMode === "duel") return [0, 1, 2, 4, 5];
+    if (this.playMode === "cascade" || this.playMode === "rush") return [0, 1, 3, 4, 5];
+    return [0, 1, 2, 3, 4, 5];
+  }
+
+  stepSetupFocus(delta) {
+    const rows = this.validSetupRows();
+    const curIdx = rows.indexOf(this.setupFocus);
+    if (curIdx === -1) {
+      this.setupFocus = delta > 0 ? rows[0] : rows[rows.length - 1];
+    } else {
+      this.setupFocus = rows[(curIdx + delta + rows.length) % rows.length];
+    }
+  }
+
   selectMode(id) {
     if (!PLAY_MODES.includes(id)) return;
     const prevMode = this.playMode;
     this.playMode = id;
     this.readyP1 = false;
     this.readyP2 = false;
+    const activeMuts = this.activeMutatorIds();
+    this.mutatorCursor = Math.min(this.mutatorCursor, Math.max(0, activeMuts.length - 1));
+    if (!this.validSetupRows().includes(this.setupFocus)) this.setupFocus = 0;
     const wasTwo = prevMode === "coop" || prevMode === "duel";
     const nowTwo = id === "coop" || id === "duel";
     if (wasTwo !== nowTwo || prevMode === "duel" || id === "duel") {
@@ -192,7 +234,8 @@ export class TitleScene extends Scene {
     } else {
       this.mutators = [...this.mutators, id];
     }
-    this.mutatorCursor = Math.max(0, MUTATOR_IDS.indexOf(id));
+    const activeMuts = this.activeMutatorIds();
+    this.mutatorCursor = Math.max(0, activeMuts.indexOf(id));
     this.navTick();
     this.syncStagePreview();
     this.renderOverlay();
@@ -256,6 +299,7 @@ export class TitleScene extends Scene {
 
     this.overlay.showTitle(this.progress, this.selectedChapter, {
       screen: this.screen,
+      movesTab: this.movesTab,
       menuIndex: this.menuIndex,
       setupFocus: this.setupFocus,
       playMode: this.playMode,
@@ -273,11 +317,23 @@ export class TitleScene extends Scene {
       musicVolume: sfx.musicVolume,
       padInfo: this.app?.remotePad?.getPairInfo() ?? null,
       onSetScreen: (sc) => this.setScreen(sc),
+      onSelectMovesTab: (tab) => {
+        this.movesTab = tab === "pad" ? "pad" : "kb";
+        this.renderOverlay();
+      },
       onHoverMenu: (idx) => {
         if (this.menuIndex !== idx) {
           this.menuIndex = idx;
           this.renderOverlay();
         }
+      },
+      onCycleHero: (d) => {
+        this.navTick();
+        this.cycleHero(d);
+      },
+      onCycleHero2: (d) => {
+        this.navTick();
+        this.cycleHero2(d);
       },
       onSelectMode: (id) => {
         this.setupFocus = 0;
@@ -311,6 +367,15 @@ export class TitleScene extends Scene {
       },
       onToggleMusic: () => {
         sfx.setMusicMuted(!sfx.musicMuted);
+        this.renderOverlay();
+      },
+      onSetVolume: (v) => {
+        sfx.setVolume(v);
+        this.navTick();
+        this.renderOverlay();
+      },
+      onSetMusicVolume: (v) => {
+        sfx.setMusicVolume(v);
         this.renderOverlay();
       },
       onStepVolume: (d) => {
@@ -363,13 +428,19 @@ export class TitleScene extends Scene {
       return;
     }
     if (this.screen === "trophies" || this.screen === "moves" || this.screen === "settings") {
+      if (this.screen === "moves" && (code === "ArrowLeft" || code === "ArrowRight" || code === "KeyA" || code === "KeyD")) {
+        this.movesTab = this.movesTab === "kb" ? "pad" : "kb";
+        this.navTick();
+        this.renderOverlay();
+        return;
+      }
       if (code === "Escape" || code === "KeyK" || (this.screen !== "settings" && (code === "Enter" || code === "Space" || code === "KeyJ"))) {
         this.setScreen("main");
       }
       return;
     }
 
-    // PLAY SETUP sub-screen keyboard navigation
+    // PLAY SETUP sub-screen keyboard navigation (context-aware: skips rows hidden by active mode)
     if (this.screen === "play") {
       if (code === "Escape") {
         this.navTick();
@@ -377,13 +448,13 @@ export class TitleScene extends Scene {
         return;
       }
       if (code === "ArrowUp" || code === "KeyW") {
-        this.setupFocus = (this.setupFocus - 1 + SETUP_ROWS) % SETUP_ROWS;
+        this.stepSetupFocus(-1);
         this.navTick();
         this.renderOverlay();
         return;
       }
       if (code === "ArrowDown" || code === "KeyS") {
-        this.setupFocus = (this.setupFocus + 1) % SETUP_ROWS;
+        this.stepSetupFocus(1);
         this.navTick();
         this.renderOverlay();
         return;
@@ -404,7 +475,8 @@ export class TitleScene extends Scene {
         }
         else if (this.setupFocus === 3) this.cycleDifficulty(delta);
         else if (this.setupFocus === 4) {
-          this.mutatorCursor = (this.mutatorCursor + delta + MUTATOR_IDS.length) % MUTATOR_IDS.length;
+          const activeMuts = this.activeMutatorIds();
+          this.mutatorCursor = (this.mutatorCursor + delta + activeMuts.length) % activeMuts.length;
           this.renderOverlay();
         }
         return;
@@ -419,7 +491,9 @@ export class TitleScene extends Scene {
       }
       if (code === "Enter" || code === "Space" || code === "KeyJ" || code === "KeyZ") {
         if (this.setupFocus === 4 && this.playMode !== "training") {
-          this.toggleMutator(MUTATOR_IDS[this.mutatorCursor]);
+          const activeMuts = this.activeMutatorIds();
+          const chosen = activeMuts[this.mutatorCursor % activeMuts.length];
+          if (chosen) this.toggleMutator(chosen);
           return;
         }
         // Dual-phone READY-up handshake in 2P Co-op & 1v1 Duel: each phone presses Punch/Jump to ready up and launch hands-free!
@@ -450,7 +524,7 @@ export class TitleScene extends Scene {
       return;
     }
     if (code === "KeyP" && this.app?.remotePad) {
-      this.setScreen("pad");
+      this.setScreen("pad", "main");
       return;
     }
     if (code === "ArrowUp" || code === "KeyW") {
@@ -501,7 +575,7 @@ export class TitleScene extends Scene {
       this.preview2Model.update(dt);
       this.preview2View.updateView(dt, this.preview2Model);
     }
-    this.overlay.updateView(this.frame, "title");
+    this.overlay.updateView(this.frame, "title", dt);
   }
 
   startGame() {
@@ -534,7 +608,7 @@ export class TitleScene extends Scene {
       hero: this.hero,
       hero2: this.hero2,
       duel: true,
-      mutators: [...this.mutators],
+      mutators: this.mutators.filter((id) => id !== "doubleBoss"),
     }));
   }
 
