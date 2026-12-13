@@ -124,7 +124,7 @@ one table in `src/data/items.js`.
 |---|---|---|
 | Stick (ՓԱՅՏ) | melee, limited swings | longest melee reach, extra depth lane, often floors; **3rd-hit `hook` triggers a Homerun horizontal bowling launch** (`HOMERUN`) |
 | Bottle (ՇԻՇ) | melee, few swings | thrown, it always **shatters** and floors the target |
-| Tuff Brick (ՏՈՒՖ) | 1-use heavy melee / throw | **Guard Break** (`shieldBreak: true`) smashes straight through Shielder lids & knocks down with volcanic stone shatter |
+| Tuff Brick (ՏՈՒՖ) | 1-use heavy melee / throw | **Guard Break** (`shieldBreak: true`) smashes straight through Shielder lids & knocks down with volcanic stone shatter; native baked `brick_*` poses (`idle`, `walk`, `run`, `punch`, `hook`, `blitz`) across all 4 playable hero atlases |
 | Makarov (ՄԱԿԱՐՈՎ) | 6 rounds | J fires a bullet; held at the low ready, levelled when firing |
 | Trash-can lid (ԿԱՓԱԿ) | melee, limited uses | **blocks** frontal hits and bullets (passive costs 1 use); timed swing / snap-turn performs a **Perfect Parry** (0 wear, melee stagger, bullet/bottle ricochet) |
 
