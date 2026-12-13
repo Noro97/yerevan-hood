@@ -14,7 +14,7 @@ import {
   HEROES, WEAPONS, STOMP, HOMERUN, PICKUP_EFFECTS, MUTATOR_IDS, computeMutatorScoreMul,
 } from "../../src/data/combat.js";
 import { buildCascadeQueue, buildWaveQueue, buildBossRushQueue } from "../../src/data/enemies.js";
-import { resolveSheetClip, isClipWeaponBaked } from "../../src/views/sheetClip.js";
+import { resolveSheetClip, isClipWeaponBaked, phaseFrameIndex } from "../../src/views/sheetClip.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, "assets/textures/manifest.json"), "utf8"));
@@ -79,12 +79,26 @@ test("Hayk & Vardan have dedicated res:2 atlases & portraits with neutral tint",
   assert.equal(manifest["environment/cascade_night"], undefined, "Cascade replaced by generated Yerevan Courtyard arena");
   assert.equal(manifest["environment/yerevan_yard"]?.res, 2, "Yerevan Courtyard backdrop is native res:2");
 
-  // All 4 playable hero atlases include hand-drawn baked Tuff Brick clips
+  // All 4 playable hero atlases include all 10 hand-drawn baked Tuff Brick clips (including smooth 4-frame sprint)
   for (const heroAtlas of ["player", "player2", "hayk", "vardan"]) {
     const clips = manifest[`sprites/${heroAtlas}`].clips;
-    for (const clipName of ["brick_idle", "brick_walk", "brick_run", "brick_punch", "brick_hook", "brick_blitz"]) {
+    for (const clipName of [
+      "brick_idle", "brick_walk", "brick_run", "brick_punch", "brick_hook",
+      "brick_blitz", "brick_jump", "brick_kick", "brick_airKick", "brick_hurt",
+    ]) {
       assert.ok(clips[clipName]?.frames?.length >= 1, `${heroAtlas} has ${clipName}`);
       assert.equal(clips[clipName].bakedWeapon, true, `${heroAtlas}.${clipName} is weapon-baked`);
+    }
+    assert.equal(clips.brick_run.frames.length, 4, `${heroAtlas}.brick_run has 4 seamless sprint frames`);
+    const runHs = clips.brick_run.frames.map((f) => f.h);
+    assert.ok(Math.max(...runHs) - Math.min(...runHs) <= 4, `${heroAtlas}.brick_run keeps uniform sprint posture height`);
+    const walkHs = clips.brick_walk.frames.map((f) => f.h);
+    assert.ok(Math.max(...walkHs) - Math.min(...walkHs) <= 4, `${heroAtlas}.brick_walk keeps uniform upright height`);
+    for (const atkClip of ["brick_punch", "brick_hook", "brick_blitz", "brick_kick"]) {
+      for (const t of [0, 6, 16]) {
+        const idx = phaseFrameIndex(clips[atkClip], t, { dur: 20, from: 4, to: 12 });
+        assert.ok(Number.isInteger(idx) && idx >= 0 && idx < clips[atkClip].frames.length, `${heroAtlas}.${atkClip}@${t}`);
+      }
     }
     const chosen = resolveSheetClip(clips, ["idle"], "brick");
     assert.equal(chosen, "brick_idle");
