@@ -24,8 +24,8 @@ export const ARM_FONT = '"Noto Sans Armenian", "Arial Unicode MS", Arial, sans-s
 
 // Shared texture key registries (single source of truth for TextureManager, BackgroundView, RigPanel).
 export const LAYERS = ["sky", "far", "mid", "street", "fences", "cables", "fore"];
-export const CHARACTERS = ["player", "thug1", "thug2", "thug3", "gunner", "shielder", "boss"];
-export const PORTRAITS = ["davo", "tatik", "armo", "gago", "mado", "vacho"];
+export const CHARACTERS = ["player", "player2", "thug1", "thug2", "thug3", "gunner", "shielder", "boss"];
+export const PORTRAITS = ["davo", "player2", "tatik", "armo", "gago", "mado", "vacho"];
 
 // Prop and crate scales (world props aren't part of the item size table in data/items.js)
 export const SCALE_CONFIG = {

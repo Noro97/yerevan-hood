@@ -453,7 +453,7 @@ export class CombatSystem {
       if (!dead && b.fromPlayer) {
         const bin = this.findSweptTarget(this.world.bins ?? [], b.prevX, b.x, b.gy, BULLET.cratePad, (bn) => !bn.removed);
         if (bin) {
-          this.kickBin(bin, Math.sign(b.vx) || 1, null, playerModel, 0.7);
+          this.kickBin(bin, Math.sign(b.vx) || 1, null, b.owner ?? playerModel, 0.7);
           dead = true;
           b.removed = true;
         }
@@ -981,6 +981,8 @@ export class CombatSystem {
   }
 
   landHit(atk, hit, t) {
+    // Hard friendly-fire invariant: co-op players can NEVER damage, stun, or knock down each other
+    if (atk?.isPlayer && t?.isPlayer) return;
     const hitX = (atk.x + t.x) / 2;
     const hitY = t.y - 42 * t.scaleF;
 

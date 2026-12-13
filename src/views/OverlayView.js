@@ -208,110 +208,128 @@ export class OverlayView extends Container {
     this.content.addChild(rightText);
   }
 
-  /** Renders an in-game scannable Retina QR code + room code for WebRTC phone gamepad pairing. */
+  /** Renders a sleek side-by-side Dual-Phone QR pairing modal for P1 (Blue) & P2 (Red) over WebRTC or LAN. */
   addPadModal(cardX, cardY, cardW, cardH, padInfo, onClose, onNewCode = null) {
-    const hdr = makeText(t("padModalTitle"), 20, 0xffd98a, "900", { letterSpacing: 1.6 });
+    const hdr = makeText(t("padModalTitle"), 19, 0xffd98a, "900", { letterSpacing: 1.5 });
     hdr.anchor.set(0.5, 0);
-    hdr.position.set(cardX + cardW / 2, cardY + 20);
+    hdr.position.set(cardX + cardW / 2, cardY + 16);
     this.content.addChild(hdr);
 
-    // Crisp vector QR box on the left
-    const qrBoxSize = 208;
-    const qrX = cardX + 36;
-    const qrY = cardY + 66;
-    const qrG = new Graphics();
-    qrG.roundRect(qrX - 6, qrY - 6, qrBoxSize + 12, qrBoxSize + 12, 14).fill({ color: 0xfffaf0 });
-    qrG.roundRect(qrX - 6, qrY - 6, qrBoxSize + 12, qrBoxSize + 12, 14).stroke({ width: 3, color: 0xffd98a });
-
-    if (padInfo?.pairUrl) {
-      try {
-        const matrix = encodeQr(padInfo.pairUrl);
-        const n = matrix.length;
-        const quiet = 2;
-        const cell = qrBoxSize / (n + quiet * 2);
-        for (let r = 0; r < n; r++) {
-          for (let c = 0; c < n; c++) {
-            if (matrix[r][c]) {
-              qrG.rect(qrX + (c + quiet) * cell, qrY + (r + quiet) * cell, cell + 0.15, cell + 0.15);
-            }
-          }
-        }
-        qrG.fill(0x120a1f);
-      } catch { /* fallback if URL somehow exceeds QR v5 */ }
-    }
-    this.content.addChild(qrG);
-
-    // Right column: instructions, big room code, live connection status
-    const colX = qrX + qrBoxSize + 28;
-    const colW = cardX + cardW - colX - 28;
-
-    const hintText = padInfo?.isLocalOnly ? t("padLocalHint") : t("padScanHint");
-    const hint = makeText(hintText, 12, padInfo?.isLocalOnly ? 0xffd98a : 0xe8dff5, "700", {
-      align: "left", lineHeight: 19, letterSpacing: 0.2, wordWrapWidth: colW,
+    const p1 = padInfo?.p1 ?? padInfo ?? {};
+    const p2 = padInfo?.p2 ?? { slot: 2, roomCode: "", pairUrl: "", status: "waiting", isPhoneConnected: false };
+    const isLocalOnly = Boolean(p1.isLocalOnly && p2.isLocalOnly);
+    const subTxt = makeText(isLocalOnly ? t("padDualLocalHint") : t("padDualHint"), 11, isLocalOnly ? 0xffd98a : 0xd6c8ee, "700", {
+      letterSpacing: 0.25,
     });
-    hint.position.set(colX, qrY + 2);
-    this.content.addChild(hint);
+    subTxt.anchor.set(0.5, 0);
+    subTxt.position.set(cardX + cardW / 2, cardY + 42);
+    this.content.addChild(subTxt);
 
-    // Room code inset box
-    const codeY = qrY + 62;
-    const codeBox = new Graphics();
-    drawInsetTray(codeBox, colX, codeY, colW, 64);
-    this.content.addChild(codeBox);
+    const slots = [
+      { info: p1, slot: 1, title: t("padPlayer1"), accent: 0x7ab8ff, trim: 0xffd98a, bg: 0x101428, border: 0x5274b8 },
+      { info: p2, slot: 2, title: t("padPlayer2"), accent: 0xff8a82, trim: 0xff5a52, bg: 0x240f17, border: 0xc94949 },
+    ];
+    const gap = 20;
+    const padX = 24;
+    const colW = Math.floor((cardW - padX * 2 - gap) / 2);
+    const colY = cardY + 68;
+    const colH = cardH - 138;
 
-    const codeLbl = makeText(t("padRoomLabel"), 10, 0xb8a3d8, "800", { align: "left", letterSpacing: 1.4 });
-    codeLbl.position.set(colX + 14, codeY + 8);
-    const spacedCode = (padInfo?.roomCode || "------").split("").join(" ");
-    const codeTxt = makeText(spacedCode, 25, 0xffe14a, "900", { align: "left", letterSpacing: 2.5 });
-    codeTxt.position.set(colX + 14, codeY + 25);
-    this.content.addChild(codeLbl, codeTxt);
-
-    if (onNewCode) {
-      const refreshBtn = new UIButton({
-        label: "↻",
-        x: colX + colW - 44,
-        y: codeY + 14,
-        width: 34,
-        height: 34,
-        radius: 8,
-        variant: "icon",
-        fontSize: 16,
-        onClick: () => onNewCode(),
-      });
-      this.content.addChild(refreshBtn);
-    }
-
-    // Compact URL display beneath code
-    const shortUrl = (padInfo?.pairUrl || "").replace(/^https?:\/\//, "");
-    const urlTxt = makeText(shortUrl, 10.5, 0x9fd8ff, "600", { align: "left", letterSpacing: 0.2 });
-    urlTxt.position.set(colX + 2, codeY + 72);
-    this.content.addChild(urlTxt);
-
-    // Live connection status pill
-    const status = padInfo?.status ?? "waiting";
     const statusMap = {
       connected: { text: t("padStatusReady"), fill: 0x7ef3a8, bg: 0x133022, border: 0x45d47b },
       connecting: { text: t("padStatusConnecting"), fill: 0xffd98a, bg: 0x332712, border: 0xe8a838 },
-      waiting: { text: t("padStatusWait"), fill: 0xdccff0, bg: 0x1e1432, border: 0x7557a8 },
+      waiting: { text: t("padStatusWait"), fill: 0xdccff0, bg: 0x1c122e, border: 0x7557a8 },
     };
-    const st = statusMap[status] ?? statusMap.waiting;
-    const stY = codeY + 98;
-    const stG = new Graphics();
-    stG.roundRect(colX, stY, colW, 38, 10).fill({ color: st.bg, alpha: 0.92 });
-    stG.roundRect(colX, stY, colW, 38, 10).stroke({ width: 1.5, color: st.border, alpha: 0.95 });
-    const stTxt = makeText(st.text, 12.5, st.fill, "900", { align: "center", letterSpacing: 0.8 });
-    stTxt.anchor.set(0.5);
-    stTxt.position.set(colX + colW / 2, stY + 19);
-    this.content.addChild(stG, stTxt);
+
+    slots.forEach(({ info, slot, title, accent, trim, bg, border }, idx) => {
+      const sx = cardX + padX + idx * (colW + gap);
+      const panel = new Graphics();
+      panel.roundRect(sx, colY, colW, colH, 12).fill({ color: bg, alpha: 0.9 });
+      panel.roundRect(sx, colY, colW, colH, 12).stroke({ width: 1.6, color: border, alpha: 0.9 });
+      panel.roundRect(sx + 16, colY + 1, colW - 32, 3, 1.5).fill({ color: trim, alpha: 0.95 });
+      this.content.addChild(panel);
+
+      const sTitle = makeText(title, 12.5, accent, "900", { letterSpacing: 1.3 });
+      sTitle.anchor.set(0.5, 0);
+      sTitle.position.set(sx + colW / 2, colY + 10);
+      this.content.addChild(sTitle);
+
+      // Crisp vector QR box centered in each player column
+      const qrSize = 152;
+      const qrX = Math.round(sx + (colW - qrSize) / 2);
+      const qrY = colY + 36;
+      const qrG = new Graphics();
+      qrG.roundRect(qrX - 5, qrY - 5, qrSize + 10, qrSize + 10, 11).fill({ color: 0xfffaf0 });
+      qrG.roundRect(qrX - 5, qrY - 5, qrSize + 10, qrSize + 10, 11).stroke({ width: 2.5, color: trim });
+      if (info?.pairUrl) {
+        try {
+          const matrix = encodeQr(info.pairUrl);
+          const n = matrix.length;
+          const quiet = 2;
+          const cell = qrSize / (n + quiet * 2);
+          for (let r = 0; r < n; r++) {
+            for (let c = 0; c < n; c++) {
+              if (matrix[r][c]) {
+                qrG.rect(qrX + (c + quiet) * cell, qrY + (r + quiet) * cell, cell + 0.15, cell + 0.15);
+              }
+            }
+          }
+          qrG.fill(0x120a1f);
+        } catch { /* ignore */ }
+      }
+      this.content.addChild(qrG);
+
+      // Room code strip + rotate button
+      const codeY = qrY + qrSize + 14;
+      const boxW = colW - 28;
+      const boxX = sx + 14;
+      const codeG = new Graphics();
+      drawInsetTray(codeG, boxX, codeY, boxW, 44);
+      this.content.addChild(codeG);
+
+      const codeLbl = makeText(t("padRoomLabel"), 8.5, 0xb8a3d8, "800", { align: "left", letterSpacing: 1.2 });
+      codeLbl.position.set(boxX + 12, codeY + 5);
+      const spaced = (info?.roomCode || "------").split("").join(" ");
+      const codeTxt = makeText(spaced, 17, 0xffe14a, "900", { align: "left", letterSpacing: 2 });
+      codeTxt.position.set(boxX + 12, codeY + 18);
+      this.content.addChild(codeLbl, codeTxt);
+
+      if (onNewCode) {
+        const refreshBtn = new UIButton({
+          label: "↻",
+          x: boxX + boxW - 36,
+          y: codeY + 7,
+          width: 30,
+          height: 30,
+          radius: 7,
+          variant: "icon",
+          fontSize: 15,
+          onClick: () => onNewCode(slot),
+        });
+        this.content.addChild(refreshBtn);
+      }
+
+      // Live connection status pill
+      const st = statusMap[info?.status] ?? statusMap.waiting;
+      const stY = codeY + 52;
+      const stG = new Graphics();
+      stG.roundRect(boxX, stY, boxW, 30, 8).fill({ color: st.bg, alpha: 0.94 });
+      stG.roundRect(boxX, stY, boxW, 30, 8).stroke({ width: 1.4, color: st.border, alpha: 0.95 });
+      const stTxt = makeText(st.text, 10.5, st.fill, "900", { align: "center", letterSpacing: 0.7 });
+      stTxt.anchor.set(0.5);
+      stTxt.position.set(boxX + boxW / 2, stY + 15);
+      this.content.addChild(stG, stTxt);
+    });
 
     // Close button
     const closeBtn = new UIButton({
       label: t("backBtn"),
       x: cardX + cardW / 2 - 110,
-      y: cardY + cardH - 68,
+      y: cardY + cardH - 56,
       width: 220,
-      height: 44,
+      height: 42,
       variant: "primary",
-      fontSize: 15.5,
+      fontSize: 15,
       onClick: () => onClose?.(),
     });
     this.registerNav(closeBtn);
@@ -550,9 +568,9 @@ export class OverlayView extends Container {
     this.addLangBar(cardX + cardW / 2, cardY + 214, 118, 34, 12, opts.onChangeLang);
 
     if (opts.onTogglePad) {
-      const linked = Boolean(opts.padInfo?.isPhoneConnected);
+      const cnt = opts.padInfo?.connectedCount ?? (opts.padInfo?.isPhoneConnected ? 1 : 0);
       const padBtn = new UIButton({
-        label: linked ? t("padBtnLinked") : t("padBtn"),
+        label: cnt > 0 ? t("padBtnDual", { n: cnt }) : t("padBtn"),
         x: cardX + cardW / 2 - 140,
         y: cardY + 266,
         width: 280,
@@ -560,8 +578,8 @@ export class OverlayView extends Container {
         radius: 9,
         variant: "secondary",
         fontSize: 12.5,
-        active: linked,
-        onClick: () => opts.onTogglePad?.(true),
+        active: cnt > 0,
+        onClick: () => opts.onTogglePad?.(true, "settings"),
       });
       this.content.addChild(padBtn);
     }
@@ -670,8 +688,8 @@ export class OverlayView extends Container {
 
     if (screen === "trophies" || screen === "moves" || screen === "settings" || (screen === "pad" && opts.padInfo)) {
       this.resetContent(0.68);
-      const cardW = screen === "settings" ? 540 : 668;
-      const cardH = screen === "trophies" ? 454 : (screen === "settings" ? (opts.onTogglePad ? 386 : 332) : 410);
+      const cardW = screen === "settings" ? 540 : (screen === "pad" ? 740 : 668);
+      const cardH = screen === "trophies" ? 454 : (screen === "pad" ? 456 : (screen === "settings" ? (opts.onTogglePad ? 386 : 332) : 410));
       const cardX = (W - cardW) / 2;
       const cardY = Math.round((H - cardH) / 2);
       const cardG = new Graphics();
@@ -696,31 +714,55 @@ export class OverlayView extends Container {
         this.setFocusIndex(0);
         this.content.addChild(closeBtn);
       } else if (screen === "pad") {
-        this.addPadModal(cardX, cardY, cardW, cardH, opts.padInfo, () => opts.onSetScreen?.("settings"), opts.onNewPadCode);
+        this.addPadModal(cardX, cardY, cardW, cardH, opts.padInfo, () => opts.onClosePad?.(), opts.onNewPadCode);
       } else {
         this.addSettingsModal(cardX, cardY, cardW, cardH, { ...opts, onClose: () => opts.onSetScreen?.("main") });
       }
       return;
     }
 
-    // Main screen & Fight Setup keep live Kond Street + standing hero completely vivid on the right
+    // Main screen & Fight Setup keep live Kond Street + standing hero(es) completely vivid on the right
     this.resetContent(0, { useScrim: true });
     this.addMinimalLangStrip(W - 24, 18, opts.onChangeLang);
 
-    // Subtle right-side hero ground nameplate underneath the live standing fighter
+    // Subtle right-side hero ground nameplate(s) underneath the live standing fighter(s)
     if (opts.showHeroBadge !== false) {
-      const plateX = 745, plateY = 486;
-      const plateG = new Graphics();
-      plateG.roundRect(plateX - 78, plateY, 156, 36, 9).fill({ color: 0x120b20, alpha: 0.78 });
-      plateG.roundRect(plateX - 78, plateY, 156, 36, 9).stroke({ width: 1.2, color: heroCfg.accent ?? 0xffd98a, alpha: 0.75 });
       const hi = heroInfo(hero);
-      const hn = makeText(hi.name, 12.5, 0xfff6dc, "900", { letterSpacing: 1.6 });
-      hn.anchor.set(0.5, 0);
-      hn.position.set(plateX, plateY + 4);
-      const ht = makeText(hi.tag, 9.5, heroCfg.accent ?? 0xffd98a, "700", { letterSpacing: 0.6 });
-      ht.anchor.set(0.5, 0);
-      ht.position.set(plateX, plateY + 20);
-      this.content.addChild(plateG, hn, ht);
+      if (playMode === "coop") {
+        const p1X = 690, p2X = 834, plateY = 486;
+        const p1G = new Graphics();
+        p1G.roundRect(p1X - 66, plateY, 132, 36, 9).fill({ color: 0x120b20, alpha: 0.82 });
+        p1G.roundRect(p1X - 66, plateY, 132, 36, 9).stroke({ width: 1.3, color: 0xffd98a, alpha: 0.82 });
+        const hn1 = makeText(`P1 · ${hi.name}`, 11.5, 0xfff6dc, "900", { letterSpacing: 1.2 });
+        hn1.anchor.set(0.5, 0);
+        hn1.position.set(p1X, plateY + 4);
+        const ht1 = makeText(hi.tag, 9, 0xffd98a, "700", { letterSpacing: 0.5 });
+        ht1.anchor.set(0.5, 0);
+        ht1.position.set(p1X, plateY + 20);
+
+        const p2G = new Graphics();
+        p2G.roundRect(p2X - 66, plateY, 132, 36, 9).fill({ color: 0x200c14, alpha: 0.84 });
+        p2G.roundRect(p2X - 66, plateY, 132, 36, 9).stroke({ width: 1.3, color: 0xff5a52, alpha: 0.88 });
+        const hn2 = makeText(`P2 · ${t("p2Name")}`, 11.5, 0xffd8d4, "900", { letterSpacing: 1.2 });
+        hn2.anchor.set(0.5, 0);
+        hn2.position.set(p2X, plateY + 4);
+        const ht2 = makeText(heroInfo("davo").tag, 9, 0xff8a82, "700", { letterSpacing: 0.5 });
+        ht2.anchor.set(0.5, 0);
+        ht2.position.set(p2X, plateY + 20);
+        this.content.addChild(p1G, hn1, ht1, p2G, hn2, ht2);
+      } else {
+        const plateX = 745, plateY = 486;
+        const plateG = new Graphics();
+        plateG.roundRect(plateX - 78, plateY, 156, 36, 9).fill({ color: 0x120b20, alpha: 0.78 });
+        plateG.roundRect(plateX - 78, plateY, 156, 36, 9).stroke({ width: 1.2, color: heroCfg.accent ?? 0xffd98a, alpha: 0.75 });
+        const hn = makeText(hi.name, 12.5, 0xfff6dc, "900", { letterSpacing: 1.6 });
+        hn.anchor.set(0.5, 0);
+        hn.position.set(plateX, plateY + 4);
+        const ht = makeText(hi.tag, 9.5, heroCfg.accent ?? 0xffd98a, "700", { letterSpacing: 0.6 });
+        ht.anchor.set(0.5, 0);
+        ht.position.set(plateX, plateY + 20);
+        this.content.addChild(plateG, hn, ht);
+      }
     }
 
     // PLAY SETUP sub-screen: clean left-side panel leaving the live fighter visible on the right
@@ -845,6 +887,23 @@ export class OverlayView extends Container {
         this.content.addChild(btn);
       });
 
+      if (playMode === "coop" && opts.onTogglePad) {
+        const cnt = opts.padInfo?.connectedCount ?? (opts.padInfo?.isPhoneConnected ? 1 : 0);
+        const padBtn = new UIButton({
+          label: t("padBtnDual", { n: cnt }),
+          x: innerX,
+          y: cardY + 354,
+          width: innerW,
+          height: 40,
+          radius: 10,
+          variant: "secondary",
+          fontSize: 13,
+          active: cnt > 0,
+          onClick: () => opts.onTogglePad?.(true, "play"),
+        });
+        this.content.addChild(padBtn);
+      }
+
       const startBtn = new UIButton({
         label: t("startFightBtn"),
         x: innerX,
@@ -951,10 +1010,11 @@ export class OverlayView extends Container {
     this.mode = "pause";
     this.resetContent(0.68);
 
-    const cardW = 668, cardH = 442;
-    const cardX = (W - cardW) / 2, cardY = 48;
+    const cardW = opts.showPad ? 740 : 668;
+    const cardH = opts.showPad ? 456 : 442;
+    const cardX = (W - cardW) / 2, cardY = Math.round((H - cardH) / 2);
     const g = new Graphics();
-    drawCard(g, cardX, cardY, cardW, cardH, 0xc9a0ff);
+    drawCard(g, cardX, cardY, cardW, cardH, opts.showPad ? 0xe89a38 : 0xc9a0ff);
     this.content.addChild(g);
 
     if (opts.showPad && opts.padInfo) {
@@ -969,17 +1029,17 @@ export class OverlayView extends Container {
     this.content.addChild(title);
 
     if (opts.onTogglePad) {
-      const linked = Boolean(opts.padInfo?.isPhoneConnected);
+      const cnt = opts.padInfo?.connectedCount ?? (opts.padInfo?.isPhoneConnected ? 1 : 0);
       const padBtn = new UIButton({
-        label: linked ? t("padBtnLinked") : t("padBtn"),
-        x: cardX + cardW - 154,
+        label: cnt > 0 ? t("padBtnDual", { n: cnt }) : t("padBtn"),
+        x: cardX + cardW - 172,
         y: cardY + 22,
-        width: 132,
+        width: 150,
         height: 34,
         radius: 9,
         variant: "chip",
-        fontSize: 11.5,
-        active: linked,
+        fontSize: 11,
+        active: cnt > 0,
         onClick: () => opts.onTogglePad?.(true),
       });
       this.content.addChild(padBtn);

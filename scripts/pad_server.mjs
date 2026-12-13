@@ -126,58 +126,95 @@ function isLoopback(addr = "") {
   return addr === "127.0.0.1" || addr === "::1" || addr === "::ffff:127.0.0.1";
 }
 
-function pairPageHtml(lanUrl, hostsCount, padsCount) {
-  const svg = renderQrSvg(lanUrl);
+function pairPageHtml(lanUrl, hostsCount, padsBySlot) {
+  const p1Url = lanUrl;
+  const p2Url = `${lanUrl}?p=2`;
+  const svg1 = renderQrSvg(p1Url);
+  const svg2 = renderQrSvg(p2Url);
+  const totalPads = (padsBySlot[1] ?? 0) + (padsBySlot[2] ?? 0);
   return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Yerevan Hood — Phone Gamepad Pairing</title>
+<html lang="en"><head><meta charset="utf-8"><title>Yerevan Hood — 2P Phone Gamepad Pairing</title>
 <style>
   body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #120d1d; color: #f6ecff; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
-  .card { width: min(440px, 90vw); padding: 28px; border-radius: 18px; background: #1a112b; border: 2px solid #7254a0; box-shadow: 0 24px 60px rgba(0,0,0,.6); text-align: center; }
-  h1 { margin: 0 0 6px; font-size: 24px; color: #ffd98a; letter-spacing: 1.5px; }
-  p { margin: 0 0 18px; color: #cab8e0; font-size: 14px; }
-  .qr { width: 240px; height: 240px; margin: 0 auto 16px; border-radius: 14px; overflow: hidden; border: 3px solid #ffd98a; }
+  .wrap { width: min(760px, 94vw); padding: 26px; border-radius: 18px; background: #1a112b; border: 2px solid #7254a0; box-shadow: 0 24px 60px rgba(0,0,0,.6); text-align: center; }
+  h1 { margin: 0 0 6px; font-size: 22px; color: #ffd98a; letter-spacing: 1.5px; }
+  p { margin: 0 0 18px; color: #cab8e0; font-size: 13.5px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  .slot { padding: 16px; border-radius: 14px; background: #130b21; border: 1.5px solid #594380; }
+  .slot.p2 { border-color: #c84b4b; background: #1d0c18; }
+  .slot h2 { margin: 0 0 12px; font-size: 14px; letter-spacing: 1.4px; color: #ffd98a; }
+  .slot.p2 h2 { color: #ff8a82; }
+  .qr { width: 200px; height: 200px; margin: 0 auto 12px; border-radius: 12px; overflow: hidden; border: 3px solid #ffd98a; }
+  .slot.p2 .qr { border-color: #ff6258; }
   .qr svg { width: 100%; height: 100%; display: block; }
-  .url { font: 700 16px/1.4 ui-monospace, monospace; color: #ffe59c; background: #0e0818; padding: 10px 14px; border-radius: 10px; border: 1px solid #4d376d; word-break: break-all; }
-  .status { margin-top: 14px; font-size: 13px; color: #9fd8ff; }
+  .url { font: 700 12.5px/1.35 ui-monospace, monospace; color: #ffe59c; background: #0e0818; padding: 8px 10px; border-radius: 9px; border: 1px solid #4d376d; word-break: break-all; }
+  .status { margin-top: 16px; font-size: 13px; color: #9fd8ff; }
 </style></head><body>
-  <div class="card">
-    <h1>YEREVAN HOOD PAD</h1>
-    <p>Scan with your phone camera on the same Wi-Fi</p>
-    <div class="qr">${svg}</div>
-    <div class="url">${lanUrl}</div>
-    <div class="status" id="st">MacBook game: ${hostsCount > 0 ? "Connected" : "Waiting"} · Phones: ${padsCount}</div>
+  <div class="wrap">
+    <h1>YEREVAN HOOD — 2P PHONE GAMEPADS</h1>
+    <p>Scan Player 1 (Blue) or Player 2 (Red) with your phone camera on the same Wi-Fi</p>
+    <div class="grid">
+      <div class="slot p1">
+        <h2>PLAYER 1 · BLUE</h2>
+        <div class="qr">${svg1}</div>
+        <div class="url">${p1Url}</div>
+      </div>
+      <div class="slot p2">
+        <h2>PLAYER 2 · RED</h2>
+        <div class="qr">${svg2}</div>
+        <div class="url">${p2Url}</div>
+      </div>
+    </div>
+    <div class="status" id="st">MacBook game: ${hostsCount > 0 ? "Connected" : "Waiting"} · Phones: ${totalPads} (P1: ${padsBySlot[1] ?? 0}, P2: ${padsBySlot[2] ?? 0})</div>
   </div>
   <script>
     setInterval(async () => {
       try {
         const d = await (await fetch("/health")).json();
-        document.getElementById("st").textContent = "MacBook game: " + (d.hosts > 0 ? "Connected" : "Waiting") + " · Phones: " + d.pads;
+        const s1 = d.padsBySlot ? d.padsBySlot[1] : d.pads;
+        const s2 = d.padsBySlot ? d.padsBySlot[2] : 0;
+        document.getElementById("st").textContent = "MacBook game: " + (d.hosts > 0 ? "Connected" : "Waiting") + " · Phones: " + d.pads + " (P1: " + s1 + ", P2: " + s2 + ")";
       } catch {}
     }, 1500);
   </script>
 </body></html>`;
 }
 
-/** Starts the LAN WebSocket gamepad bridge and phone controller static server. */
+/** Starts the dual-slot LAN WebSocket gamepad bridge and phone controller static server. */
 export function startPadServer({ port = 8125, host = "0.0.0.0" } = {}) {
-  const hosts = new Set();
-  const pads = new Set();
-  let lastTelemetry = null;
+  const hosts = new Set(); // socket with socket._slot = 0 (legacy wildcard) | 1 | 2
+  const pads = new Set();  // socket with socket._slot = 1 | 2
+  const lastTelemetryBySlot = { 1: null, 2: null };
+
+  const countPadsInSlot = (slot) => {
+    let n = 0;
+    for (const p of pads) if (p._slot === slot) n++;
+    return n;
+  };
+  const hasHostForSlot = (slot) => {
+    for (const h of hosts) if (h._slot === 0 || h._slot === slot) return true;
+    return false;
+  };
 
   const sendBinary = (sock, payload) => {
     if (!sock.destroyed && sock.writable) sock.write(encodeWsFrame(payload, 0x2));
   };
   const broadcastStatusToPads = () => {
-    const frame = encodeWsFrame(encodeStatus(hosts.size > 0), 0x2);
-    for (const p of pads) if (!p.destroyed && p.writable) p.write(frame);
+    for (const p of pads) {
+      if (!p.destroyed && p.writable) p.write(encodeWsFrame(encodeStatus(hasHostForSlot(p._slot)), 0x2));
+    }
   };
-  const relayToHosts = (payload) => {
+  const relayToHosts = (payload, slot) => {
     const frame = encodeWsFrame(payload, 0x2);
-    for (const h of hosts) if (!h.destroyed && h.writable) h.write(frame);
+    for (const h of hosts) {
+      if ((h._slot === 0 || h._slot === slot) && !h.destroyed && h.writable) h.write(frame);
+    }
   };
-  const relayToPads = (payload) => {
+  const relayToPads = (payload, hostSlot) => {
     const frame = encodeWsFrame(payload, 0x2);
-    for (const p of pads) if (!p.destroyed && p.writable) p.write(frame);
+    for (const p of pads) {
+      if ((hostSlot === 0 || p._slot === hostSlot) && !p.destroyed && p.writable) p.write(frame);
+    }
   };
 
   let lanUrl = "";
@@ -191,12 +228,18 @@ export function startPadServer({ port = 8125, host = "0.0.0.0" } = {}) {
         headers["Access-Control-Allow-Origin"] = origin;
       }
       res.writeHead(200, headers);
-      res.end(JSON.stringify({ ok: true, hosts: hosts.size, pads: pads.size, lanUrl }));
+      res.end(JSON.stringify({
+        ok: true,
+        hosts: hosts.size,
+        pads: pads.size,
+        padsBySlot: { 1: countPadsInSlot(1), 2: countPadsInSlot(2) },
+        lanUrl,
+      }));
       return;
     }
     if (url.pathname === "/pair") {
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
-      res.end(pairPageHtml(lanUrl, hosts.size, pads.size));
+      res.end(pairPageHtml(lanUrl, hosts.size, { 1: countPadsInSlot(1), 2: countPadsInSlot(2) }));
       return;
     }
     if (url.pathname === "/" || url.pathname === "/index.html" || url.pathname === "/pad") {
@@ -248,13 +291,22 @@ export function startPadServer({ port = 8125, host = "0.0.0.0" } = {}) {
       `Sec-WebSocket-Accept: ${accept}\r\n\r\n`,
     );
 
+    const rawSlot = url.searchParams.get("slot") || url.searchParams.get("p");
+    if (role === "host") {
+      socket._slot = rawSlot === "1" ? 1 : rawSlot === "2" ? 2 : 0;
+    } else {
+      socket._slot = rawSlot === "2" ? 2 : 1;
+    }
+
     const group = role === "host" ? hosts : pads;
     group.add(socket);
     if (role === "host") {
       broadcastStatusToPads();
     } else {
-      sendBinary(socket, encodeStatus(hosts.size > 0));
-      if (hosts.size > 0 && lastTelemetry) sendBinary(socket, lastTelemetry);
+      const linked = hasHostForSlot(socket._slot);
+      sendBinary(socket, encodeStatus(linked));
+      const cached = lastTelemetryBySlot[socket._slot];
+      if (linked && cached) sendBinary(socket, cached);
     }
 
     let pending = head?.length ? Buffer.from(head) : Buffer.alloc(0);
@@ -271,17 +323,23 @@ export function startPadServer({ port = 8125, host = "0.0.0.0" } = {}) {
       const type = payload[0];
       if (role === "pad") {
         if (type === MSG_STATE && payload.length >= 4) {
-          relayToHosts(payload);
+          relayToHosts(payload, socket._slot);
         } else if (type === MSG_PING && payload.length >= 5) {
           const pong = Buffer.from(payload);
           pong[0] = MSG_PONG;
           sendBinary(socket, pong);
         }
       } else if (role === "host" && type === MSG_RUMBLE && payload.length >= 2) {
-        relayToPads(payload);
+        relayToPads(payload, socket._slot);
       } else if (role === "host" && type === MSG_TELEMETRY && payload.length >= 6) {
-        lastTelemetry = Buffer.from(payload);
-        relayToPads(payload);
+        const copy = Buffer.from(payload);
+        if (socket._slot === 0) {
+          lastTelemetryBySlot[1] = copy;
+          lastTelemetryBySlot[2] = copy;
+        } else {
+          lastTelemetryBySlot[socket._slot] = copy;
+        }
+        relayToPads(payload, socket._slot);
       }
     };
 
@@ -300,11 +358,12 @@ export function startPadServer({ port = 8125, host = "0.0.0.0" } = {}) {
     socket.on("data", consume);
     const cleanup = () => {
       if (!group.delete(socket)) return;
-      if (role === "pad" && pads.size === 0) {
+      if (role === "pad" && countPadsInSlot(socket._slot) === 0) {
         // Guarantee zero stuck buttons if the phone disconnects or locks
-        relayToHosts(encodePadState(0, 0));
+        relayToHosts(encodePadState(0, 0), socket._slot);
       } else if (role === "host") {
-        if (hosts.size === 0) lastTelemetry = null;
+        if (!hasHostForSlot(1)) lastTelemetryBySlot[1] = null;
+        if (!hasHostForSlot(2)) lastTelemetryBySlot[2] = null;
         broadcastStatusToPads();
       }
     };

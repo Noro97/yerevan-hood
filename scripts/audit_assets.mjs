@@ -10,10 +10,10 @@ const TEXTURES = path.join(ROOT, "assets", "textures");
 const manifest = JSON.parse(fs.readFileSync(path.join(TEXTURES, "manifest.json"), "utf8"));
 const keys = Object.keys(manifest);
 const problems = [];
-// 7 res:2 character atlases + res:2 flagship buildings & props ≈ 14.5 MB; cap at 17 MB to catch bloat.
-const MAX_TOTAL_BYTES = 17 * 1024 * 1024;
-const REQUIRED_SPRITES = ["player", "thug1", "thug2", "thug3", "gunner", "shielder", "boss"];
-const WEAPON_CAPABLE = new Set(["player", "gunner", "shielder", "boss"]);
+// 8 res:2 character atlases (including red-tracksuit P2) + res:2 flagship buildings & props ≈ 19.2 MB; cap at 21 MB.
+const MAX_TOTAL_BYTES = 21 * 1024 * 1024;
+const REQUIRED_SPRITES = ["player", "player2", "thug1", "thug2", "thug3", "gunner", "shielder", "boss"];
+const WEAPON_CAPABLE = new Set(["player", "player2", "gunner", "shielder", "boss"]);
 const NO_HAND_CLIPS = new Set(["dead", "roll", "down", "kdAir"]);
 
 /** Exact-case existence check: macOS is case-insensitive, the Vercel/Linux deploy isn't. */

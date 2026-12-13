@@ -273,29 +273,45 @@ export class HUDView extends Container {
     this.ghost2 = 1;
     this.bossGhost = 1;
 
-    // Compact P2 Co-op glass card at bottom-left (shown only in 2P Co-op)
+    // Compact P2 Co-op glass card at bottom-left with crimson tracksuit portrait (shown only in 2P Co-op)
     this.p2Group = new Container();
-    this.p2Group.position.set(12, H - 94);
+    this.p2Group.position.set(12, H - 102);
     this.p2Group.visible = false;
     const p2Card = new Graphics();
-    p2Card.roundRect(0, 0, 234, 66, 11).fill({ color: 0x0f1526, alpha: 0.8 });
-    p2Card.roundRect(0, 0, 234, 66, 11).stroke({ width: 1.5, color: 0x52c4e8, alpha: 0.9 });
-    p2Card.roundRect(12, 1, 210, 2, 1).fill({ color: 0x7ef3ff, alpha: 0.8 });
-    p2Card.roundRect(12, 26, 208, 12, 5).fill({ color: 0x060912, alpha: 0.85 });
-    p2Card.roundRect(12, 26, 208, 12, 5).stroke({ width: 1.2, color: 0x7ef3ff, alpha: 0.8 });
-    p2Card.roundRect(12, 43, 124, 7, 3).fill({ color: 0x060912, alpha: 0.85 });
-    p2Card.roundRect(12, 43, 124, 7, 3).stroke({ width: 1.2, color: 0xffe14a, alpha: 0.8 });
-    this.p2Name = makeText(`P2 · ${t("p2Name")}`, 12.5, 0x7ef3ff, "900", 1);
-    this.p2Name.position.set(12, 6);
-    this.p2Weapon = makeText("", 10.5, 0xe8dff5, "700", 0.4);
+    p2Card.roundRect(0, 0, 266, 74, 12).fill({ color: 0x1a0d18, alpha: 0.84 });
+    p2Card.roundRect(0, 0, 266, 74, 12).stroke({ width: 1.6, color: 0xd64848, alpha: 0.92 });
+    p2Card.roundRect(14, 1, 238, 2, 1).fill({ color: 0xff6258, alpha: 0.9 });
+    p2Card.roundRect(62, 31, 192, 13, 5).fill({ color: 0x0a040c, alpha: 0.85 });
+    p2Card.roundRect(62, 31, 192, 13, 5).stroke({ width: 1.3, color: 0xff7a70, alpha: 0.85 });
+    p2Card.roundRect(62, 50, 114, 8, 3.5).fill({ color: 0x0a040c, alpha: 0.85 });
+    p2Card.roundRect(62, 50, 114, 8, 3.5).stroke({ width: 1.2, color: 0xffe14a, alpha: 0.82 });
+
+    this.p2PortraitGroup = new Container();
+    this.p2PortraitGroup.position.set(8, 14);
+    const p2PortraitFrame = new Graphics();
+    p2PortraitFrame.roundRect(0, 0, 46, 46, 9).fill({ color: 0x2a1018 });
+    p2PortraitFrame.roundRect(0, 0, 46, 46, 9).stroke({ width: 2, color: 0xff6258 });
+    this.p2PortraitSprite = new Sprite(textureManager.textures.portraits?.player2 ?? textureManager.textures.portraits?.davo);
+    this.p2PortraitSprite.anchor.set(0, 0);
+    this.p2PortraitSprite.position.set(3, 3);
+    this.p2PortraitSprite.width = 40;
+    this.p2PortraitSprite.height = 40;
+    this.p2PortraitGlow = new Graphics();
+    this.p2PortraitGroup.addChild(p2PortraitFrame, this.p2PortraitSprite, this.p2PortraitGlow);
+
+    this.p2Name = makeText(`P2 · ${t("p2Name")}`, 12.5, 0xff9a92, "900", 1);
+    this.p2Name.position.set(62, 8);
+    this.p2Weapon = makeText("", 10.5, 0xf2dfc2, "700", 0.4);
     this.p2Weapon.anchor.set(1, 0);
-    this.p2Weapon.position.set(222, 8);
+    this.p2Weapon.position.set(254, 10);
     this.p2Status = makeText("", 10.5, 0x9ef078, "900", 0.5);
     this.p2Status.anchor.set(1, 0);
-    this.p2Status.position.set(222, 41);
+    this.p2Status.position.set(254, 48);
     this.p2BarFg = new Graphics();
     this.p2SuperFg = new Graphics();
-    this.p2Group.addChild(p2Card, this.p2Name, this.p2Weapon, this.p2Status, this.p2BarFg, this.p2SuperFg);
+    this.p2Group.addChild(p2Card, this.p2PortraitGroup, this.p2Name, this.p2Weapon, this.p2Status, this.p2BarFg, this.p2SuperFg);
+    this.prevP2Hp = null;
+    this.p2PortraitHurt = 0;
     this.bossIntro = 1;
     this.lastBossId = null;
     this.prevPlayerHp = null;
@@ -365,7 +381,7 @@ export class HUDView extends Container {
     this.hudGo.text = t("goPrompt");
     this.hudGrab.text = t("grabPrompt");
     this.hudHint.text = this.lastCoop ? t("coopHint") : t("controlsHint");
-    this.p2Name.text = `P2 · ${this.lastHero2 ? heroInfo(this.lastHero2).name : t("p2Name")}`;
+    this.p2Name.text = `P2 · ${t("p2Name")}`;
   }
 
   updateBuffPill(pill, remaining, maxDuration, text, x) {
@@ -436,10 +452,10 @@ export class HUDView extends Container {
       this.lastHero1 = h1;
       this.hudName.text = heroInfo(h1).name;
     }
-    const h2 = player2Model?.heroId ?? "hayk";
+    const h2 = player2Model ? "player2" : null;
     if (this.lastHero2 !== h2) {
       this.lastHero2 = h2;
-      this.p2Name.text = `P2 · ${heroInfo(h2).name}`;
+      this.p2Name.text = `P2 · ${t("p2Name")}`;
     }
     const isCoop = Boolean(gameModel.coop && player2Model);
     if (this.lastCoop !== isCoop) {
@@ -448,28 +464,60 @@ export class HUDView extends Container {
     }
     this.p2Group.visible = isCoop;
     if (isCoop) {
+      if (this.prevP2Hp !== null && player2Model.hp < this.prevP2Hp) {
+        this.p2PortraitHurt = 14;
+      }
+      this.prevP2Hp = player2Model.hp;
+      if (this.p2PortraitHurt > 0) this.p2PortraitHurt = Math.max(0, this.p2PortraitHurt - dt);
+
       const r2 = Math.max(0, player2Model.hp) / Math.max(1, player2Model.maxHp);
       const rate2 = r2 > this.ghost2 ? 0.5 : 0.045;
       this.ghost2 += (r2 - this.ghost2) * (1 - Math.pow(1 - rate2, dt));
       this.p2BarFg.clear();
       if (this.ghost2 > r2 + 0.002) {
-        this.p2BarFg.roundRect(14, 28, 204 * this.ghost2, 8, 3).fill({ color: 0xfff0c0, alpha: 0.55 });
+        this.p2BarFg.roundRect(64, 33, 188 * this.ghost2, 9, 3.5).fill({ color: 0xfff0c0, alpha: 0.55 });
       }
       if (r2 > 0) {
-        const fill2 = r2 > 0.35 ? 0x52d6f4 : 0xe65040;
-        this.p2BarFg.roundRect(14, 28, 204 * r2, 8, 3).fill(fill2);
+        const bw2 = 188 * r2;
+        const fill2 = r2 > 0.35 ? 0x7ec850 : 0xe65040;
+        this.p2BarFg.roundRect(64, 33, bw2, 9, 3.5).fill(fill2);
+        this.p2BarFg.roundRect(65, 33, Math.max(0, bw2 - 2), 3, 2).fill({ color: 0xffffff, alpha: 0.22 });
       }
-      const s2 = Math.max(0, Math.min(SUPER.max, gameModel.super2 ?? 0)) / Math.max(1, SUPER.max);
+      const s2Raw = Math.max(0, Math.min(SUPER.max, gameModel.super2 ?? 0));
+      const s2 = s2Raw / Math.max(1, SUPER.max);
       this.p2SuperFg.clear();
       if (s2 > 0) {
         const flash2 = s2 >= 1 && Math.sin(this.tick * 0.3) > 0;
-        this.p2SuperFg.roundRect(14, 45, 120 * s2, 3.5, 1.5).fill(flash2 ? 0xfff7c0 : 0xffe14a);
+        this.p2SuperFg.roundRect(64, 52, 110 * s2, 4, 2).fill(flash2 ? 0xfff7c0 : 0xffe14a);
       }
+
+      this.p2PortraitGlow.clear();
+      if (this.p2PortraitHurt > 0) {
+        const k = this.p2PortraitHurt / 14;
+        this.p2PortraitGroup.position.set(
+          8 + Math.sin(this.p2PortraitHurt * 2.2) * 2.4 * k,
+          14 + Math.cos(this.p2PortraitHurt * 2.7) * 1.4 * k,
+        );
+        this.p2PortraitSprite.tint = 0xff8a8a;
+        this.p2PortraitGlow.roundRect(0, 0, 46, 46, 9).stroke({ width: 2.5, color: 0xff4a42, alpha: 0.95 });
+      } else {
+        this.p2PortraitGroup.position.set(8, 14);
+        this.p2PortraitSprite.tint = player2Model.coopDown ? 0x887777 : 0xffffff;
+        if (s2 >= 1) {
+          const pulse = 0.55 + 0.45 * Math.sin(this.tick * 0.28);
+          this.p2PortraitGlow.roundRect(0, 0, 46, 46, 9).stroke({ width: 2.2, color: 0xffe14a, alpha: 0.95 });
+          this.p2PortraitGlow.roundRect(-2.5, -2.5, 51, 51, 11).stroke({ width: 2, color: 0xffe885, alpha: 0.52 * pulse });
+        }
+      }
+
       const w2 = player2Model.weapon;
       this.p2Weapon.text = w2
         ? `${weaponLabel(w2.kind, w2.def?.label)} ×${w2.def?.melee ? w2.uses : w2.ammo}`
         : "";
       this.p2Status.text = player2Model.coopDown ? t("reviveTag") : (s2 >= 1 ? t("superReady") : "");
+    } else {
+      this.prevP2Hp = null;
+      this.p2PortraitHurt = 0;
     }
 
     const hpRatio = playerModel ? Math.max(0, playerModel.hp) / playerModel.maxHp : 0;

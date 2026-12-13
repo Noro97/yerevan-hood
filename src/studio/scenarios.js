@@ -1485,7 +1485,7 @@ export const SCENARIOS = [
   {
     id: "coop.two-player-brawl-and-revive",
     group: "Flow",
-    title: "2P Co-op spawns Hayk (P2), displays P2 HUD card, fights via P2 input channel, and revives downed teammate",
+    title: "2P Co-op spawns red-tracksuit P2, enforces zero friendly fire, fights via P2 channel, and revives teammate",
     frames: 115,
     setup(s) {
       const p2 = s.scene.enableCoop();
@@ -1498,12 +1498,18 @@ export const SCENARIOS = [
     },
     onFrame(s, f) {
       if (f === 2) {
-        // Trigger P2 punch via P2 input channel (simulating Phone Pad / Gamepad 2)
+        // Trigger P1 punch right toward P2 AND P2 punch right toward enemy simultaneously
+        s.scene.app.input.justPressed.add("KeyJ");
+        s.scene.app.input.keys.add("KeyJ");
         s.scene.app.input.p2.justPressed.add("KeyJ");
         s.scene.app.input.p2.keys.add("KeyJ");
       } else if (f === 3) {
+        s.scene.app.input.keys.delete("KeyJ");
         s.scene.app.input.p2.keys.delete("KeyJ");
       } else if (f === 16) {
+        s.memo.p2Palette = s.scene.player2View?.paletteKey ?? null;
+        s.memo.p2HpAfterP1Punch = s.memo.p2.hp;
+        s.memo.p1HpAfterFight = s.scene.playerModel.hp;
         s.memo.p2HitDmg = 200 - s.memo.dummy.hp;
         s.memo.p2HudVisible = s.scene.hud.p2Group.visible;
         // Knock out P2 and verify P1 standing nearby revives P2 after ~90 frames
@@ -1514,6 +1520,9 @@ export const SCENARIOS = [
       }
     },
     check(t, s) {
+      t.equal(s.memo.p2Palette, "player2", "P2 renders with dedicated red-tracksuit sprite atlas");
+      t.equal(s.memo.p2HpAfterP1Punch, s.memo.p2.maxHp, "P1 punch directly into P2 deals zero friendly-fire damage");
+      t.equal(s.memo.p1HpAfterFight, s.scene.playerModel.maxHp, "P1 takes zero friendly-fire damage");
       t.ok(s.memo.p2HitDmg > 0, "P2 punched enemy via isolated P2 channel");
       t.ok(s.memo.p2HudVisible, "P2 bottom-left HUD card rendered in co-op");
       t.equal(s.memo.p2Downed, true, "fallen P2 entered coopDown state instead of instant Game Over");

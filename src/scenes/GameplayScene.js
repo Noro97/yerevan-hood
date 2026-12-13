@@ -83,10 +83,12 @@ export class GameplayScene extends Scene {
     this.nightOverride = false;
     this.lightingChapter = 1;
     this.offPad = null;
-    this.wasPadConnected = false;
+    this.wasPadCount = 0;
     this.skipHold = 0;
     this.walkDustTimer = 0;
+    this.walkDustTimer2 = 0;
     this.afterimageTimer = 0;
+    this.afterimageTimer2 = 0;
     this.bossTrailTimer = 0;
     this.perkOnDone = null;
     this.mangalDropped = new Set();
@@ -227,12 +229,13 @@ export class GameplayScene extends Scene {
       else if (this.game.mode === "gameover") this.renderGameOverOverlay(true);
       else if (this.game.mode === "victory") this.renderVictoryOverlay(true);
     });
-    this.wasPadConnected = Boolean(app.remotePad?.isPhoneConnected);
+    this.wasPadCount = app.remotePad?.connectedCount ?? 0;
     this.offPad = app.remotePad?.onChange((info) => {
-      if (info.isPhoneConnected && !this.wasPadConnected) {
+      const nextCount = info.connectedCount ?? (info.isPhoneConnected ? 1 : 0);
+      if (nextCount > this.wasPadCount) {
         try { sfx.unlock(); sfx.coin(); } catch { /* ignore */ }
       }
-      this.wasPadConnected = Boolean(info.isPhoneConnected);
+      this.wasPadCount = nextCount;
       if (this.paused) this.renderPauseOverlay(true);
     }) ?? null;
     document.addEventListener("visibilitychange", this.onVisibility);
@@ -293,13 +296,13 @@ export class GameplayScene extends Scene {
       onTogglePad: this.app?.remotePad
         ? (open) => {
           this.showPadModal = Boolean(open);
-          if (this.showPadModal) this.app.remotePad.startP2P();
+          if (this.showPadModal) this.app.remotePad.startDualP2P();
           this.renderPauseOverlay(false);
         }
         : null,
       onNewPadCode: this.app?.remotePad
-        ? () => {
-          this.app.remotePad.regenerateRoom();
+        ? (slot = 1) => {
+          this.app.remotePad.regenerateRoom(slot);
           this.renderPauseOverlay(false);
         }
         : null,
@@ -311,7 +314,7 @@ export class GameplayScene extends Scene {
     if (this.paused || !["playing", "banner", "dialogue"].includes(this.game.mode)) return;
     this.paused = true;
     this.showPadModal = false;
-    this.playerModel?.resetSprint();
+    for (const pm of this.players) pm?.resetSprint();
     sfx.setMusicPaused(true);
     this.renderPauseOverlay();
   }
@@ -433,13 +436,12 @@ export class GameplayScene extends Scene {
     this.players = [this.playerModel];
 
     if (this.coop) {
-      const p2HeroId = HERO_IDS[(HERO_IDS.indexOf(this.heroId) + 1) % HERO_IDS.length];
-      const h2 = getHero(p2HeroId);
+      const h2 = getHero("davo");
       this.player2Model = new FighterModel({
         x: 248,
         y: 486,
         isPlayer: true,
-        heroId: p2HeroId,
+        heroId: "davo",
         scale: h2.scale,
         hp: h2.hp + bonusHp,
         speed: BASE_SPEED * h2.speedMul,
@@ -448,8 +450,8 @@ export class GameplayScene extends Scene {
       if (h2.speedMul !== 1) this.player2Model.baseSpeed = BASE_SPEED * h2.speedMul;
       if (h2.powerMul !== 1) this.player2Model.basePower = h2.powerMul;
       this.player2Model.playerSlot = 2;
-      this.player2Model.label = p2HeroId;
-      this.player2View = new FighterView("player", true, h2.scale, "", { playerSlot: 2, coopTag: "P2" });
+      this.player2Model.label = "P2";
+      this.player2View = new FighterView("player2", true, h2.scale, "", { playerSlot: 2, coopTag: "P2" });
       this.actors.addChild(this.player2View);
       this.players.push(this.player2Model);
     } else {
@@ -528,7 +530,9 @@ export class GameplayScene extends Scene {
     this.paused = false;
     this.skipHold = 0;
     this.walkDustTimer = 0;
+    this.walkDustTimer2 = 0;
     this.afterimageTimer = 0;
+    this.afterimageTimer2 = 0;
     this.bossTrailTimer = 0;
     this.perkOnDone = null;
     this.mangalDropped.clear();
@@ -600,7 +604,9 @@ export class GameplayScene extends Scene {
     this.paused = false;
     this.skipHold = 0;
     this.walkDustTimer = 0;
+    this.walkDustTimer2 = 0;
     this.afterimageTimer = 0;
+    this.afterimageTimer2 = 0;
     this.bossTrailTimer = 0;
     this.perkOnDone = null;
     this.mangalDropped.clear();
@@ -614,7 +620,7 @@ export class GameplayScene extends Scene {
     this.setChapterMood(1);
   }
 
-  /** Spawns Player 2 (Hayk) for 2P Co-op (also used by Studio co-op scenarios). */
+  /** Spawns red-tracksuit Player 2 for 2P Co-op (also used by Studio co-op scenarios). */
   enableCoop() {
     if (this.player2Model) return this.player2Model;
     this.coop = true;
@@ -626,14 +632,15 @@ export class GameplayScene extends Scene {
       x: Math.max(this.activeMinX + 40, px - 52),
       y: Math.max(this.floorTop, Math.min(this.floorBottom, py + 24)),
       isPlayer: true,
+      heroId: "davo",
       scale: 1.08,
       hp: this.playerModel?.maxHp ?? 100,
       speed: BASE_SPEED,
       power: 1,
     });
     this.player2Model.playerSlot = 2;
-    this.player2Model.label = "Hayk";
-    this.player2View = new FighterView("player", true, 1.08, "", { playerSlot: 2, coopTag: "P2" });
+    this.player2Model.label = "P2";
+    this.player2View = new FighterView("player2", true, 1.08, "", { playerSlot: 2, coopTag: "P2" });
     this.actors.addChild(this.player2View);
     this.players = this.playerModel ? [this.playerModel, this.player2Model] : [this.player2Model];
     return this.player2Model;
@@ -651,7 +658,7 @@ export class GameplayScene extends Scene {
   }
 
   showDialogue(lines, onDone) {
-    this.playerModel?.resetSprint();
+    for (const pm of this.players) pm?.resetSprint();
     this.game.mode = "dialogue";
     this.dialogue.show(lines, onDone);
   }
@@ -1076,7 +1083,7 @@ export class GameplayScene extends Scene {
       onDone?.();
       return;
     }
-    this.playerModel?.resetSprint();
+    for (const pm of this.players) pm?.resetSprint();
     this.game.mode = "perk";
     this.game.perkOffers = offers;
     this.game.perkFreeTaken = false;
@@ -1288,7 +1295,7 @@ export class GameplayScene extends Scene {
       }
       if (input.isPressed("KeyP") && this.app?.remotePad) {
         this.showPadModal = true;
-        this.app.remotePad.startP2P();
+        this.app.remotePad.startDualP2P();
         this.renderPauseOverlay(false);
         return;
       }
@@ -1555,7 +1562,7 @@ export class GameplayScene extends Scene {
             this.particles.dust(f.x, f.y, 6);
           }
         }
-        // walking / sprinting kicks up dust (dt-scaled so 120Hz/144Hz matches 60Hz)
+        // walking / sprinting kicks up dust for both P1 and P2 (dt-scaled so 120Hz/144Hz matches 60Hz)
         if (this.playerModel && (this.playerModel.state === "walk" || this.playerModel.state === "run") && this.playerModel.z === 0) {
           this.walkDustTimer -= simDt;
           if (this.walkDustTimer <= 0) {
@@ -1564,6 +1571,15 @@ export class GameplayScene extends Scene {
           }
         } else {
           this.walkDustTimer = 0;
+        }
+        if (this.player2Model && (this.player2Model.state === "walk" || this.player2Model.state === "run") && this.player2Model.z === 0) {
+          this.walkDustTimer2 -= simDt;
+          if (this.walkDustTimer2 <= 0) {
+            this.walkDustTimer2 = this.player2Model.state === "run" ? 6 : 11;
+            this.particles.dust(this.player2Model.x - this.player2Model.facing * 10, this.player2Model.y, this.player2Model.state === "run" ? 2 : 1);
+          }
+        } else {
+          this.walkDustTimer2 = 0;
         }
         // boss Phase 2 enrage at half health (with unique per-boss escalation!)
         for (const e of [...this.enemies]) {
@@ -1626,7 +1642,7 @@ export class GameplayScene extends Scene {
 
         this.syncViews(simDt);
 
-        // Spawn pooled sheet-mode afterimages on high-momentum moves (blitz, roll, super spin)
+        // Spawn pooled sheet-mode afterimages on high-momentum moves (blitz, roll, super spin) for P1 & P2
         if (dt > 0 && this.playerModel?.alive && this.playerView) {
           const pm = this.playerModel;
           const isBlitz = pm.state === "attack" && pm.attackKind === "blitz";
@@ -1640,6 +1656,21 @@ export class GameplayScene extends Scene {
             }
           } else {
             this.afterimageTimer = 0;
+          }
+        }
+        if (dt > 0 && this.player2Model?.alive && this.player2View) {
+          const pm2 = this.player2Model;
+          const isBlitz2 = pm2.state === "attack" && pm2.attackKind === "blitz";
+          const trailing2 = pm2.state === "roll" || isBlitz2 || pm2.superSpin > 0;
+          if (trailing2) {
+            this.afterimageTimer2 -= dt;
+            if (this.afterimageTimer2 <= 0) {
+              this.afterimageTimer2 = pm2.superSpin > 0 ? 2 : 3;
+              const tint = pm2.superSpin > 0 ? 0xffe14a : isBlitz2 ? 0xff7b42 : 0xff5a52;
+              this.particles.afterimage(this.player2View, pm2, tint);
+            }
+          } else {
+            this.afterimageTimer2 = 0;
           }
         }
 
@@ -1747,20 +1778,25 @@ export class GameplayScene extends Scene {
     }
     this.hud.updateView(this.game, this.playerModel, boss, dt, this.player2Model);
     if (!this.studio && this.app?.remotePad) {
-      // In 2P Co-op, phone gamepad controls P2 and displays P2's own live HP / Super / Weapon telemetry!
-      const pm = this.coop && this.player2Model ? this.player2Model : this.playerModel;
-      const w = pm?.weapon;
-      const superVal = pm?.playerSlot === 2 ? (this.game.super2 || 0) : (this.game.super || 0);
       const inGame = this.game.mode === "playing" || this.game.mode === "banner";
-      this.app.remotePad.sendTelemetry({
-        hpPct: pm && pm.maxHp > 0 ? (Math.max(0, pm.hp) / pm.maxHp) * 100 : 0,
-        superPct: superVal,
-        weaponKind: w?.kind ?? null,
-        weaponCount: w ? (w.def?.melee ? w.uses : w.ammo) : 0,
-        inGame,
-        grabbing: Boolean(pm?.state === "grab"),
-        parryActive: Boolean(pm?.isParrying?.()),
-      });
+      const buildTel = (pm, superVal) => {
+        const w = pm?.weapon;
+        return {
+          hpPct: pm && pm.maxHp > 0 ? (Math.max(0, pm.hp) / pm.maxHp) * 100 : 0,
+          superPct: superVal,
+          weaponKind: w?.kind ?? null,
+          weaponCount: w ? (w.def?.melee ? w.uses : w.ammo) : 0,
+          inGame,
+          grabbing: Boolean(pm?.state === "grab"),
+          parryActive: Boolean(pm?.isParrying?.()),
+        };
+      };
+      this.app.remotePad.sendTelemetry(buildTel(this.playerModel, this.game.super || 0), 1);
+      if (this.coop && this.player2Model) {
+        this.app.remotePad.sendTelemetry(buildTel(this.player2Model, this.game.super2 || 0), 2);
+      } else {
+        this.app.remotePad.sendTelemetry({ inGame: false }, 2);
+      }
     }
     this.overlay.updateView(this.frame, this.game.mode);
   }

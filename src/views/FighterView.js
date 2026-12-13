@@ -34,12 +34,12 @@ export class FighterView extends Container {
     this.shadow.scale.set(this.scaleF);
     this.addChild(this.shadow);
 
-    // Subtle colored ring on floor in 2P co-op so P1 (gold) & P2 (cyan) read immediately in crowds
+    // Subtle colored ring on floor in 2P co-op so P1 (gold) & P2 (crimson) read immediately in crowds
     this.coopRing = null;
     this.coopBadge = null;
     this.reviveGroup = null;
     if (isPlayer && opts.coopTag) {
-      const ringColor = this.playerSlot === 2 ? 0x62e6ff : 0xffd98a;
+      const ringColor = this.playerSlot === 2 ? 0xff5a52 : 0xffd98a;
       this.coopRing = new Graphics();
       this.coopRing.ellipse(0, 0, 22 * this.scaleF, 8.5 * this.scaleF).stroke({ width: 2, color: ringColor, alpha: 0.72 });
       this.addChild(this.coopRing);
@@ -277,7 +277,9 @@ export class FighterView extends Container {
   }
 
   resolveHandSocket(clipName, frameIdx, frameMeta) {
-    const override = socketOverrides[this.paletteKey]?.[clipName]?.[String(frameIdx)];
+    const key = String(frameIdx);
+    const override = socketOverrides[this.paletteKey]?.[clipName]?.[key]
+      ?? (this.paletteKey === "player2" ? socketOverrides.player?.[clipName]?.[key] : null);
     return override ?? frameMeta?.hand ?? null;
   }
 
@@ -497,7 +499,7 @@ export class FighterView extends Container {
     this.shadow.alpha = 0.35 * sh + 0.1;
 
     // Tint pipeline: impact flash > enrage pulse > buffs > lamp glow > hero visual identity tint
-    const defaultTint = model.isPlayer ? getHero(model.heroId).tint : 0xffffff;
+    const defaultTint = (model.isPlayer && this.paletteKey !== "player2") ? getHero(model.heroId).tint : 0xffffff;
     let baseTint = model.isPlayer
       ? (model.power > (model.basePower ?? 1) ? 0xffc36b : (model.speed > (model.baseSpeed ?? BASE_SPEED) ? 0xc8e8ff : defaultTint))
       : 0xffffff;

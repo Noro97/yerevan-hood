@@ -49,9 +49,11 @@ export function extractRoomFromQr(raw = "") {
     try {
       const u = new URL(text);
       const param = normalizeRoomCode(u.searchParams.get("r") || u.searchParams.get("room") || "");
-      if (param) return { mode: "webrtc", roomCode: param, url: u.toString() };
+      const pRaw = u.searchParams.get("p") || u.searchParams.get("slot");
+      const slot = pRaw === "2" ? 2 : null;
+      if (param) return slot ? { mode: "webrtc", roomCode: param, url: u.toString(), slot } : { mode: "webrtc", roomCode: param, url: u.toString() };
       if (u.protocol === "http:" && (u.pathname === "/" || u.pathname.startsWith("/pad"))) {
-        return { mode: "lan", url: u.toString() };
+        return slot ? { mode: "lan", url: u.toString(), slot } : { mode: "lan", url: u.toString() };
       }
     } catch {
       return null;
@@ -65,10 +67,11 @@ export function extractRoomFromQr(raw = "") {
   return null;
 }
 
-/** Builds the scannable `/pad/?r=CODE` URL relative to the current game page (Vercel, GitHub Pages, or localhost). */
-export function buildPadUrl(roomCode, baseHref = globalThis.location?.href ?? "https://yerevan-hood.vercel.app/") {
+/** Builds the scannable `/pad/?r=CODE` URL relative to the current game page (adds `&p=2` for Player 2). */
+export function buildPadUrl(roomCode, baseHref = globalThis.location?.href ?? "https://yerevan-hood.vercel.app/", slot = 1) {
   const url = new URL("./pad/", baseHref);
   url.searchParams.set("r", roomCode);
+  if (slot === 2) url.searchParams.set("p", "2");
   return url.toString();
 }
 
@@ -232,9 +235,10 @@ class TrackerSignal {
  * answers with bundled ICE, and relays binary `padProtocol.js` frames directly to the game.
  */
 export class PadRtcHost {
-  constructor({ roomCode = generateRoomCode(), baseHref, onBinary, onStateChange } = {}) {
+  constructor({ roomCode = generateRoomCode(), baseHref, slot = 1, onBinary, onStateChange } = {}) {
+    this.slot = slot === 2 ? 2 : 1;
     this.roomCode = normalizeRoomCode(roomCode) || generateRoomCode();
-    this.pairUrl = buildPadUrl(this.roomCode, baseHref);
+    this.pairUrl = buildPadUrl(this.roomCode, baseHref, this.slot);
     this.onBinary = onBinary ?? null;
     this.onStateChange = onStateChange ?? null;
     this.state = "waiting";

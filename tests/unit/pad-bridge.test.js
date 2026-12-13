@@ -243,3 +243,74 @@ test("pad_server relays and caches live telemetry, and RemoteGamepad rewrites lo
   host.close();
   await srv.close();
 });
+
+test("Dual-Phone 2P pad bridge: distinct P1/P2 QR URLs, isolated LAN slot relay, and independent telemetry", async () => {
+  // P2 URL includes &p=2 and parses back with slot: 2
+  const p2Url = buildPadUrl("R9X2Q7", "https://yerevan-hood.vercel.app/", 2);
+  assert.equal(p2Url, "https://yerevan-hood.vercel.app/pad/?r=R9X2Q7&p=2");
+  assert.deepEqual(extractRoomFromQr(p2Url), { mode: "webrtc", roomCode: "R9X2Q7", url: p2Url, slot: 2 });
+  assert.ok(encodeQr(p2Url).length <= 33, "P2 pad URL fits cleanly in QR V3/V4");
+
+  // Dual-slot RemoteGamepad generates two distinct room codes and rotates each independently
+  const input = new InputManager(null);
+  input.setCoopMode(true);
+  const rg = new RemoteGamepad(input, { autoConnectLocal: false });
+  const dual = rg.startDualP2P();
+  assert.ok(dual.p1.roomCode.length === 6 && dual.p2.roomCode.length === 6);
+  assert.notEqual(dual.p1.roomCode, dual.p2.roomCode, "P1 and P2 receive distinct room codes");
+  const prevP1 = dual.p1.roomCode;
+  const afterRegen = rg.regenerateRoom(2);
+  assert.equal(afterRegen.p1.roomCode, prevP1, "regenerating P2 room keeps P1 room untouched");
+  assert.notEqual(afterRegen.p2.roomCode, prevP1);
+  rg.destroy();
+
+  // Dual-slot LAN pad_server isolates P1 & P2 states and per-slot telemetry cleanly
+  const srv = await startPadServer({ port: 0, host: "127.0.0.1" });
+  const base = `ws://127.0.0.1:${srv.port}/ws`;
+  const host1 = new WebSocket(`${base}?role=host&slot=1`);
+  const host2 = new WebSocket(`${base}?role=host&slot=2`);
+  host1.binaryType = "arraybuffer";
+  host2.binaryType = "arraybuffer";
+  await Promise.all([waitOpen(host1), waitOpen(host2)]);
+
+  const pad1 = new WebSocket(`${base}?role=pad&slot=1`);
+  const pad2 = new WebSocket(`${base}?role=pad&slot=2`);
+  pad1.binaryType = "arraybuffer";
+  pad2.binaryType = "arraybuffer";
+  const st1P = nextMessage(pad1);
+  const st2P = nextMessage(pad2);
+  await Promise.all([waitOpen(pad1), waitOpen(pad2)]);
+  assert.deepEqual([...(await st1P)], [MSG_STATUS, 1]);
+  assert.deepEqual([...(await st2P)], [MSG_STATUS, 1]);
+
+  // Phone 1 sends Punch -> Host 1 receives; Phone 2 sends Kick -> Host 2 receives
+  const h1StateP = nextMessage(host1);
+  const h2StateP = nextMessage(host2);
+  pad1.send(encodePadState(CODE_TO_BIT.KeyJ, 1));
+  pad2.send(encodePadState(CODE_TO_BIT.KeyK, -1));
+  assert.deepEqual(decodePadState(await h1StateP), { mask: CODE_TO_BIT.KeyJ, sprintDir: 1 });
+  assert.deepEqual(decodePadState(await h2StateP), { mask: CODE_TO_BIT.KeyK, sprintDir: -1 });
+
+  // Independent telemetry: P1 gets HP=90/stick, P2 gets HP=45/pistol
+  const p1TelP = nextMessage(pad1);
+  const p2TelP = nextMessage(pad2);
+  host1.send(encodeTelemetry({ hpPct: 90, superPct: 20, weaponKind: "stick", weaponCount: 5, inGame: true }));
+  host2.send(encodeTelemetry({ hpPct: 45, superPct: 100, weaponKind: "pistol", weaponCount: 3, inGame: true }));
+  const t1 = decodeTelemetry(await p1TelP);
+  const t2 = decodeTelemetry(await p2TelP);
+  assert.equal(t1.hpPct, 90);
+  assert.equal(t1.weaponKind, "stick");
+  assert.equal(t2.hpPct, 45);
+  assert.equal(t2.weaponKind, "pistol");
+  assert.equal(t2.superReady, true);
+
+  // Health reports both slots accurately
+  const health = await (await fetch(`http://127.0.0.1:${srv.port}/health`)).json();
+  assert.deepEqual(health.padsBySlot, { 1: 1, 2: 1 });
+
+  pad1.close();
+  pad2.close();
+  host1.close();
+  host2.close();
+  await srv.close();
+});

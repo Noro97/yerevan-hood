@@ -182,9 +182,13 @@ export class InputManager {
     }
   }
 
-  /** Reconciles full remote gamepad bitmask + sprint direction cleanly (routes to P2 in coopMode). */
-  applyRemoteState(mask, sprintDir = 0) {
-    const ch = this.coopMode ? this.p2 : this;
+  /**
+   * Reconciles full remote gamepad bitmask + sprint direction cleanly.
+   * When `slot` is 1 or 2, routes explicitly to P1 or P2 (supports 2 simultaneous phone gamepads);
+   * when `slot` is null (legacy single-pad callers), routes to P2 in coopMode and P1 in solo.
+   */
+  applyRemoteState(mask, sprintDir = 0, slot = null) {
+    const ch = slot === 1 ? this : slot === 2 ? this.p2 : (this.coopMode ? this.p2 : this);
     const next = maskToCodes(mask);
     for (const code of next) {
       if (!ch.remoteKeys.has(code)) {
@@ -202,13 +206,13 @@ export class InputManager {
     ch.remoteSprintDir = sprintDir;
   }
 
-  clearRemote() {
-    const prevCoop = this.coopMode;
-    this.coopMode = false;
-    this.applyRemoteState(0, 0);
-    this.coopMode = true;
-    this.applyRemoteState(0, 0);
-    this.coopMode = prevCoop;
+  clearRemote(slot = null) {
+    if (slot === 1 || slot === 2) {
+      this.applyRemoteState(0, 0, slot);
+      return;
+    }
+    this.applyRemoteState(0, 0, 1);
+    this.applyRemoteState(0, 0, 2);
   }
 
   /** Reconciles a polled pad-code set onto a single input channel. */

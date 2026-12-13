@@ -4,8 +4,10 @@ import { PadRtcHost, generateRoomCode, normalizeRoomCode } from "./padRtc.js";
 const DEFAULT_PAD_PORT = 8125;
 const RECONNECT_MS = 2500;
 const TELEMETRY_INTERVAL_MS = 75;
-const ROOM_STORAGE_KEY = "yerevan_hood_pad_room_v1";
-const PAIRED_STORAGE_KEY = "yerevan_hood_pad_paired_v1";
+const SLOT_KEYS = {
+  1: { room: "yerevan_hood_pad_room_v1", paired: "yerevan_hood_pad_paired_v1" },
+  2: { room: "yerevan_hood_pad_room_p2_v1", paired: "yerevan_hood_pad_paired_p2_v1" },
+};
 const LOOPBACK_URL_RE = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/i;
 
 function readStorage(key) {
@@ -18,13 +20,28 @@ function writeStorage(key, val) {
   try { globalThis.window.localStorage?.setItem(key, val); } catch { /* ignore private mode */ }
 }
 
+function makeSlotState(slot) {
+  return {
+    slot,
+    ws: null,
+    retryTimer: null,
+    connected: false,
+    lanPads: 0,
+    rtcHost: null,
+    lastRumbleAt: 0,
+    lastTelemetryAt: 0,
+    lastTelemetryKey: "",
+    lastTelemetryFlags: -1,
+    lastTelemetryPacket: null,
+  };
+}
+
 /**
- * Unified desktop phone-gamepad receiver supporting BOTH:
+ * Unified dual-slot desktop phone-gamepad receiver (Player 1 & Player 2 phones simultaneously)
+ * supporting BOTH:
  *  1) Local LAN WebSocket bridge (`npm run pad`, auto-connects silently on localhost/127.0.0.1)
- *  2) Online zero-server WebRTC P2P (`PadRtcHost`): keeps a persistent personal room code in
- *     `localStorage` so an iPhone Home Screen PWA ("Hood Pad") reconnects automatically on every
- *     future visit with zero QR scanning or typing. New visitors who never paired trigger zero
- *     background network requests until they click the in-game Phone Pad button.
+ *  2) Online zero-server WebRTC P2P (`PadRtcHost`): keeps independent persistent room codes in
+ *     `localStorage` for P1 and P2 so paired phones reconnect automatically on every visit.
  *
  * Disabled in `?test` and Studio so E2E replays and golden traces stay 100% deterministic.
  */
@@ -32,26 +49,37 @@ export class RemoteGamepad {
   constructor(input, { port = DEFAULT_PAD_PORT, autoConnectLocal = RemoteGamepad.shouldConnectLocal() } = {}) {
     this.input = input;
     this.port = port;
-    this.ws = null;
     this.closed = false;
-    this.retryTimer = null;
-    this.lastRumbleAt = 0;
-    this.lastTelemetryAt = 0;
-    this.lastTelemetryKey = "";
-    this.lastTelemetryFlags = -1;
-    this.lastTelemetryPacket = null;
     this.lanUrl = "";
-    this.connected = false; // local LAN WS bridge connected
-    this.rtcHost = null;
     this.listeners = new Set();
+    this.slots = {
+      1: makeSlotState(1),
+      2: makeSlotState(2),
+    };
 
-    if (autoConnectLocal) this.connectLocal();
-    // Returning players who previously paired an iPhone PWA auto-listen on their saved personal room code
-    if (RemoteGamepad.isEnabled() && readStorage(PAIRED_STORAGE_KEY) === "1") {
-      const saved = normalizeRoomCode(readStorage(ROOM_STORAGE_KEY) || "");
-      if (saved) this.startP2P(saved);
+    if (autoConnectLocal) {
+      this.connectLocal(1);
+      this.connectLocal(2);
+    }
+    // Returning players who previously paired P1 / P2 phones auto-listen on their saved room codes
+    if (RemoteGamepad.isEnabled()) {
+      for (const slot of [1, 2]) {
+        const keys = SLOT_KEYS[slot];
+        if (readStorage(keys.paired) === "1") {
+          const saved = normalizeRoomCode(readStorage(keys.room) || "");
+          if (saved) this.startP2P(saved, slot);
+        }
+      }
     }
   }
+
+  /** Backward-compatible aliases for Slot 1 (used by legacy callers & unit tests). */
+  get rtcHost() { return this.slots[1].rtcHost; }
+  set rtcHost(val) { this.slots[1].rtcHost = val; }
+  get ws() { return this.slots[1].ws; }
+  set ws(val) { this.slots[1].ws = val; }
+  get connected() { return this.slots[1].connected || this.slots[2].connected; }
+  set connected(val) { this.slots[1].connected = Boolean(val); }
 
   /** True when the desktop game may offer phone-gamepad pairing (never during `?test` / `?nopad`). */
   static isEnabled() {
@@ -83,52 +111,90 @@ export class RemoteGamepad {
     for (const fn of this.listeners) fn(info);
   }
 
+  isSlotConnected(slot = 1) {
+    const s = this.slots[slot === 2 ? 2 : 1];
+    return Boolean(s.rtcHost?.connected || s.lanPads > 0);
+  }
+
+  get connectedCount() {
+    return (this.isSlotConnected(1) ? 1 : 0) + (this.isSlotConnected(2) ? 1 : 0);
+  }
+
   get isPhoneConnected() {
-    return Boolean(this.rtcHost?.connected);
+    return this.connectedCount > 0;
   }
 
   get status() {
-    if (this.rtcHost) return this.rtcHost.state;
+    return this.getSlotStatus(1);
+  }
+
+  getSlotStatus(slot = 1) {
+    const s = this.slots[slot === 2 ? 2 : 1];
+    if (s.rtcHost?.connected || s.lanPads > 0) return "connected";
+    if (s.rtcHost) return s.rtcHost.state;
     return "idle";
   }
 
-  getPairInfo() {
-    const roomCode = this.rtcHost?.roomCode ?? "";
-    let pairUrl = this.rtcHost?.pairUrl ?? "";
+  getSlotInfo(slot = 1) {
+    const idx = slot === 2 ? 2 : 1;
+    const s = this.slots[idx];
+    const roomCode = s.rtcHost?.roomCode ?? "";
+    let pairUrl = s.rtcHost?.pairUrl ?? "";
     if (pairUrl && roomCode && LOOPBACK_URL_RE.test(pairUrl) && this.lanUrl && !LOOPBACK_URL_RE.test(this.lanUrl)) {
       try {
         const u = new URL(this.lanUrl);
         u.searchParams.set("r", roomCode);
+        if (idx === 2) u.searchParams.set("p", "2");
         pairUrl = u.toString();
       } catch { /* keep default */ }
     }
     return {
+      slot: idx,
       roomCode,
       pairUrl,
       lanUrl: this.lanUrl,
       isLocalOnly: Boolean(pairUrl && LOOPBACK_URL_RE.test(pairUrl)),
-      status: this.status,
-      isPhoneConnected: this.isPhoneConnected,
-      lanBridgeOnline: this.connected,
+      status: this.getSlotStatus(idx),
+      isPhoneConnected: this.isSlotConnected(idx),
+      lanBridgeOnline: s.connected,
     };
   }
 
-  /** Lazily opens the WebRTC P2P host room using the saved personal room code (or generates one). */
-  startP2P(explicitCode = null) {
+  getPairInfo() {
+    const p1 = this.getSlotInfo(1);
+    const p2 = this.getSlotInfo(2);
+    return {
+      ...p1,
+      isPhoneConnected: p1.isPhoneConnected || p2.isPhoneConnected,
+      connectedCount: (p1.isPhoneConnected ? 1 : 0) + (p2.isPhoneConnected ? 1 : 0),
+      p1,
+      p2,
+    };
+  }
+
+  /** Lazily opens the WebRTC P2P host room for `slot` (1 or 2). */
+  startP2P(explicitCode = null, slot = 1) {
+    const idx = slot === 2 ? 2 : 1;
     if (this.closed) return this.getPairInfo();
-    if (!this.rtcHost) {
-      const saved = normalizeRoomCode(explicitCode || readStorage(ROOM_STORAGE_KEY) || "");
-      const roomCode = saved || generateRoomCode();
-      writeStorage(ROOM_STORAGE_KEY, roomCode);
-      this.rtcHost = new PadRtcHost({
+    const s = this.slots[idx];
+    if (!s.rtcHost) {
+      const keys = SLOT_KEYS[idx];
+      const otherCode = this.slots[idx === 1 ? 2 : 1].rtcHost?.roomCode ?? "";
+      let roomCode = normalizeRoomCode(explicitCode || readStorage(keys.room) || "");
+      if (!roomCode || roomCode === otherCode) {
+        do { roomCode = generateRoomCode(); } while (roomCode === otherCode);
+      }
+      writeStorage(keys.room, roomCode);
+      s.rtcHost = new PadRtcHost({
         roomCode,
-        onBinary: (bytes) => this.handleBinaryPacket(bytes),
+        slot: idx,
+        onBinary: (bytes) => this.handleBinaryPacket(bytes, idx),
         onStateChange: (state) => {
           if (state === "connected") {
-            writeStorage(PAIRED_STORAGE_KEY, "1");
-            if (this.lastTelemetryPacket) this.rtcHost?.sendBinary(this.lastTelemetryPacket);
-          } else {
-            this.input.clearRemote();
+            writeStorage(keys.paired, "1");
+            if (s.lastTelemetryPacket) s.rtcHost?.sendBinary(s.lastTelemetryPacket);
+          } else if (s.lanPads <= 0) {
+            this.input.clearRemote(idx);
           }
           this.notify();
         },
@@ -138,50 +204,69 @@ export class RemoteGamepad {
     return this.getPairInfo();
   }
 
-  /** Rotates to a brand-new personal room code on demand. */
-  regenerateRoom() {
-    if (this.closed) return this.getPairInfo();
-    this.rtcHost?.destroy();
-    this.rtcHost = null;
-    this.input.clearRemote();
-    const fresh = generateRoomCode();
-    writeStorage(ROOM_STORAGE_KEY, fresh);
-    return this.startP2P(fresh);
+  /** Ensures BOTH Player 1 & Player 2 WebRTC P2P rooms are active for the Dual-Phone modal. */
+  startDualP2P() {
+    this.startP2P(null, 1);
+    this.startP2P(null, 2);
+    return this.getPairInfo();
   }
 
-  handleBinaryPacket(bytes) {
+  /** Rotates to a brand-new personal room code for `slot` (1 or 2). */
+  regenerateRoom(slot = 1) {
+    const idx = slot === 2 ? 2 : 1;
+    if (this.closed) return this.getPairInfo();
+    const s = this.slots[idx];
+    s.rtcHost?.destroy();
+    s.rtcHost = null;
+    if (s.lanPads <= 0) this.input.clearRemote(idx);
+    const otherCode = this.slots[idx === 1 ? 2 : 1].rtcHost?.roomCode ?? "";
+    let fresh = generateRoomCode();
+    while (fresh === otherCode) fresh = generateRoomCode();
+    writeStorage(SLOT_KEYS[idx].room, fresh);
+    return this.startP2P(fresh, idx);
+  }
+
+  handleBinaryPacket(bytes, slot = 1) {
     if (!bytes || bytes.length < 4 || bytes[0] !== MSG_STATE) return;
     const state = decodePadState(bytes);
-    if (state) this.input.applyRemoteState(state.mask, state.sprintDir);
+    if (!state) return;
+    // In 2P Co-op, if ONLY slot 1 phone is connected and slot 2 is disconnected? No —
+    // explicit slot 1 -> P1 and slot 2 -> P2 so two phones never fight over the same character!
+    // In solo mode (!coopMode), slot 2 packets gracefully fall back to P1 if someone scanned the red QR alone.
+    const effectiveSlot = (!this.input.coopMode && slot === 2) ? 1 : slot;
+    this.input.applyRemoteState(state.mask, state.sprintDir, effectiveSlot);
   }
 
-  connectLocal() {
+  connectLocal(slot = 1) {
+    const idx = slot === 2 ? 2 : 1;
     if (this.closed || typeof WebSocket === "undefined") return;
+    const s = this.slots[idx];
     try {
-      const ws = new WebSocket(`ws://127.0.0.1:${this.port}/ws?role=host`);
+      const ws = new WebSocket(`ws://127.0.0.1:${this.port}/ws?role=host&slot=${idx}`);
       ws.binaryType = "arraybuffer";
-      this.ws = ws;
+      s.ws = ws;
 
       ws.addEventListener("open", () => {
-        this.connected = true;
-        if (this.lastTelemetryPacket) {
-          try { ws.send(this.lastTelemetryPacket); } catch { /* ignore */ }
+        s.connected = true;
+        if (s.lastTelemetryPacket) {
+          try { ws.send(s.lastTelemetryPacket); } catch { /* ignore */ }
         }
-        this.fetchLanInfo();
+        if (idx === 1) this.fetchLanInfo();
         this.notify();
       });
       ws.addEventListener("message", (ev) => {
         if (!(ev.data instanceof ArrayBuffer)) return;
-        this.handleBinaryPacket(new Uint8Array(ev.data));
+        this.handleBinaryPacket(new Uint8Array(ev.data), idx);
       });
       ws.addEventListener("close", () => {
-        this.connected = false;
-        this.lanUrl = "";
-        this.ws = null;
-        if (!this.rtcHost?.connected) this.input.clearRemote();
+        s.connected = false;
+        s.lanPads = 0;
+        s.ws = null;
+        if (idx === 1 && !this.slots[2].connected) this.lanUrl = "";
+        if (!s.rtcHost?.connected) this.input.clearRemote(idx);
         this.notify();
         if (!this.closed) {
-          this.retryTimer = setTimeout(() => this.connectLocal(), RECONNECT_MS);
+          s.retryTimer = setTimeout(() => this.connectLocal(idx), RECONNECT_MS);
         }
       });
       ws.addEventListener("error", () => {
@@ -189,79 +274,102 @@ export class RemoteGamepad {
       });
     } catch {
       if (!this.closed) {
-        this.retryTimer = setTimeout(() => this.connectLocal(), RECONNECT_MS);
+        s.retryTimer = setTimeout(() => this.connectLocal(idx), RECONNECT_MS);
       }
     }
   }
 
-  /** Reads the LAN phone controller URL from `npm run pad` so localhost QR codes stay scannable. */
+  /** Reads the LAN phone controller URL & live LAN pad counts from `npm run pad`. */
   async fetchLanInfo() {
     if (this.closed || typeof fetch === "undefined") return;
     try {
       const res = await fetch(`http://127.0.0.1:${this.port}/health`, { cache: "no-store" });
       if (!res.ok) return;
       const data = await res.json();
+      let changed = false;
       if (!this.closed && typeof data?.lanUrl === "string" && data.lanUrl !== this.lanUrl) {
         this.lanUrl = data.lanUrl;
-        this.notify();
+        changed = true;
       }
+      if (data?.padsBySlot) {
+        const p1c = Number(data.padsBySlot[1] ?? 0);
+        const p2c = Number(data.padsBySlot[2] ?? 0);
+        if (this.slots[1].lanPads !== p1c || this.slots[2].lanPads !== p2c) {
+          this.slots[1].lanPads = p1c;
+          this.slots[2].lanPads = p2c;
+          changed = true;
+        }
+      }
+      if (changed) this.notify();
     } catch { /* ignore when pad server has no health endpoint */ }
   }
 
-  /** Streams compact 6-byte player telemetry (HP%, Super%, weapon, flags) to the connected phone. */
-  sendTelemetry(state) {
+  /** Streams compact 6-byte player telemetry (HP%, Super%, weapon, flags) to a specific phone slot (1 or 2). */
+  sendTelemetry(state, slot = 1) {
+    if (slot === "all") {
+      this.sendTelemetry(state, 1);
+      this.sendTelemetry(state, 2);
+      return;
+    }
+    const idx = slot === 2 ? 2 : 1;
+    const s = this.slots[idx];
     const packet = encodeTelemetry(state);
     const key = `${packet[1]}|${packet[2]}|${packet[3]}|${packet[4]}|${packet[5]}`;
-    const critical = packet[5] !== this.lastTelemetryFlags || packet[3] !== (this.lastTelemetryPacket?.[3] ?? -1) || packet[1] === 0;
-    this.lastTelemetryPacket = packet;
-    if (key === this.lastTelemetryKey) return;
+    const critical = packet[5] !== s.lastTelemetryFlags || packet[3] !== (s.lastTelemetryPacket?.[3] ?? -1) || packet[1] === 0;
+    s.lastTelemetryPacket = packet;
+    if (key === s.lastTelemetryKey) return;
 
-    const hasWs = this.ws && this.ws.readyState === 1;
-    const hasRtc = Boolean(this.rtcHost?.connected);
+    const hasWs = s.ws && s.ws.readyState === 1;
+    const hasRtc = Boolean(s.rtcHost?.connected);
     if (!hasWs && !hasRtc) return;
 
     const now = typeof performance !== "undefined" ? performance.now() : Date.now();
-    if (!critical && now - this.lastTelemetryAt < TELEMETRY_INTERVAL_MS) return;
+    if (!critical && now - s.lastTelemetryAt < TELEMETRY_INTERVAL_MS) return;
 
-    this.lastTelemetryKey = key;
-    this.lastTelemetryFlags = packet[5];
-    this.lastTelemetryAt = now;
+    s.lastTelemetryKey = key;
+    s.lastTelemetryFlags = packet[5];
+    s.lastTelemetryAt = now;
     if (hasWs) {
-      try { this.ws.send(packet); } catch { /* ignore transient close */ }
+      try { s.ws.send(packet); } catch { /* ignore transient close */ }
     }
     if (hasRtc) {
-      this.rtcHost.sendBinary(packet);
+      s.rtcHost.sendBinary(packet);
     }
   }
 
-  /** Sends a lightweight haptic/LED pulse (1 = hit, 2 = heavy/KO) back to the connected phone. */
-  rumble(intensity = 1) {
-    const hasWs = this.ws && this.ws.readyState === 1;
-    const hasRtc = Boolean(this.rtcHost?.connected);
-    if (!hasWs && !hasRtc) return;
-    const now = performance.now();
-    if (now - this.lastRumbleAt < 90) return;
-    this.lastRumbleAt = now;
+  /** Sends a lightweight haptic/LED pulse (1 = hit, 2 = heavy/KO) back to connected phone(s). */
+  rumble(intensity = 1, slot = "all") {
+    const targets = slot === 1 ? [1] : slot === 2 ? [2] : [1, 2];
+    const now = typeof performance !== "undefined" ? performance.now() : Date.now();
     const packet = encodeRumble(intensity);
-    if (hasWs) {
-      try { this.ws.send(packet); } catch { /* ignore transient close */ }
-    }
-    if (hasRtc) {
-      this.rtcHost.sendBinary(packet);
+    for (const idx of targets) {
+      const s = this.slots[idx];
+      const hasWs = s.ws && s.ws.readyState === 1;
+      const hasRtc = Boolean(s.rtcHost?.connected);
+      if (!hasWs && !hasRtc) continue;
+      if (now - s.lastRumbleAt < 90) continue;
+      s.lastRumbleAt = now;
+      if (hasWs) {
+        try { s.ws.send(packet); } catch { /* ignore transient close */ }
+      }
+      if (hasRtc) {
+        s.rtcHost.sendBinary(packet);
+      }
     }
   }
 
   destroy() {
     this.closed = true;
-    clearTimeout(this.retryTimer);
-    this.retryTimer = null;
     this.listeners.clear();
     this.input.clearRemote();
-    this.rtcHost?.destroy();
-    this.rtcHost = null;
-    try {
-      this.ws?.close();
-    } catch { /* ignore */ }
-    this.ws = null;
+    for (const idx of [1, 2]) {
+      const s = this.slots[idx];
+      clearTimeout(s.retryTimer);
+      s.retryTimer = null;
+      s.rtcHost?.destroy();
+      s.rtcHost = null;
+      try { s.ws?.close(); } catch { /* ignore */ }
+      s.ws = null;
+    }
   }
 }

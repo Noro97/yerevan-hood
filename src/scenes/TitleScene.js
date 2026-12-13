@@ -34,9 +34,12 @@ export class TitleScene extends Scene {
     this.heroStage = null;
     this.previewModel = null;
     this.previewView = null;
+    this.preview2Model = null;
+    this.preview2View = null;
+    this.padReturnScreen = "settings";
     this.offLang = null;
     this.offPad = null;
-    this.wasPadConnected = false;
+    this.wasPadCount = 0;
   }
 
   onEnter(app) {
@@ -44,14 +47,15 @@ export class TitleScene extends Scene {
     this.frame = 0;
     this.progress = loadProgress();
     this.screen = "main";
+    this.padReturnScreen = "settings";
     this.menuIndex = 0;
     this.setupFocus = 4;
     this.playMode = "story";
     this.selectedChapter = 1;
     this.difficulty = this.progress.difficulty ?? "normal";
     this.hero = this.progress.hero ?? "davo";
-    this.wasPadConnected = Boolean(app.remotePad?.isPhoneConnected);
-    app.remotePad?.sendTelemetry({ inGame: false });
+    this.wasPadCount = app.remotePad?.connectedCount ?? 0;
+    app.remotePad?.sendTelemetry({ inGame: false }, "all");
 
     this.bg = new BackgroundView();
     this.heroStage = new Container();
@@ -66,25 +70,29 @@ export class TitleScene extends Scene {
 
     this.offLang = onLangChange(() => this.renderOverlay());
     this.offPad = app.remotePad?.onChange((info) => {
-      if (info.isPhoneConnected && !this.wasPadConnected) {
+      const nextCount = info.connectedCount ?? (info.isPhoneConnected ? 1 : 0);
+      if (nextCount > this.wasPadCount) {
         try { sfx.unlock(); sfx.coin(); } catch { /* ignore */ }
       }
-      this.wasPadConnected = Boolean(info.isPhoneConnected);
+      this.wasPadCount = nextCount;
       this.renderOverlay();
     }) ?? null;
     this.app.input.onAnyKeyPress = (code) => this.handleKey(code);
   }
 
-  /** Spawns or refreshes the live standing Kond hero preview on the right sidewalk. */
+  /** Spawns or refreshes the live standing Kond hero preview(s) on the right sidewalk. */
   buildHeroPreview(flex = false) {
     if (!this.heroStage) return;
     for (const c of this.heroStage.removeChildren()) {
       if (!c.destroyed) c.destroy({ children: true, texture: false });
     }
+    this.preview2Model = null;
+    this.preview2View = null;
+    const isCoopPreview = this.screen === "play" && this.playMode === "coop";
     const cfg = getHero(this.hero);
-    const sc = cfg.scale * 1.42;
+    const sc = cfg.scale * (isCoopPreview ? 1.32 : 1.42);
     this.previewModel = new FighterModel({
-      x: 745,
+      x: isCoopPreview ? 690 : 745,
       y: 472,
       isPlayer: true,
       heroId: this.hero,
@@ -95,19 +103,44 @@ export class TitleScene extends Scene {
     this.previewView = new FighterView("player", true, sc);
     this.previewView.updateView(0, this.previewModel);
     this.heroStage.addChild(this.previewView);
+
+    if (isCoopPreview) {
+      const sc2 = getHero("davo").scale * 1.32;
+      this.preview2Model = new FighterModel({
+        x: 834,
+        y: 478,
+        isPlayer: true,
+        heroId: "davo",
+        scale: sc2,
+      });
+      this.preview2Model.facing = -1;
+      if (flex) this.preview2Model.tryAttack("punch");
+      this.preview2View = new FighterView("player2", true, sc2);
+      this.preview2View.updateView(0, this.preview2Model);
+      this.heroStage.addChild(this.preview2View);
+    }
   }
 
-  setScreen(next) {
+  setScreen(next, returnFromPad = null) {
+    const prev = this.screen;
     this.screen = next;
     if (next === "trophies") this.progress = loadProgress();
-    if (next === "pad") this.app?.remotePad?.startP2P?.();
+    if (next === "pad") {
+      this.padReturnScreen = returnFromPad ?? (prev === "play" ? "play" : "settings");
+      this.app?.remotePad?.startDualP2P?.();
+    }
     if (next === "play") this.setupFocus = 4;
+    if ((prev === "play" || next === "play") && this.playMode === "coop") {
+      this.buildHeroPreview(false);
+    }
     this.renderOverlay();
   }
 
   selectMode(id) {
     if (!PLAY_MODES.includes(id)) return;
+    const wasCoop = this.playMode === "coop";
     this.playMode = id;
+    if (wasCoop !== (id === "coop")) this.buildHeroPreview(id === "coop");
     this.renderOverlay();
   }
 
@@ -224,11 +257,12 @@ export class TitleScene extends Scene {
         setLang(code);
       },
       onTogglePad: this.app?.remotePad
-        ? (open) => this.setScreen(open ? "pad" : "settings")
+        ? (open, fromScreen = null) => this.setScreen(open ? "pad" : this.padReturnScreen, fromScreen)
         : null,
+      onClosePad: () => this.setScreen(this.padReturnScreen),
       onNewPadCode: this.app?.remotePad
-        ? () => {
-          this.app.remotePad.regenerateRoom();
+        ? (slot = 1) => {
+          this.app.remotePad.regenerateRoom(slot);
           this.renderOverlay();
         }
         : null,
@@ -255,7 +289,7 @@ export class TitleScene extends Scene {
     // Modal sub-screens: Esc / Back closes cleanly
     if (this.screen === "pad") {
       if (code === "Escape" || code === "Enter" || code === "Space" || code === "KeyK" || code === "KeyJ") {
-        this.setScreen("settings");
+        this.setScreen(this.padReturnScreen);
       }
       return;
     }
@@ -363,6 +397,10 @@ export class TitleScene extends Scene {
     if (this.previewModel && this.previewView && this.heroStage?.visible) {
       this.previewModel.update(dt);
       this.previewView.updateView(dt, this.previewModel);
+    }
+    if (this.preview2Model && this.preview2View && this.heroStage?.visible) {
+      this.preview2Model.update(dt);
+      this.preview2View.updateView(dt, this.preview2Model);
     }
     this.overlay.updateView(this.frame, "title");
   }

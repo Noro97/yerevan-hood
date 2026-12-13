@@ -24,7 +24,7 @@
       <form id="room-form" class="room-card" autocomplete="off">
         <button type="button" id="room-close" class="room-close" aria-label="Close" hidden>✕</button>
         <h2 id="room-title">PHONE GAMEPAD</h2>
-        <button type="button" id="room-scan-btn" class="scan-btn">📷 SCAN QR CODE</button>
+        <button type="button" id="room-scan-btn" class="scan-btn">SCAN QR CODE</button>
         <div id="room-or" class="room-or">OR ENTER CODE MANUALLY</div>
         <p id="room-hint">Enter the 6-character code from the game screen</p>
         <input id="room-input" type="text" maxlength="10" inputmode="text" autocapitalize="characters" spellcheck="false" placeholder="K7M4P2" required />
@@ -34,6 +34,7 @@
 
     <!-- Slim Top Center Status, Live Game HUD & System Bar -->
     <header class="top-strip">
+      <span id="player-badge" class="player-badge p1">P1</span>
       <div id="conn-pill" class="conn-pill offline">
         <span class="led"></span>
         <span id="conn-text">OFFLINE</span>
@@ -49,9 +50,9 @@
         <span id="pad-wpn" class="pad-wpn" hidden></span>
       </div>
       <div class="sys-row">
-        <button type="button" class="sys-btn" data-code="KeyR" data-title-key="touchRestart">↺</button>
-        <button type="button" class="sys-btn" data-code="KeyM" data-title-key="touchSound">🔊</button>
-        <button type="button" class="sys-btn" data-code="KeyB" data-title-key="touchMusic">🎵</button>
+        <button type="button" class="sys-btn" data-code="KeyR" data-title-key="touchRestart">↻</button>
+        <button type="button" class="sys-btn" data-code="KeyM" data-title-key="touchSound">SFX</button>
+        <button type="button" class="sys-btn" data-code="KeyB" data-title-key="touchMusic">BGM</button>
         <button type="button" class="sys-btn pause" data-code="Escape" data-title-key="touchPause">❚❚</button>
       </div>
     </header>
@@ -97,7 +98,7 @@
           </button>
 
           <div id="cue-super" class="chord-cue cue-super" aria-hidden="true">
-            <span class="cue-icon">⚡</span>
+            <span class="cue-icon">✦</span>
             <span class="cue-lbl" data-label-key="touchSuper"></span>
           </div>
           <div id="cue-roll" class="chord-cue cue-roll" aria-hidden="true">
@@ -110,7 +111,7 @@
 
     <!-- Compact bottom-center utility pill -->
     <footer class="bottom-pill">
-      <button type="button" id="qr-btn" class="mini-btn qr-chip" hidden>📷 QR</button>
+      <button type="button" id="qr-btn" class="mini-btn qr-chip" hidden>QR</button>
       <button type="button" id="room-btn" class="mini-btn room-chip" hidden>#------</button>
       <button type="button" id="mode-btn" class="mini-btn"></button>
       <button type="button" id="lang-btn" class="mini-btn">ՀԱՅ</button>

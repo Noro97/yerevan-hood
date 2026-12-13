@@ -5,7 +5,9 @@ import { codesToMask } from "../../src/core/padProtocol.js";
 import { GameModel } from "../../src/models/GameModel.js";
 import { FighterModel, assignAttackSlots, nearestAlivePlayer } from "../../src/models/FighterModel.js";
 import { PickupModel } from "../../src/models/PickupModel.js";
+import { BinModel } from "../../src/models/BinModel.js";
 import { CombatSystem } from "../../src/systems/CombatSystem.js";
+import { WEAPONS } from "../../src/data/combat.js";
 
 test("InputManager in coopMode routes Phone Pad and 2nd Gamepad to P2 while keeping P1 keyboard isolated", () => {
   const input = new InputManager(null);
@@ -113,4 +115,155 @@ test("2P Co-op CombatSystem: both players hit enemies without friendly fire, bui
   assert.equal(p2.alive, true);
   assert.equal(p2.hp, 45);
   assert.equal(p2.state, "rise");
+});
+
+test("Dual-Phone 2P InputManager drives P1 (slot 1) & P2 (slot 2) simultaneously with zero crosstalk", () => {
+  const input = new InputManager(null);
+  input.setCoopMode(true);
+
+  input.applyRemoteState(codesToMask(["ArrowRight", "KeyJ"]), 1, 1);
+  input.applyRemoteState(codesToMask(["ArrowLeft", "KeyK"]), -1, 2);
+
+  assert.equal(input.isDown("ArrowRight"), true, "Slot 1 phone moves P1 right");
+  assert.equal(input.isPressed("KeyJ"), true, "Slot 1 phone punches P1");
+  assert.equal(input.remoteSprintDir, 1);
+  assert.equal(input.isDown("ArrowLeft"), false, "Slot 2 phone does not bleed into P1");
+
+  assert.equal(input.p2.isDown("ArrowLeft"), true, "Slot 2 phone moves P2 left");
+  assert.equal(input.p2.isPressed("KeyK"), true, "Slot 2 phone kicks P2");
+  assert.equal(input.p2.remoteSprintDir, -1);
+  assert.equal(input.p2.isDown("ArrowRight"), false, "Slot 1 phone does not bleed into P2");
+
+  // Disconnecting Phone 2 clears ONLY P2 while keeping Phone 1 held state intact
+  input.clearRemote(2);
+  assert.equal(input.p2.isDown("ArrowLeft"), false);
+  assert.equal(input.p2.remoteSprintDir, 0);
+  assert.equal(input.isDown("ArrowRight"), true, "P1 remains held after P2 phone disconnects");
+});
+
+test("2P Co-op zero friendly-fire invariant holds across melee, grab, super, bullets, throws, bins, and hydrants", () => {
+  const game = new GameModel();
+  game.reset("normal");
+  game.coop = true;
+  game.super = 100;
+  game.super2 = 100;
+
+  const p1 = new FighterModel({ x: 300, y: 460, isPlayer: true, hp: 100 });
+  p1.playerSlot = 1;
+  const p2 = new FighterModel({ x: 322, y: 460, isPlayer: true, hp: 100 });
+  p2.playerSlot = 2;
+  const enemy = new FighterModel({ x: 365, y: 460, isPlayer: false, hp: 500 });
+
+  const bullets = [];
+  const throws = [];
+  const bins = [];
+  const hydrants = [];
+
+  const world = {
+    game,
+    playerModel: p1,
+    players: [p1, p2],
+    enemies: [enemy],
+    crates: [],
+    bins,
+    hydrants,
+    pickups: [],
+    bullets,
+    throws,
+    hitstop: 0,
+    spawnPickup() {},
+    spawnBullet(b) { bullets.push(b); },
+    spawnThrow(t) { throws.push(t); },
+    despawn(kind, m) {
+      const map = { bullet: bullets, throw: throws };
+      const list = map[kind];
+      if (list) {
+        const idx = list.indexOf(m);
+        if (idx !== -1) list.splice(idx, 1);
+      }
+    },
+  };
+  const fx = { spark() {}, popup() {}, sound() {}, particles() {}, propHit() {}, hydrantBurst() {} };
+  const combat = new CombatSystem(world, fx);
+
+  // 1) Bidirectional melee (P1 -> P2 and P2 -> P1) deals ZERO damage to partner
+  p1.facing = 1;
+  p1.beginAttack("hook");
+  p1.attackTimer = 8;
+  combat.resolveHits();
+  assert.equal(p2.hp, 100, "P1 hook never hits P2");
+
+  p2.facing = -1;
+  p2.beginAttack("kick");
+  p2.attackTimer = 10;
+  combat.resolveHits();
+  assert.equal(p1.hp, 100, "P2 kick never hits P1");
+
+  // Direct landHit guard prevents any accidental friendly fire even if invoked directly
+  combat.landHit(p1, { kind: "hook", dmg: 25, kb: 10, range: 60 }, p2);
+  assert.equal(p2.hp, 100, "landHit hard guard blocks friendly fire");
+
+  // 2) Auto-clinch walk directly into partner never grabs teammate
+  p1.state = "walk";
+  p2.state = "idle";
+  assert.equal(combat.tryAutoGrab(1, p1), false, "P1 walking into P2 never grabs P2");
+
+  // 3) Lightning Super right next to partner deals ZERO friendly damage while blasting enemy
+  p1.state = "idle";
+  combat.trySuper(p1);
+  assert.equal(p2.hp, 100, "P1 Lightning super never damages P2");
+  assert.ok(enemy.hp < 500, "P1 Lightning super hits enemy");
+
+  p2.state = "idle";
+  combat.trySuper(p2);
+  assert.equal(p1.hp, 100, "P2 Lightning super never damages P1");
+
+  // 4) Pistol bullet fired by P1 straight through P2 passes harmlessly and hits enemy behind
+  p1.state = "idle";
+  p1.cooldown = 0;
+  p1.facing = 1;
+  p1.setWeapon({ kind: "pistol", def: WEAPONS.pistol, ammo: 6 });
+  enemy.state = "idle";
+  enemy.invul = 0;
+  const enemyHpBeforeShot = enemy.hp;
+  assert.equal(combat.tryShoot(p1), true);
+  for (let i = 0; i < 12; i++) combat.updateBullets(1);
+  assert.equal(p2.hp, 100, "P1 pistol bullet passes through P2 with zero damage");
+  assert.ok(enemy.hp < enemyHpBeforeShot, "P1 pistol bullet still hits enemy behind P2");
+
+  // 5) Thrown bottle from P1 passes straight through P2 and hits enemy behind
+  p1.state = "idle";
+  p1.cooldown = 0;
+  p1.setWeapon({ kind: "bottle", def: WEAPONS.bottle, uses: 4 });
+  enemy.state = "idle";
+  enemy.invul = 0;
+  const enemyHpBeforeThrow = enemy.hp;
+  assert.equal(combat.throwWeapon(p1), true);
+  for (let i = 0; i < 14; i++) combat.updateThrows(1);
+  assert.equal(p2.hp, 100, "P1 thrown bottle passes through P2 with zero damage");
+  assert.ok(enemy.hp < enemyHpBeforeThrow, "P1 thrown bottle hits enemy behind P2");
+
+  // 6) Kicked trash bin rolls straight through P2 with zero friendly damage and bowls enemy
+  const bin = new BinModel({ id: "bin_ff", x: 310, y: 460 });
+  bins.push(bin);
+  enemy.state = "idle";
+  enemy.invul = 0;
+  const enemyHpBeforeBin = enemy.hp;
+  combat.kickBin(bin, 1, 460, p1);
+  for (let i = 0; i < 12; i++) combat.updateBins(1);
+  assert.equal(p2.hp, 100, "kicked trash bin never hits teammate P2");
+  assert.ok(enemy.hp < enemyHpBeforeBin, "kicked trash bin bowls enemy");
+
+  // 7) Bursting curb fire hydrant blasts enemy while leaving both P1 & P2 untouched
+  const hydrant = { id: "hyd_ff", x: 320, y: 460, burst: false, timer: 0, hitTick: 0 };
+  hydrants.push(hydrant);
+  enemy.state = "idle";
+  enemy.invul = 0;
+  enemy.x = 330;
+  const enemyHpBeforeHyd = enemy.hp;
+  combat.triggerHydrant(hydrant, p1);
+  combat.updateHydrants(1);
+  assert.equal(p1.hp, 100, "hydrant geyser never hits P1");
+  assert.equal(p2.hp, 100, "hydrant geyser never hits P2");
+  assert.ok(enemy.hp < enemyHpBeforeHyd, "hydrant geyser blasts enemy");
 });

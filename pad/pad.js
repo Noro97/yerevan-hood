@@ -7,8 +7,10 @@ import { PadRtcClient, normalizeRoomCode, extractRoomFromQr } from "../src/core/
 
 const MODE_KEY = "yerevan_hood_pad_mode_v1";
 const LAST_ROOM_KEY = "yerevan_hood_pad_last_room_v1";
+const LAST_SLOT_KEY = "yerevan_hood_pad_last_slot_v1";
 const JSQR_CDN_URL = "https://cdn.jsdelivr.net/npm/jsqr@1.4.0/+esm";
 
+const playerBadge = document.getElementById("player-badge");
 const connPill = document.getElementById("conn-pill");
 const connText = document.getElementById("conn-text");
 const pingPill = document.getElementById("ping-pill");
@@ -75,6 +77,7 @@ let fsTipTimer = null;
 let ws = null;
 let rtc = null;
 let activeRoomCode = "";
+let playerSlot = 1;
 let wsOpen = false;
 let hostLinked = false;
 let lastMask = -1;
@@ -156,7 +159,22 @@ document.addEventListener("touchend", (e) => {
 }, { passive: false });
 document.addEventListener("dblclick", (e) => e.preventDefault(), { passive: false });
 
-const WEAPON_ICONS = { stick: "🏏", bottle: "🍾", pistol: "🔫", lid: "🛡" };
+const WEAPON_TAGS = { stick: "BAT", bottle: "BTL", pistol: "GUN", lid: "LID" };
+
+function setPlayerSlot(slot) {
+  playerSlot = slot === 2 ? 2 : 1;
+  try { localStorage.setItem(LAST_SLOT_KEY, String(playerSlot)); } catch { /* ignore */ }
+  document.body.classList.toggle("player-2", playerSlot === 2);
+  if (playerBadge) {
+    playerBadge.textContent = playerSlot === 2 ? "P2" : "P1";
+    playerBadge.classList.toggle("p2", playerSlot === 2);
+    playerBadge.classList.toggle("p1", playerSlot !== 2);
+  }
+}
+
+function readSavedSlot() {
+  try { return localStorage.getItem(LAST_SLOT_KEY) === "2" ? 2 : 1; } catch { return 1; }
+}
 
 function clearTelemetryUI() {
   if (padHud) padHud.hidden = true;
@@ -178,8 +196,8 @@ function applyTelemetryUI(tel) {
 
   if (padWpn) {
     if (tel.weaponKind && tel.weaponCount > 0) {
-      const icon = WEAPON_ICONS[tel.weaponKind] ?? "⚔";
-      padWpn.textContent = `${icon} ×${tel.weaponCount}`;
+      const tag = WEAPON_TAGS[tel.weaponKind] ?? "WPN";
+      padWpn.textContent = `${tag} ×${tel.weaponCount}`;
       padWpn.classList.toggle("low", tel.weaponCount <= 1);
       padWpn.hidden = false;
     } else {
@@ -354,9 +372,10 @@ function openRoomPicker() {
   roomOverlay.hidden = false;
 }
 
-function connectWebRtc(roomCode) {
+function connectWebRtc(roomCode, slot = playerSlot) {
   const code = normalizeRoomCode(roomCode);
   if (!code) return;
+  setPlayerSlot(slot);
   activeRoomCode = code;
   saveRoom(code);
   if (roomBtn) {
@@ -388,7 +407,7 @@ function connectWebRtc(roomCode) {
 
 function connectLanWs() {
   const proto = location.protocol === "https:" ? "wss" : "ws";
-  ws = new WebSocket(`${proto}://${location.host}/ws?role=pad`);
+  ws = new WebSocket(`${proto}://${location.host}/ws?role=pad&slot=${playerSlot}`);
   ws.binaryType = "arraybuffer";
 
   ws.addEventListener("open", () => {
@@ -416,9 +435,13 @@ function connectLanWs() {
 
 function connect() {
   const params = new URLSearchParams(location.search);
+  const urlSlotRaw = params.get("p") || params.get("slot");
+  const initialSlot = urlSlotRaw ? (urlSlotRaw === "2" ? 2 : 1) : readSavedSlot();
+  setPlayerSlot(initialSlot);
+
   const urlRoom = normalizeRoomCode(params.get("r") || params.get("room") || "");
   if (urlRoom) {
-    connectWebRtc(urlRoom);
+    connectWebRtc(urlRoom, initialSlot);
     return;
   }
   // Local LAN microservice (`npm run pad` on HTTP) connects directly over WebSocket
@@ -430,7 +453,7 @@ function connect() {
   // Installed Home Screen PWA auto-connects straight to the saved MacBook room code!
   const savedRoom = readSavedRoom();
   if (savedRoom) {
-    connectWebRtc(savedRoom);
+    connectWebRtc(savedRoom, initialSlot);
     return;
   }
   // Very first launch without QR or saved room: prompt once for the 6-char code
@@ -500,9 +523,10 @@ function handleScannedQr(rawText) {
     qrReticle?.classList.add("found");
     vibrate([20, 30, 30]);
     const code = parsed.roomCode;
+    const scannedSlot = parsed.slot === 2 ? 2 : 1;
     setTimeout(() => {
       stopQrScanner();
-      connectWebRtc(code);
+      connectWebRtc(code, scannedSlot);
     }, 180);
     return true;
   }

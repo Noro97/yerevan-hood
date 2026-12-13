@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { CHARACTERS } from "../../../src/core/Constants.js";
 
 export const name = "studio tools: balance, level, recorder, rig";
 
@@ -79,6 +80,6 @@ export async function run({ browser, baseUrl }) {
   assert.ok(r.directReplay, "recording replays identically");
   assert.ok(r.snippetReplay, `scenario snippet (${r.snippetSteps} steps) replays identically`);
   assert.ok(r.kickActive, "kick pose shows active kick frame / extended leg");
-  assert.equal(r.rigFighters, 7);
+  assert.equal(r.rigFighters, CHARACTERS.length);
   return `recording ${r.frames} f → snippet ${r.snippetSteps} steps, both replays identical`;
 }
