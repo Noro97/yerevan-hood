@@ -13,15 +13,6 @@ const RAIN_COUNT = 68;
 const SPLASH_COUNT = 24;
 const SMOKE_WISPS_PER_STALL = 12;
 const MOTHS_PER_LAMP = 3;
-const ALLEY_CAT_SPOTS = [
-  { x: 695, y: 374, facing: -1 },
-  { x: 3960, y: 375, facing: 1 },
-];
-const PIGEON_SPOTS = [
-  { x: 525, y: 394, facing: 1 }, { x: 544, y: 396, facing: -1 }, { x: 562, y: 393, facing: -1 },
-  { x: 1965, y: 394, facing: 1 }, { x: 1986, y: 396, facing: -1 }, { x: 2004, y: 393, facing: 1 },
-  { x: 3530, y: 394, facing: -1 }, { x: 3550, y: 396, facing: 1 }, { x: 3568, y: 393, facing: -1 },
-];
 const LIGHTMAP_DIV = 4; // 1/4 res world lightmap (1260×135), bilinearly upscaled smoothly across 5040×540
 const LAMP_BULB_Y = -178; // Measured sodium-vapor cobra-head lens center relative to anchor (res:2 190px lamp)
 
@@ -105,97 +96,36 @@ function makeSkyFlash() {
   return g;
 }
 
-/** Crisp Kond curb cast-iron red fire hydrant sprite (body + detachable brass cap + live geyser graphics). */
+/** Ink-outlined Kond curb cast-iron red fire hydrant (body + detachable brass cap + live geyser). */
 function makeHydrantNode() {
   const root = new Container();
   const body = new Graphics();
+  const INK = 0x1a0e1e;
   // Soft sidewalk contact shadow
-  body.ellipse(0, 2, 16, 4.5).fill({ color: 0x0c0714, alpha: 0.42 });
+  body.ellipse(0, 2, 16, 4.5).fill({ color: 0x0c0714, alpha: 0.44 });
   // Cast-iron bolted base flange
-  body.roundRect(-11, -5, 22, 6, 2).fill(0x5a181e);
-  body.roundRect(-9, -28, 18, 24, 3).fill(0xb92c34);
-  // Specular highlight & weathered dark shade
-  body.rect(-7, -27, 4, 21).fill({ color: 0xe25b58, alpha: 0.72 });
-  body.rect(4, -27, 4, 21).fill({ color: 0x6b141a, alpha: 0.65 });
+  body.roundRect(-11, -5, 22, 6, 2).fill(0x5a181e).stroke({ width: 1.4, color: INK });
+  body.roundRect(-9, -28, 18, 24, 3).fill(0xb22830).stroke({ width: 1.5, color: INK });
+  // Painted specular highlight & weathered dark shade
+  body.rect(-7, -27, 4, 21).fill({ color: 0xe25d58, alpha: 0.65 });
+  body.rect(4, -27, 4, 21).fill({ color: 0x621319, alpha: 0.62 });
   // Side brass hose nozzles
-  body.roundRect(-14, -22, 5, 7, 2).fill(0xd6a64c);
-  body.roundRect(9, -22, 5, 7, 2).fill(0xb88636);
+  body.roundRect(-14, -22, 5, 7, 2).fill(0xd09e48).stroke({ width: 1.2, color: INK });
+  body.roundRect(9, -22, 5, 7, 2).fill(0xb38234).stroke({ width: 1.2, color: INK });
   // Center front steamer cap
-  body.circle(0, -18, 4.5).fill(0x881b22);
-  body.circle(0, -18, 2.8).fill(0xdcb05c);
+  body.circle(0, -18, 4.6).fill(0x7c1820).stroke({ width: 1.2, color: INK });
+  body.circle(0, -18, 2.7).fill(0xdcb05c);
   // Upper collar
-  body.roundRect(-11, -30, 22, 4, 2).fill(0x982028);
+  body.roundRect(-11, -30, 22, 4, 2).fill(0x941e26).stroke({ width: 1.3, color: INK });
 
   const cap = new Graphics();
-  cap.moveTo(-9, -30).quadraticCurveTo(0, -40, 9, -30).closePath().fill(0xc9353c);
-  cap.roundRect(-2.5, -40, 5, 4, 1).fill(0xe4be6a);
+  cap.moveTo(-9, -30).quadraticCurveTo(0, -40, 9, -30).closePath().fill(0xc43238).stroke({ width: 1.4, color: INK });
+  cap.roundRect(-2.5, -40, 5, 4, 1).fill(0xe4be6a).stroke({ width: 1.1, color: INK });
 
   const geyser = new Graphics();
   geyser.visible = false;
   root.addChild(body, cap, geyser);
   return { root, cap, geyser };
-}
-
-/** Sleek silhouetted Kond alley cat perched on courtyard walls with amber night eyes & swaying tail. */
-function makeAlleyCatNode() {
-  const root = new Container();
-  const body = new Graphics();
-  // Sitting silhouette
-  body.ellipse(0, -9, 7.5, 9).fill(0x140d1d);
-  body.circle(0, -20, 5.5).fill(0x140d1d);
-  // Pointy ears
-  body.poly([-5, -23, -3.5, -30, -0.5, -24.5]).fill(0x140d1d);
-  body.poly([5, -23, 3.5, -30, 0.5, -24.5]).fill(0x140d1d);
-  // Warm amber eyes (stand out subtly at dusk & night)
-  body.circle(-2, -20.5, 1.15).fill(0xffcf5a);
-  body.circle(2, -20.5, 1.15).fill(0xffcf5a);
-
-  const tail = new Graphics();
-  tail.moveTo(0, 0).bezierCurveTo(9, -2, 13, -12, 8, -19).stroke({ width: 2.4, color: 0x140d1d, cap: "round" });
-  tail.position.set(5, -4);
-  root.addChild(tail, body);
-  return { root, tail };
-}
-
-/** Plump Kond courtyard pigeon perched on sidewalks; flaps away diagonally when combat breaks out. */
-function makePigeonNode() {
-  const root = new Container();
-  const body = new Graphics();
-  body.ellipse(0, -4.5, 5.5, 3.6).fill(0x7c879c);
-  body.ellipse(-1, -5, 3.4, 2.2).fill(0x9ca7bd);
-  body.circle(4.5, -8.5, 2.6).fill(0x5e6980);
-  body.poly([6.5, -8.8, 9.2, -7.8, 6.5, -7.2]).fill(0xe4b054); // beak
-  body.poly([-4.5, -4, -9, -2.5, -6, -6.5]).fill(0x464e62); // tail feathers
-  body.moveTo(-1, -1).lineTo(-1, 1.5).moveTo(1.5, -1).lineTo(1.5, 1.5).stroke({ width: 1.1, color: 0xc86a5e });
-
-  const wing = new Graphics();
-  wing.moveTo(-2, -5.5).quadraticCurveTo(0, -14, 4, -7).quadraticCurveTo(-1, -7.5, -2, -5.5).fill(0x667288);
-  wing.visible = false;
-
-  root.addChild(body, wing);
-  return { root, body, wing };
-}
-
-/** Distant vintage Yerevan Lada silhouette cruising quietly behind Kond buildings along the boulevard. */
-function makePassingCarNode() {
-  const root = new Container();
-  const car = new Graphics();
-  // Classic boxy Zhiguli/Lada silhouette
-  car.roundRect(-24, -12, 48, 10, 2).fill({ color: 0x191224, alpha: 0.78 });
-  car.poly([-14, -12, -8, -20, 10, -20, 16, -12]).fill({ color: 0x1e162c, alpha: 0.82 });
-  // Faint cabin glass reflection
-  car.poly([-11, -13, -7, -18.5, 8, -18.5, 13, -13]).fill({ color: 0x5c537a, alpha: 0.34 });
-  // Wheels
-  car.circle(-13, -2, 4.2).fill(0x0b0712);
-  car.circle(13, -2, 4.2).fill(0x0b0712);
-  // Warm front headlight beam & crimson taillight
-  const lights = new Graphics();
-  lights.poly([23, -9, 76, -14, 76, 1, 23, -5]).fill({ color: 0xffe9a0, alpha: 0.14 });
-  lights.circle(24, -7.5, 2.2).fill({ color: 0xfff3c4, alpha: 0.85 });
-  lights.circle(-24, -8, 2.0).fill({ color: 0xff463a, alpha: 0.72 });
-  lights.blendMode = "add";
-  root.addChild(lights, car);
-  return { root, lights };
 }
 
 // Measured lit window patches in anchor-relative coords [dx, dy, w, h, color]
@@ -427,9 +357,6 @@ export class BackgroundView {
     this.wetReflections = [];
     this.rainSplashLayer = new Graphics();
     this.fences = new TilingSprite({ texture: tex.fences, width: WORLD_W, height: tex.fences.height });
-    this.passingCarLayer = new Container();
-    this.alleyCatLayer = new Container();
-    this.pigeonLayer = new Container();
     this.groundShadow = new Graphics();
     this.buildingLayer = new Container();
     this.nightWindowLayer = new Container();
@@ -443,9 +370,9 @@ export class BackgroundView {
     this.yardFx.visible = false;
     this.yardStringBulbs = [];
     this.scenery.addChild(
-      this.street, this.wetAsphaltLayer, this.rainSplashLayer, this.fences, this.passingCarLayer,
-      this.alleyCatLayer, this.groundShadow, this.buildingLayer, this.nightWindowLayer,
-      this.smokeLayer, this.cables, this.pigeonLayer, this.yardBackdrop, this.yardFx,
+      this.street, this.wetAsphaltLayer, this.rainSplashLayer, this.fences,
+      this.groundShadow, this.buildingLayer, this.nightWindowLayer,
+      this.smokeLayer, this.cables, this.yardBackdrop, this.yardFx,
     );
 
     // Pooled Yerevan Night Rain streaks (screen-space, zero per-frame allocations)
@@ -466,60 +393,6 @@ export class BackgroundView {
       age: Math.random() * 22,
       maxAge: 16 + Math.random() * 12,
     }));
-
-    // Perched Kond alley cats on courtyard fences (purely cosmetic, spook on heavy combat)
-    this.alleyCats = ALLEY_CAT_SPOTS.map((spot) => {
-      const node = makeAlleyCatNode();
-      node.root.position.set(spot.x, spot.y);
-      node.root.scale.x = spot.facing;
-      this.alleyCatLayer.addChild(node.root);
-      return {
-        ...node,
-        homeX: spot.x,
-        homeY: spot.y,
-        x: spot.x,
-        y: spot.y,
-        vx: 0,
-        vy: 0,
-        state: "idle", // "idle" | "flee" | "away"
-        timer: 0,
-        phase: Math.random() * Math.PI * 2,
-      };
-    });
-
-    // Perched Kond courtyard pigeons (bob peacefully, scatter diagonally on loud combat)
-    this.pigeons = PIGEON_SPOTS.map((spot) => {
-      const node = makePigeonNode();
-      node.root.position.set(spot.x, spot.y);
-      node.root.scale.x = spot.facing;
-      this.pigeonLayer.addChild(node.root);
-      return {
-        ...node,
-        homeX: spot.x,
-        homeY: spot.y,
-        x: spot.x,
-        y: spot.y,
-        vx: 0,
-        vy: 0,
-        state: "idle", // "idle" | "fly" | "away"
-        timer: 0,
-        phase: Math.random() * Math.PI * 2,
-      };
-    });
-
-    // Subtle passing vintage Lada silhouette cruising along the distant avenue behind buildings
-    const carNode = makePassingCarNode();
-    carNode.root.visible = false;
-    this.passingCarLayer.addChild(carNode.root);
-    this.passingCar = {
-      ...carNode,
-      active: false,
-      x: -100,
-      y: 368,
-      vx: 2.2,
-      dir: 1,
-      cooldown: 160 + Math.random() * 180,
-    };
 
     this.yardMode = false;
     this.forceRain = false;
@@ -557,230 +430,31 @@ export class BackgroundView {
   }
 
   /**
-   * Composes an authentic enclosed Yerevan Courtyard ("ԵՐԵՎԱՆՅԱՆ ԲԱԿ / Ереванский двор") arena
-   * from native res:2 pink-tuff apartment blocks, Kond archway, wrought-iron tuff garden wall framing
-   * Mount Ararat, traditional carved stone Pulpulak fountain, grapevine Besedka with backgammon table,
-   * festoon balcony string lights, and twin courtyard streetlamps.
+   * Mounts the hand-painted res:2 Yerevan Courtyard ("ԵՐԵՎԱՆՅԱՆ ԲԱԿ / Ереванский двор") arena backdrop
+   * (`environment/yerevan_yard.png`) and calibrates subtle live twinkle coordinates for its painted
+   * Edison string lights, twin cobra streetlamps, Besedka bulb, and Pulpulak water stream.
    */
   buildYardArena(tex) {
     const root = this.yardBackdrop;
     root.removeChildren();
-    this.yardStringBulbs = [];
-
-    // 1. Evening courtyard asphalt floor + gentle wet reflection sheen
-    const yardFloor = new TilingSprite({ texture: tex.street, width: W, height: tex.street.height });
-    yardFloor.position.set(0, 382);
-    yardFloor.tint = 0xb8b0cc;
-    root.addChild(yardFloor);
-
-    for (const [rx, ry, scX] of [[186, 456, 1.05], [468, 438, 0.72], [764, 456, 1.05]]) {
-      const ref = new Sprite(this.wetReflectTexture);
-      ref.anchor.set(0.5);
-      ref.position.set(rx, ry);
-      ref.scale.set(scX, 0.72);
-      ref.tint = rx === 468 ? 0xa8ecff : 0xffbe5c;
-      ref.blendMode = "add";
-      ref.alpha = rx === 468 ? 0.24 : 0.34;
-      root.addChild(ref);
-    }
-
-    // 2. Full-width volcanic pink-tuff courtyard perimeter wall & wrought-iron railings framing Mount Ararat
-    const wall = new Graphics();
-    wall.rect(0, 354, W, 46).fill(0x4b3344);
-    wall.rect(0, 352, W, 5).fill(0x6b4c5e); // stone coping slab across entire courtyard
-    wall.rect(0, 394, W, 6).fill({ color: 0x160f1f, alpha: 0.5 }); // ground AO
-    for (let bx = 8; bx < W - 16; bx += 28) {
-      wall.rect(bx, 359, 25, 14).fill({ color: 0x5c4052, alpha: 0.72 });
-      wall.rect(bx + 12, 376, 25, 14).fill({ color: 0x422d3c, alpha: 0.72 });
-    }
-    // Wrought-iron railings along the open central courtyard gap (x=370..710) & side alleys
-    for (const [xStart, xEnd] of [[156, 234], [372, 704], [892, 960]]) {
-      wall.rect(xStart, 326, xEnd - xStart, 2.5).fill(0x221730);
-      wall.rect(xStart, 348, xEnd - xStart, 2.5).fill(0x221730);
-      for (let rx = xStart + 6; rx <= xEnd - 4; rx += 14) {
-        wall.rect(rx, 326, 2, 25).fill(0x271b36);
-        wall.poly([rx - 1.5, 326, rx + 1, 320, rx + 3.5, 326]).fill(0x3a2a50);
-      }
-    }
-    // Stone end pilasters flanking the central Ararat vista
-    for (const px of [366, 698]) {
-      wall.roundRect(px, 318, 16, 80, 2).fill(0x5f4354);
-      wall.roundRect(px - 2, 314, 20, 6, 1.5).fill(0x785769);
-    }
-    root.addChild(wall);
-
-    // Courtyard background mulberry/apricot tree peeking over the garden wall
-    if (tex.props?.tree) {
-      const midTree = textureManager.createSprite(tex.props.tree);
-      midTree.position.set(424, 396);
-      midTree.scale.set(1.06);
-      midTree.tint = 0x8d88a8;
-      root.addChild(midTree);
-    }
-
-    // 3. Authentic res:2 Yerevan Pink-Tuff Apartment Blocks + Kond Archway + Glowing Windows
-    const yardBuildings = [
-      { idx: 0, x: -26, y: 398, sx: 0.96, sy: 0.96, tint: 0xa49abf }, // Left residential pink-tuff balconies
-      { idx: 7, x: 222, y: 398, sx: 0.90, sy: 0.90, tint: 0xaa9fc6 }, // Iconic Kond courtyard stone archway
-      { idx: 5, x: 672, y: 399, sx: 1.02, sy: 1.02, tint: 0xa49abf }, // Right Yerevan courtyard apartment block
-    ];
-    for (const b of yardBuildings) {
-      const bTex = tex.buildings?.[b.idx];
-      if (!bTex) continue;
-      const sp = textureManager.createSprite(bTex);
-      sp.position.set(b.x, b.y);
-      sp.scale.set(b.sx, b.sy);
-      sp.tint = b.tint;
+    if (tex.yerevanYard) {
+      const sp = new Sprite(tex.yerevanYard);
+      sp.position.set(0, 0);
+      sp.width = W;
+      sp.height = H;
       root.addChild(sp);
-
-      const wins = NIGHT_WINDOWS[b.idx];
-      if (wins) {
-        const wg = new Graphics();
-        for (const [dx, dy, rw, rh, col] of wins) {
-          const rad = b.idx === 0 && dy < -180 ? 10 : 2;
-          wg.roundRect(b.x + (dx + 2) * b.sx, b.y + (dy + 2) * b.sy, Math.max(4, (rw - 4) * b.sx), Math.max(4, (rh - 4) * b.sy), rad)
-            .fill({ color: col, alpha: 0.36 });
-          wg.roundRect(b.x + dx * b.sx, b.y + dy * b.sy, rw * b.sx, rh * b.sy, rad + 2)
-            .fill({ color: col, alpha: 0.12 });
-        }
-        wg.blendMode = "add";
-        root.addChild(wg);
-      }
     }
-
-    // Right corner courtyard tree framing the edge
-    if (tex.props?.tree) {
-      const rTree = textureManager.createSprite(tex.props.tree);
-      rTree.position.set(932, 404);
-      rTree.scale.set(1.28);
-      rTree.tint = 0x8e8aa8;
-      root.addChild(rTree);
-    }
-
-    // 4. Iconic Yerevan Courtyard Centerpieces: Pulpulak Fountain + Grapevine Besedka & Backgammon Table
-    const yardProps = new Graphics();
-    // Soft ambient-occlusion shadow strip grounding courtyard wall & structures
-    yardProps.rect(0, 396, W, 6).fill({ color: 0x120b1c, alpha: 0.38 });
-    yardProps.rect(0, 402, W, 6).fill({ color: 0x120b1c, alpha: 0.14 });
-
-    // --- Traditional Armenian Pulpulak (carved pink volcanic tuff drinking fountain at x=466, y=402) ---
-    const px = 466, py = 402;
-    yardProps.ellipse(px, py + 2, 26, 5.5).fill({ color: 0x0b0714, alpha: 0.5 });
-    yardProps.ellipse(px, py + 4, 15, 2.8).fill({ color: 0x4ca8cc, alpha: 0.22 }); // damp stone splash
-    yardProps.roundRect(px - 18, py - 8, 36, 9, 2).fill(0x6d474e); // stepped basalt/tuff plinth
-    yardProps.roundRect(px - 18, py - 8, 36, 2, 1).fill(0x98686d); // top bevel
-    yardProps.roundRect(px - 13, py - 48, 26, 41, 3).fill(0x8e5c5e); // carved pink tuff stele
-    yardProps.rect(px + 9, py - 47, 4, 39).fill({ color: 0x4a2c35, alpha: 0.55 }); // right depth shadow
-    yardProps.roundRect(px - 9.5, py - 44, 19, 32, 6).fill(0x6e434a); // arched niche recess
-    yardProps.circle(px, py - 36, 5.5).fill(0xb27a74); // carved Armenian rosette medallion
-    yardProps.circle(px, py - 36, 2.4).fill(0x5c343d);
-    yardProps.roundRect(px - 15, py - 52, 30, 6, 2).fill(0xa86f6d); // carved cornice cap
-    yardProps.rect(px - 14, py - 52, 28, 1.8).fill(0xc9928b); // moonlight rim
-    // Stone basin + wet glint + brass spout
-    yardProps.roundRect(px - 11, py - 18, 22, 8, 2).fill(0x5b3842);
-    yardProps.ellipse(px, py - 16, 8.5, 2.4).fill({ color: 0x62c6e8, alpha: 0.58 });
-    yardProps.roundRect(px - 2, py - 27, 4, 3, 1).fill(0xe4b862); // brass water spout
-
-    // --- Classic Yerevan Courtyard Besedka (wrought-iron pergola with nocturnal grapevine canopy & nardi table at x=582, y=402) ---
-    const bx = 582, by = 402;
-    yardProps.ellipse(bx, by + 2, 72, 8.5).fill({ color: 0x0b0714, alpha: 0.46 });
-    // Deep warm light pool spilling from the hanging Besedka bulb onto the table & backgammon board
-    yardProps.ellipse(bx, by - 26, 44, 24).fill({ color: 0xffc66c, alpha: 0.12 });
-    // Dark green wrought-iron posts + side trellis crossbars
-    for (const ox of [-56, -24, 24, 56]) {
-      yardProps.rect(bx + ox - 2, by - 76, 4, 76).fill(0x1f3d32);
-      yardProps.rect(bx + ox - 2, by - 76, 1.2, 76).fill({ color: 0x3b6855, alpha: 0.6 });
-    }
-    // Delicate back trellis diamond bars
-    for (let tx = -54; tx <= 50; tx += 18) {
-      yardProps.moveTo(bx + tx, by - 68).lineTo(bx + tx + 14, by - 46)
-        .stroke({ width: 1.2, color: 0x1d382e, alpha: 0.72 });
-      yardProps.moveTo(bx + tx + 14, by - 68).lineTo(bx + tx, by - 46)
-        .stroke({ width: 1.2, color: 0x1d382e, alpha: 0.72 });
-    }
-    yardProps.moveTo(bx - 60, by - 74).quadraticCurveTo(bx, by - 92, bx + 60, by - 74)
-      .stroke({ width: 3.5, color: 0x224337 });
-    yardProps.moveTo(bx - 56, by - 68).lineTo(bx + 56, by - 68).stroke({ width: 2.2, color: 0x1b372d });
-    // Layered nocturnal grapevine foliage (deep shadow base -> mid leaves -> warm lamp-lit foliage rim)
-    for (const [gx, gy, rx, ry, col] of [
-      [-48, -74, 19, 10, 0x13261d], [-22, -80, 24, 12, 0x162d21], [16, -81, 24, 12, 0x152b20],
-      [46, -74, 19, 10, 0x12241b], [0, -83, 28, 12, 0x193426],
-      [-38, -77, 16, 8, 0x204330], [-10, -83, 20, 9, 0x264e37], [24, -80, 18, 9, 0x224632],
-      [42, -77, 14, 7, 0x1d3e2d], [2, -76, 28, 7, 0x193626],
-      [-30, -83, 10, 4.5, 0x386643], [6, -88, 14, 4.8, 0x3e6f48], [32, -84, 10, 4.5, 0x345e3f],
-    ]) {
-      yardProps.ellipse(bx + gx, by + gy, rx, ry).fill(col);
-    }
-    // Dangling vine tendrils & dark purple Armenian grape clusters
-    for (const [tx, len] of [[-46, 18], [-18, 14], [14, 16], [46, 20]]) {
-      yardProps.moveTo(bx + tx, by - 68).quadraticCurveTo(bx + tx + 3, by - 68 + len * 0.5, bx + tx - 2, by - 68 + len)
-        .stroke({ width: 1.4, color: 0x1d3d2c, alpha: 0.85 });
-    }
-    for (const [gx, gy] of [[-34, -65], [-10, -67], [28, -65]]) {
-      yardProps.circle(bx + gx, by + gy, 2.8).fill(0x3f2354);
-      yardProps.circle(bx + gx + 2.8, by + gy + 1.8, 2.6).fill(0x522e6b);
-      yardProps.circle(bx + gx - 1.8, by + gy + 2.6, 2.3).fill(0x341c46);
-      yardProps.circle(bx + gx + 1, by + gy + 4.4, 2.1).fill(0x4a2961);
-    }
-    // Hanging warm tungsten bulb wire inside the Besedka roof
-    yardProps.rect(bx - 0.8, by - 72, 1.6, 9).fill(0x161022);
-    this.yardStringBulbs.push({ x: bx, y: by - 61, phase: 0.4 });
-    // Wooden courtyard benches & central table with open backgammon board (նարդի)
-    yardProps.roundRect(bx - 50, by - 20, 23, 5, 1.5).fill(0x744b32);
-    yardProps.rect(bx - 50, by - 20, 23, 1.5).fill(0x9a6948);
-    yardProps.rect(bx - 46, by - 15, 3, 15).fill(0x1f3d32);
-    yardProps.rect(bx - 32, by - 15, 3, 15).fill(0x1f3d32);
-    yardProps.roundRect(bx + 27, by - 20, 23, 5, 1.5).fill(0x744b32);
-    yardProps.rect(bx + 27, by - 20, 23, 1.5).fill(0x9a6948);
-    yardProps.rect(bx + 31, by - 15, 3, 15).fill(0x1f3d32);
-    yardProps.rect(bx + 45, by - 15, 3, 15).fill(0x1f3d32);
-    yardProps.roundRect(bx - 25, by - 31, 50, 6, 1.5).fill(0x825336);
-    yardProps.rect(bx - 25, by - 31, 50, 1.8).fill(0xae7650);
-    yardProps.rect(bx - 16, by - 25, 4, 25).fill(0x1e3b30);
-    yardProps.rect(bx + 12, by - 25, 4, 25).fill(0x1e3b30);
-    // Open wooden nardi (backgammon) board + white & black checkers resting on the table
-    yardProps.roundRect(bx - 14, by - 34.5, 28, 4.2, 1).fill(0xd8a866);
-    yardProps.rect(bx - 1, by - 34.5, 2, 4.2).fill(0x4a2914);
-    yardProps.circle(bx - 9, by - 33, 1.3).fill(0xf7ead2);
-    yardProps.circle(bx - 5.5, by - 33, 1.3).fill(0x281a14);
-    yardProps.circle(bx + 6, by - 33, 1.3).fill(0xf7ead2);
-    yardProps.circle(bx + 9.5, by - 33, 1.3).fill(0x281a14);
-
-    // 5. Overhead courtyard festoon string-light wires draped between apartment balconies & besedka
-    const strings = [
-      { x0: 66, y0: 214, cx: 214, cy: 258, x1: 356, y1: 222, count: 6 },
-      { x0: 356, y0: 222, cx: 522, cy: 274, x1: 696, y1: 224, count: 7 },
-      { x0: 696, y0: 224, cx: 804, cy: 256, x1: 912, y1: 214, count: 4 },
+    // Measured logical coordinates of painted warm bulbs & lanterns in yerevan_yard.png
+    const bulbs = [
+      [200, 114, 7], [223, 124, 7], [245, 133, 7], [267, 139, 7], [291, 146, 7],
+      [313, 151, 7], [334, 154, 7], [377, 159, 7], [398, 164, 7], [417, 169, 7],
+      [438, 172, 7], [460, 174, 7], [482, 175, 7], [504, 176, 7], [525, 175, 7],
+      [546, 174, 7], [567, 171, 7], [585, 169, 7], [604, 165, 7], [649, 157, 7],
+      [672, 154, 7], [695, 149, 7], [717, 142, 7], [741, 134, 7], [765, 125, 7], [785, 115, 7],
+      [395, 126, 26], [586, 126, 26], // Twin cobra-head streetlamps
+      [696, 286, 18],                 // Hanging Besedka tungsten bulb over backgammon table
     ];
-    for (const s of strings) {
-      yardProps.moveTo(s.x0, s.y0).quadraticCurveTo(s.cx, s.cy, s.x1, s.y1)
-        .stroke({ width: 1.4, color: 0x160f24, alpha: 0.85 });
-      for (let i = 1; i <= s.count; i++) {
-        const u = i / (s.count + 1);
-        const mu = 1 - u;
-        const lx = mu * mu * s.x0 + 2 * mu * u * s.cx + u * u * s.x1;
-        const ly = mu * mu * s.y0 + 2 * mu * u * s.cy + u * u * s.y1;
-        yardProps.rect(lx - 1, ly, 2, 4).fill(0x1f162e);
-        this.yardStringBulbs.push({ x: lx, y: ly + 6, phase: i * 1.15 + s.x0 * 0.02 });
-      }
-    }
-    root.addChild(yardProps);
-
-    // 6. Twin courtyard cobra-head streetlamps with silky feathered additive light cones
-    if (tex.props?.lamp) {
-      for (const lx of [186, 764]) {
-        const lampSp = textureManager.createSprite(tex.props.lamp);
-        lampSp.position.set(lx, 408);
-        lampSp.scale.set(1.32);
-        root.addChild(lampSp);
-
-        const glow = makeLampGlow(this.lampGlowTexture);
-        glow.position.set(lx, 408);
-        glow.scale.set(1.32);
-        glow.alpha = 1.05;
-        root.addChild(glow);
-      }
-    }
+    this.yardStringBulbs = bulbs.map(([x, y, r], i) => ({ x, y, r, phase: i * 0.72 }));
   }
 
   createLightmapSprite() {
@@ -926,19 +600,21 @@ export class BackgroundView {
     this.forceRain = Boolean(enabled);
   }
 
-  /** Switches the entire stage between scrolling Kond Street and the enclosed Yerevan Courtyard arena. */
+  /** Switches the entire stage between scrolling Kond Street and the hand-painted Yerevan Courtyard arena. */
   setYardMode(enabled = false) {
     const on = Boolean(enabled);
     this.yardMode = on;
     const kondVis = !on;
-    this.far.visible = true;
+    this.sky.visible = kondVis;
+    this.far.visible = kondVis;
     this.mid.visible = kondVis;
+    this.starLayer.visible = kondVis;
+    for (const b of this.birds) {
+      if (b.g && !b.g.destroyed) b.g.visible = kondVis;
+    }
     this.street.visible = kondVis;
     this.wetAsphaltLayer.visible = kondVis;
     this.fences.visible = kondVis;
-    this.passingCarLayer.visible = kondVis;
-    this.alleyCatLayer.visible = kondVis;
-    this.pigeonLayer.visible = kondVis;
     this.groundShadow.visible = kondVis;
     this.buildingLayer.visible = kondVis;
     this.nightWindowLayer.visible = kondVis;
@@ -953,12 +629,7 @@ export class BackgroundView {
     }
     this.yardBackdrop.visible = on;
     this.yardFx.visible = on;
-    if (on) {
-      this.far.x = -240;
-      this.sky.tint = 0x4b5490;
-      this.far.tint = 0x48528a;
-      this.starLayer.alpha = 0.84;
-    } else {
+    if (!on) {
       this.updateCamera(this.camX);
       this.setChapter(this.chapter);
     }
@@ -1219,36 +890,6 @@ export class BackgroundView {
     this.grillFlareTimer = Math.max(this.grillFlareTimer, duration);
   }
 
-  /** Spooks any nearby perched Kond alley cat so it leaps off the wall and scurries away. */
-  triggerCatSpook(worldX) {
-    for (const c of this.alleyCats) {
-      if (c.state !== "idle") continue;
-      if (Math.abs(c.x - worldX) > 290) continue;
-      c.state = "flee";
-      const dir = c.x >= worldX ? 1 : -1;
-      c.vx = dir * (4.1 + Math.random() * 1.1);
-      c.vy = -4.6;
-      c.root.scale.x = dir;
-      c.timer = 75;
-    }
-  }
-
-  /** Scatters nearby Kond courtyard pigeons diagonally into the sky on loud combat/hits. */
-  triggerPigeons(worldX) {
-    if (this.yardMode) return;
-    for (const pg of this.pigeons) {
-      if (pg.state !== "idle") continue;
-      if (Math.abs(pg.x - worldX) > 460) continue;
-      pg.state = "fly";
-      const dir = (pg.x >= worldX ? 1 : -1) * (Math.random() < 0.25 ? -1 : 1);
-      pg.vx = dir * (2.6 + Math.random() * 1.9);
-      pg.vy = -(3.0 + Math.random() * 1.6);
-      pg.root.scale.x = dir;
-      pg.wing.visible = true;
-      pg.timer = 95 + Math.random() * 25;
-    }
-  }
-
   /** Builds cast-iron curb fire hydrant display nodes inside the y-sorted actors layer. */
   buildHydrants(actors, hydrants = this.level.hydrants ?? []) {
     for (const node of this.hydrantNodes.values()) {
@@ -1479,119 +1120,18 @@ export class BackgroundView {
       if (!this.rainSplashLayer.destroyed) this.rainSplashLayer.visible = false;
     }
 
-    // Kond alley cats perched on walls (idle tail sway + leap-and-scurry when combat erupts nearby)
-    for (const c of this.alleyCats) {
-      if (c.root.destroyed) continue;
-      if (c.state === "idle") {
-        c.root.visible = true;
-        c.root.alpha = 1;
-        c.root.position.set(c.homeX, c.homeY + Math.sin(this.animTime * 0.06 + c.phase) * 0.5);
-        c.tail.rotation = Math.sin(this.animTime * 0.08 + c.phase) * 0.22;
-      } else if (c.state === "flee") {
-        c.x += c.vx * dt;
-        c.vy += 0.32 * dt;
-        c.y = Math.min(c.homeY + 12, c.y + c.vy * dt);
-        c.timer -= dt;
-        c.root.position.set(c.x, c.y);
-        c.tail.rotation = -0.45 + Math.sin(this.animTime * 0.6) * 0.2;
-        c.root.alpha = Math.max(0, Math.min(1, c.timer / 24));
-        if (c.timer <= 0) {
-          c.state = "away";
-          c.timer = 900;
-          c.root.visible = false;
-        }
-      } else {
-        c.timer -= dt;
-        if (c.timer <= 0) {
-          c.state = "idle";
-          c.x = c.homeX;
-          c.y = c.homeY;
-          c.vx = 0;
-          c.vy = 0;
-          c.root.visible = true;
-        }
-      }
-    }
-
-    // Kond courtyard pigeons (idle sidewalk pecking + startled upward scatter)
-    if (!this.yardMode) {
-      for (const pg of this.pigeons) {
-        if (pg.root.destroyed) continue;
-        if (pg.state === "idle") {
-          pg.root.visible = true;
-          pg.root.alpha = 1;
-          pg.wing.visible = false;
-          const peck = Math.sin(this.animTime * 0.12 + pg.phase);
-          pg.root.position.set(pg.homeX, pg.homeY + (peck > 0.72 ? 1.2 : 0));
-          pg.body.rotation = peck > 0.72 ? 0.18 : 0;
-        } else if (pg.state === "fly") {
-          pg.x += pg.vx * dt;
-          pg.y += pg.vy * dt;
-          pg.vy *= Math.pow(0.992, dt);
-          pg.timer -= dt;
-          pg.root.position.set(pg.x, pg.y);
-          pg.body.rotation = -0.22;
-          pg.wing.visible = true;
-          pg.wing.scale.y = 0.25 + 0.95 * Math.sin(this.animTime * 0.85 + pg.phase);
-          pg.root.alpha = Math.max(0, Math.min(1, pg.timer / 26));
-          if (pg.timer <= 0) {
-            pg.state = "away";
-            pg.timer = 960;
-            pg.root.visible = false;
-          }
-        } else {
-          pg.timer -= dt;
-          if (pg.timer <= 0) {
-            pg.state = "idle";
-            pg.x = pg.homeX;
-            pg.y = pg.homeY;
-            pg.vx = 0;
-            pg.vy = 0;
-            pg.root.visible = true;
-          }
-        }
-      }
-
-      // Subtle distant passing vintage Lada along the back avenue
-      const pc = this.passingCar;
-      if (pc && !pc.root.destroyed) {
-        if (pc.active) {
-          pc.x += pc.vx * dt;
-          pc.root.position.set(pc.x, pc.y);
-          pc.lights.alpha = chapter === 2 ? 1.0 : (chapter === 3 ? 0.7 : 0.45);
-          if ((pc.dir > 0 && pc.x > this.camX + W + 160) || (pc.dir < 0 && pc.x < this.camX - 160)) {
-            pc.active = false;
-            pc.root.visible = false;
-            pc.cooldown = 320 + Math.random() * 380;
-          }
-        } else {
-          pc.cooldown -= dt;
-          if (pc.cooldown <= 0) {
-            pc.active = true;
-            pc.dir = Math.random() < 0.5 ? 1 : -1;
-            pc.x = pc.dir > 0 ? this.camX - 90 : this.camX + W + 90;
-            pc.vx = pc.dir * (2.1 + Math.random() * 1.1);
-            pc.root.scale.set(pc.dir * 0.72, 0.72);
-            pc.root.position.set(pc.x, pc.y);
-            pc.root.visible = true;
-          }
-        }
-      }
-    } else if (this.yardFx && !this.yardFx.destroyed) {
-      // Yerevan Courtyard live animations: festoon Edison bulbs & shimmering Pulpulak mountain water!
+    // Subtle live twinkle on painted Yerevan Courtyard bulbs & Pulpulak water sparkle
+    if (this.yardMode && this.yardFx && !this.yardFx.destroyed) {
       this.yardFx.clear();
       for (const b of this.yardStringBulbs) {
-        const tw = 0.78 + 0.22 * Math.sin(this.animTime * 0.09 + b.phase);
-        this.yardFx.circle(b.x, b.y, 12).fill({ color: 0xffc664, alpha: 0.09 * tw });
-        this.yardFx.circle(b.x, b.y, 5.5).fill({ color: 0xffe49c, alpha: 0.28 * tw });
-        this.yardFx.circle(b.x, b.y, 2.3).fill({ color: 0xfff8dc, alpha: 0.88 * tw });
+        const tw = 0.55 + 0.45 * Math.sin(this.animTime * 0.075 + b.phase);
+        this.yardFx.circle(b.x, b.y, b.r).fill({ color: 0xffd27a, alpha: (b.r > 12 ? 0.08 : 0.13) * tw });
+        this.yardFx.circle(b.x, b.y, b.r * 0.42).fill({ color: 0xfff2c2, alpha: (b.r > 12 ? 0.12 : 0.22) * tw });
       }
-      // Trickling Armenian Pulpulak fountain jet + sparkling stone basin (x=466, y=376..388)
-      const flow = 0.5 + 0.5 * Math.sin(this.animTime * 0.28);
-      this.yardFx.moveTo(466, 376).quadraticCurveTo(467, 381, 466, 386)
-        .stroke({ width: 1.8, color: 0xbef5ff, alpha: 0.75 });
-      this.yardFx.ellipse(466, 386, 5.5 + flow * 3.5, 1.8).fill({ color: 0x9ef0ff, alpha: 0.34 * (1 - flow * 0.3) });
-      this.yardFx.circle(466, 374 - flow * 2.5, 1.5).fill({ color: 0xe8fdff, alpha: 0.65 });
+      // Subtle sparkling highlight over the painted Pulpulak stream at (340, 362..386)
+      const flow = 0.5 + 0.5 * Math.sin(this.animTime * 0.26);
+      this.yardFx.ellipse(340, 386, 4.5 + flow * 2.5, 1.3).fill({ color: 0xc2f4ff, alpha: 0.24 * (1 - flow * 0.35) });
+      this.yardFx.circle(340, 366 + ((this.animTime * 0.7) % 18), 1.3).fill({ color: 0xeafcff, alpha: 0.38 });
     }
 
     // Parked Lada suspension shake and blinking alarm headlights

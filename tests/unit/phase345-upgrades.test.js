@@ -76,7 +76,8 @@ test("Hayk & Vardan have dedicated res:2 atlases & portraits with neutral tint",
   assert.ok(manifest["pickups/brick"]?.content?.length > 0);
   assert.ok(manifest["weapons/brick"]?.content?.length > 0);
   assert.ok(manifest["pickups/coffee"]?.content?.length > 0);
-  assert.equal(manifest["environment/cascade_night"], undefined, "Cascade replaced by native Yerevan Courtyard arena");
+  assert.equal(manifest["environment/cascade_night"], undefined, "Cascade replaced by generated Yerevan Courtyard arena");
+  assert.equal(manifest["environment/yerevan_yard"]?.res, 2, "Yerevan Courtyard backdrop is native res:2");
 
   // All 4 playable hero atlases include hand-drawn baked Tuff Brick clips
   for (const heroAtlas of ["player", "player2", "hayk", "vardan"]) {

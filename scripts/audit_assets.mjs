@@ -10,7 +10,7 @@ const TEXTURES = path.join(ROOT, "assets", "textures");
 const manifest = JSON.parse(fs.readFileSync(path.join(TEXTURES, "manifest.json"), "utf8"));
 const keys = Object.keys(manifest);
 const problems = [];
-// 10 res:2 character atlases (Davo, P2, Hayk, Vardan + 6 enemies) + Night Cascade + buildings & props ≈ 27 MB; cap at 30 MB.
+// 10 res:2 character atlases (Davo, P2, Hayk, Vardan + 6 enemies) + Yerevan Courtyard + buildings & props ≈ 28 MB; cap at 30 MB.
 const MAX_TOTAL_BYTES = 30 * 1024 * 1024;
 const REQUIRED_SPRITES = ["player", "player2", "hayk", "vardan", "thug1", "thug2", "thug3", "gunner", "shielder", "boss"];
 const WEAPON_CAPABLE = new Set(["player", "player2", "hayk", "vardan", "gunner", "shielder", "boss"]);

@@ -1730,7 +1730,7 @@ export const SCENARIOS = [
       s.scene.mutators = ["rain"];
       s.scene.bg.setYardMode(true);
       s.scene.bg.setForceRain(true);
-      s.scene.floorTop = 418;
+      s.scene.floorTop = 436;
       s.scene.floorBottom = 532;
       s.scene.lockZone({ minX: 0, maxX: 960, spawnX: 320 }, { placePlayer: true });
       s.scene.spawnPickup(420, 482, "coffee");
@@ -1758,7 +1758,7 @@ export const SCENARIOS = [
       s.scene.duel = true;
       s.scene.game.duel = true;
       s.scene.bg.setYardMode(true);
-      s.scene.floorTop = 418;
+      s.scene.floorTop = 436;
       s.scene.floorBottom = 532;
       const p2 = s.scene.enableCoop();
       s.setPlayer({ x: 380, y: 476, facing: 1 });

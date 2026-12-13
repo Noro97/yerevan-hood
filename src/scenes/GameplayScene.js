@@ -114,15 +114,8 @@ export class GameplayScene extends Scene {
         if (name === "super") {
           sfx.voiceSuper();
           this.bg?.triggerSkyFlash(0xffe878, 0.58, 24);
-          this.bg?.triggerCatSpook?.(this.playerModel?.x ?? 0);
-          this.bg?.triggerPigeons?.(this.playerModel?.x ?? 0);
         } else if (name === "comboFinisher") {
           sfx.voiceKiai(1.0);
-          this.bg?.triggerCatSpook?.(this.playerModel?.x ?? 0);
-          this.bg?.triggerPigeons?.(this.playerModel?.x ?? 0);
-        } else if (name === "gunshot" || name === "binKick" || name === "crateBreak" || name === "heavyHit" || name === "stoneImpact" || name === "homerunCrack" || name === "stompThud") {
-          this.bg?.triggerCatSpook?.(this.playerModel?.x ?? 0);
-          this.bg?.triggerPigeons?.(this.playerModel?.x ?? 0);
         }
         if (name === "heavyHit" || name === "comboFinisher" || name === "grabThrow" || name === "bowling" || name === "binKick" || name === "sizzle" || name === "waterJet" || name === "gunshot" || name === "hurt" || name === "stompThud" || name === "stoneImpact") {
           this.app?.remotePad?.rumble(1);
@@ -135,7 +128,7 @@ export class GameplayScene extends Scene {
         if (this.bg?.triggerPropHit(propId, dir)) sfx.carAlarm();
       },
       mangalFlare: () => this.bg?.triggerMangalFlare?.(),
-      hydrantBurst: (_id, x) => this.bg?.triggerCatSpook?.(x),
+      hydrantBurst: () => {},
       teamSuper: () => {
         this.bg?.triggerSkyFlash?.(0xff7852, 0.72, 34);
         this.app?.remotePad?.rumble(2, "all");
@@ -551,7 +544,7 @@ export class GameplayScene extends Scene {
 
   startGame() {
     const yardArena = this.cascade || this.duel;
-    this.floorTop = yardArena ? 418 : level.floor.top;
+    this.floorTop = yardArena ? 436 : level.floor.top;
     this.floorBottom = yardArena ? 532 : level.floor.bottom;
     this.clearWorld();
     this.spawnPlayer();

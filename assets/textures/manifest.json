@@ -48,6 +48,14 @@
     "anchorX": 0,
     "anchorY": 0
   },
+  "environment/yerevan_yard": {
+    "png": "assets/textures/environment/yerevan_yard.png",
+    "width": 960,
+    "height": 540,
+    "anchorX": 0,
+    "anchorY": 0,
+    "res": 2
+  },
   "buildings/building_0": {
     "png": "assets/textures/buildings/building_0.png",
     "width": 290,
