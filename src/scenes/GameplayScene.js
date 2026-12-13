@@ -30,6 +30,7 @@ import { PopupLayer } from "../views/PopupLayer.js";
 
 const ADVANCE_KEYS = ["Space", "Enter", "KeyJ", "KeyZ", "KeyK"];
 const SKIP_HOLD_FRAMES = 45;
+const INPUT_BUFFER_FRAMES = 4; // ~67ms action buffer so presses during hitstop/late recovery never drop
 
 // kind -> [model list property, model→view map property]
 const ENTITY_KINDS = {
@@ -92,6 +93,7 @@ export class GameplayScene extends Scene {
     this.bossTrailTimer = 0;
     this.perkOnDone = null;
     this.mangalDropped = new Set();
+    this.inputBuffers = new Map(); // playerSlot -> { action, ttl }
     this.waveDamageTaken = 0;
     this.onVisibility = () => {
       if (document.hidden && !this.studio) this.pause();
@@ -314,6 +316,7 @@ export class GameplayScene extends Scene {
     if (this.paused || !["playing", "banner", "dialogue"].includes(this.game.mode)) return;
     this.paused = true;
     this.showPadModal = false;
+    this.inputBuffers.clear();
     for (const pm of this.players) pm?.resetSprint();
     sfx.setMusicPaused(true);
     this.renderPauseOverlay();
@@ -354,6 +357,7 @@ export class GameplayScene extends Scene {
     this.player2Model = null;
     this.player2View = null;
     this.players = [];
+    this.inputBuffers.clear();
     this.particles?.destroy();
     this.actors.removeChildren().forEach((c) => c.destroy({ children: true, texture: false }));
     this.fxTop?.removeChildren().forEach((c) => {
@@ -658,6 +662,7 @@ export class GameplayScene extends Scene {
   }
 
   showDialogue(lines, onDone) {
+    this.inputBuffers.clear();
     for (const pm of this.players) pm?.resetSprint();
     this.game.mode = "dialogue";
     this.dialogue.show(lines, onDone);
@@ -1083,6 +1088,7 @@ export class GameplayScene extends Scene {
       onDone?.();
       return;
     }
+    this.inputBuffers.clear();
     for (const pm of this.players) pm?.resetSprint();
     this.game.mode = "perk";
     this.game.perkOffers = offers;
@@ -1213,24 +1219,62 @@ export class GameplayScene extends Scene {
     this.renderVictoryOverlay(false);
   }
 
+  /** Captures fresh action edges before hitstop so presses during hitstop or late recovery fire cleanly. */
+  captureInputBuffer(pm, ch, dt) {
+    const slot = pm.playerSlot ?? 1;
+    let buf = this.inputBuffers.get(slot);
+    if (!buf) {
+      buf = { action: null, ttl: 0 };
+      this.inputBuffers.set(slot, buf);
+    } else if (buf.ttl > 0) {
+      buf.ttl = Math.max(0, buf.ttl - dt);
+      if (buf.ttl <= 0) buf.action = null;
+    }
+
+    let fresh = null;
+    if (ch.isPressed("KeyU")) fresh = "super";
+    else if (ch.isPressed("KeyL", "ShiftLeft", "ShiftRight")) fresh = "roll";
+    else if (ch.isPressed("Space")) fresh = "jump";
+    else if (ch.isPressed("KeyJ", "KeyZ")) fresh = "punch";
+    else if (ch.isPressed("KeyK", "KeyX")) fresh = "kick";
+    else if (ch.isPressed("KeyE")) fresh = "throw";
+
+    if (fresh) {
+      buf.action = fresh;
+      buf.ttl = INPUT_BUFFER_FRAMES;
+    }
+  }
+
   /** Applies one frame of player input (movement, attacks, grab, roll, throw, super) for P1 or P2. */
   drivePlayerInput(pm, ch) {
     if (!pm || !pm.alive) return 0;
     const mx = (ch.isDown("KeyD", "ArrowRight") ? 1 : 0) - (ch.isDown("KeyA", "ArrowLeft") ? 1 : 0);
     const my = (ch.isDown("KeyS", "ArrowDown") ? 1 : 0) - (ch.isDown("KeyW", "ArrowUp") ? 1 : 0);
 
+    const buf = this.inputBuffers.get(pm.playerSlot ?? 1);
+    const buffered = buf && buf.ttl > 0 ? buf.action : null;
+    const clearBuf = () => {
+      if (buf) {
+        buf.action = null;
+        buf.ttl = 0;
+      }
+    };
+
+    const wants = (action, ...codes) => ch.isPressed(...codes) || buffered === action;
+
     if (pm.state === "grab") {
-      if (ch.isPressed("Space")) {
+      if (wants("jump", "Space")) {
         pm.releaseGrab();
         sfx.grabBreak();
         pm.jump();
-      } else if (ch.isPressed("KeyU")) {
-        this.combat.trySuper(pm);
-      } else if (ch.isPressed("KeyK", "KeyX")) {
-        this.combat.grabThrow(mx !== 0 ? mx : pm.facing, pm);
-      } else if (ch.isPressed("KeyJ", "KeyZ")) {
-        if (mx === -pm.facing) this.combat.grabThrow(mx, pm);
-        else this.combat.grabKnee(pm);
+        clearBuf();
+      } else if (wants("super", "KeyU")) {
+        if (this.combat.trySuper(pm)) clearBuf();
+      } else if (wants("kick", "KeyK", "KeyX")) {
+        if (this.combat.grabThrow(mx !== 0 ? mx : pm.facing, pm)) clearBuf();
+      } else if (wants("punch", "KeyJ", "KeyZ")) {
+        const ok = mx === -pm.facing ? this.combat.grabThrow(mx, pm) : this.combat.grabKnee(pm);
+        if (ok) clearBuf();
       }
       return mx;
     }
@@ -1242,29 +1286,28 @@ export class GameplayScene extends Scene {
     }
     pm.setMove(mx, my);
 
-    if (ch.isPressed("Space")) {
-      pm.jump();
-    } else if (ch.isPressed("KeyJ", "KeyZ")) {
+    if (wants("jump", "Space")) {
+      if (pm.jump()) clearBuf();
+    } else if (wants("punch", "KeyJ", "KeyZ")) {
       const w = pm.weapon;
-      if (pm.z > 0) {
-        pm.tryAirKick();
-      } else if (w && w.kind === "pistol") {
-        this.combat.tryShoot(pm);
-      } else {
-        pm.tryAttack("punch");
-      }
-    } else if (ch.isPressed("KeyK", "KeyX")) {
-      if (pm.z > 0) pm.tryAirKick();
-      else pm.tryAttack("kick");
-    } else if (ch.isPressed("KeyE")) {
-      this.combat.throwWeapon(pm);
-    } else if (ch.isPressed("KeyL", "ShiftLeft", "ShiftRight")) {
+      let ok = false;
+      if (pm.z > 0) ok = pm.tryAirKick();
+      else if (w && w.kind === "pistol") ok = this.combat.tryShoot(pm);
+      else ok = pm.tryAttack("punch");
+      if (ok) clearBuf();
+    } else if (wants("kick", "KeyK", "KeyX")) {
+      const ok = pm.z > 0 ? pm.tryAirKick() : pm.tryAttack("kick");
+      if (ok) clearBuf();
+    } else if (wants("throw", "KeyE")) {
+      if (this.combat.throwWeapon(pm)) clearBuf();
+    } else if (wants("roll", "KeyL", "ShiftLeft", "ShiftRight")) {
       if (pm.tryRoll()) {
         this.particles.dust(pm.x, pm.y, 4);
         sfx.swing();
+        clearBuf();
       }
-    } else if (ch.isPressed("KeyU")) {
-      this.combat.trySuper(pm);
+    } else if (wants("super", "KeyU")) {
+      if (this.combat.trySuper(pm)) clearBuf();
     }
     return mx;
   }
@@ -1365,7 +1408,7 @@ export class GameplayScene extends Scene {
     }
 
     if (this.game.mode === "banner" || this.game.mode === "playing" || this.game.mode === "gameover") {
-      // Read horizontal tap edges BEFORE hitstop skip so rapid double-taps are never dropped
+      // Read horizontal tap edges & capture action input buffer BEFORE hitstop so rapid presses never drop
       if (this.game.mode === "playing") {
         for (const pm of this.players) {
           if (!pm || !pm.alive) continue;
@@ -1374,6 +1417,7 @@ export class GameplayScene extends Scene {
           const tapL = ch.isPressed("KeyA", "ArrowLeft");
           if (tapR && !tapL) pm.feedTap(1);
           else if (tapL && !tapR) pm.feedTap(-1);
+          this.captureInputBuffer(pm, ch, dt);
         }
       }
 

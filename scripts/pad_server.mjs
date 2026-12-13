@@ -16,7 +16,7 @@ import { networkInterfaces } from "node:os";
 import { extname, join, normalize, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  MSG_STATE, MSG_PING, MSG_PONG, MSG_RUMBLE, MSG_TELEMETRY,
+  MSG_STATE, MSG_PING, MSG_PONG, MSG_RUMBLE, MSG_TELEMETRY, MSG_KEEPALIVE,
   encodePadState, encodeStatus,
 } from "../src/core/padProtocol.js";
 import { renderQrSvg, renderQrTerminal } from "./qr.mjs";
@@ -322,6 +322,7 @@ export function startPadServer({ port = 8125, host = "0.0.0.0" } = {}) {
       if (opcode !== 0x2 || !payload.length) return;
       const type = payload[0];
       if (role === "pad") {
+        if (type === MSG_KEEPALIVE) return;
         if (type === MSG_STATE && payload.length >= 4) {
           relayToHosts(payload, socket._slot);
         } else if (type === MSG_PING && payload.length >= 5) {

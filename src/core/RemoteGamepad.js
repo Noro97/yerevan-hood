@@ -1,4 +1,4 @@
-import { MSG_STATE, decodePadState, encodeRumble, encodeTelemetry } from "./padProtocol.js";
+import { MSG_STATE, MSG_KEEPALIVE, decodePadState, isNewerSeq, encodeRumble, encodeTelemetry } from "./padProtocol.js";
 import { PadRtcHost, generateRoomCode, normalizeRoomCode } from "./padRtc.js";
 
 const DEFAULT_PAD_PORT = 8125;
@@ -28,6 +28,7 @@ function makeSlotState(slot) {
     connected: false,
     lanPads: 0,
     rtcHost: null,
+    lastSeq: null,
     lastRumbleAt: 0,
     lastTelemetryAt: 0,
     lastTelemetryKey: "",
@@ -190,6 +191,7 @@ export class RemoteGamepad {
         slot: idx,
         onBinary: (bytes) => this.handleBinaryPacket(bytes, idx),
         onStateChange: (state) => {
+          s.lastSeq = null;
           if (state === "connected") {
             writeStorage(keys.paired, "1");
             if (s.lastTelemetryPacket) s.rtcHost?.sendBinary(s.lastTelemetryPacket);
@@ -227,13 +229,18 @@ export class RemoteGamepad {
   }
 
   handleBinaryPacket(bytes, slot = 1) {
-    if (!bytes || bytes.length < 4 || bytes[0] !== MSG_STATE) return;
+    if (!bytes || !bytes.length || bytes[0] === MSG_KEEPALIVE) return;
+    if (bytes.length < 4 || bytes[0] !== MSG_STATE) return;
     const state = decodePadState(bytes);
     if (!state) return;
-    // In 2P Co-op, if ONLY slot 1 phone is connected and slot 2 is disconnected? No —
-    // explicit slot 1 -> P1 and slot 2 -> P2 so two phones never fight over the same character!
-    // In solo mode (!coopMode), slot 2 packets gracefully fall back to P1 if someone scanned the red QR alone.
-    const effectiveSlot = (!this.input.coopMode && slot === 2) ? 1 : slot;
+    const idx = slot === 2 ? 2 : 1;
+    const s = this.slots[idx];
+    if (state.seq !== undefined) {
+      if (!isNewerSeq(state.seq, s.lastSeq)) return;
+      s.lastSeq = state.seq;
+    }
+    // Explicit slot 1 -> P1 and slot 2 -> P2 in 2P Co-op; in solo mode (!coopMode), slot 2 falls back to P1.
+    const effectiveSlot = (!this.input.coopMode && idx === 2) ? 1 : idx;
     this.input.applyRemoteState(state.mask, state.sprintDir, effectiveSlot);
   }
 
@@ -248,6 +255,7 @@ export class RemoteGamepad {
 
       ws.addEventListener("open", () => {
         s.connected = true;
+        s.lastSeq = null;
         if (s.lastTelemetryPacket) {
           try { ws.send(s.lastTelemetryPacket); } catch { /* ignore */ }
         }
@@ -261,6 +269,7 @@ export class RemoteGamepad {
       ws.addEventListener("close", () => {
         s.connected = false;
         s.lanPads = 0;
+        s.lastSeq = null;
         s.ws = null;
         if (idx === 1 && !this.slots[2].connected) this.lanUrl = "";
         if (!s.rtcHost?.connected) this.input.clearRemote(idx);

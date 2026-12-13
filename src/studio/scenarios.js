@@ -1533,6 +1533,27 @@ export const SCENARIOS = [
     },
   },
   {
+    id: "combat.hitstop-input-buffer",
+    group: "Combat",
+    title: "Pressing Kick during hitstop buffers the input and executes on the very first frame hitstop ends",
+    frames: 12,
+    input: [{ at: 1, press: ["KeyK"] }],
+    setup(s) {
+      s.setPlayer({ x: 300, y: 460 });
+      s.scene.hitstop = 3;
+      s.memo.kickedDuringHitstop = false;
+      s.memo.kickedAfterHitstop = false;
+    },
+    onFrame(s, f) {
+      if (f === 2) s.memo.kickedDuringHitstop = s.player.state === "attack";
+      if (f === 5) s.memo.kickedAfterHitstop = s.player.state === "attack" && s.player.attackKind === "kick";
+    },
+    check(t, s) {
+      t.equal(s.memo.kickedDuringHitstop, false, "Kick waits while hitstop is active");
+      t.ok(s.memo.kickedAfterHitstop, "buffered Kick during hitstop executed immediately once hitstop ended");
+    },
+  },
+  {
     id: "env.mangal-sizzle-and-boss-bark",
     group: "Bosses",
     title: "Slamming an enemy into Chapter 2 Mangal sears them & boss Phase 2 triggers non-blocking portrait bark",

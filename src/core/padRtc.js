@@ -7,7 +7,7 @@
  * blocking, zero stale out-of-order states), all binary `padProtocol.js` frames travel directly
  * Phone <-> Desktop over local Wi-Fi UDP (~3-8 ms latency) with zero cloud hop.
  */
-import { MSG_PING, MSG_PONG, encodeStatus } from "./padProtocol.js";
+import { MSG_PING, MSG_PONG, MSG_KEEPALIVE, encodeStatus } from "./padProtocol.js";
 
 const ROOM_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // unambiguous characters
 const NTFY_BASE = "https://ntfy.sh";
@@ -308,6 +308,7 @@ export class PadRtcHost {
         if (!(raw instanceof ArrayBuffer)) return;
         const bytes = new Uint8Array(raw);
         if (!bytes.length) return;
+        if (bytes[0] === MSG_KEEPALIVE) return;
         if (bytes[0] === MSG_PING && bytes.length >= 5) {
           const pong = new Uint8Array(bytes);
           pong[0] = MSG_PONG;
@@ -422,8 +423,9 @@ export class PadRtcClient {
 
     const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
     this.pc = pc;
-    // PR-SCTP: ordered delivery with 0 retransmits => never blocks on a dropped packet, never delivers stale state
-    const dc = pc.createDataChannel("pad", { ordered: true, maxRetransmits: 0 });
+    // True unordered PR-SCTP (0 retransmits, 0 head-of-line blocking):
+    // seq-tagged state frames apply the microsecond they arrive, with stale packets dropped by host
+    const dc = pc.createDataChannel("pad", { ordered: false, maxRetransmits: 0 });
     dc.binaryType = "arraybuffer";
     this.dc = dc;
 
@@ -494,6 +496,29 @@ export class PadRtcClient {
       return true;
     } catch {
       return false;
+    }
+  }
+
+  /** Reports whether WebRTC is using direct local LAN ("DIRECT"), NAT-traversed ("P2P"), or relayed ("RELAY"). */
+  async getRouteType() {
+    if (!this.pc?.getStats || this.dc?.readyState !== "open") return "";
+    try {
+      const stats = await this.pc.getStats();
+      let pair = null;
+      for (const s of stats.values()) {
+        if (s.type === "candidate-pair" && (s.nominated || s.state === "succeeded")) {
+          pair = s;
+          if (s.nominated) break;
+        }
+      }
+      if (!pair) return "P2P";
+      const local = stats.get(pair.localCandidateId);
+      const remote = stats.get(pair.remoteCandidateId);
+      if (local?.candidateType === "relay" || remote?.candidateType === "relay") return "RELAY";
+      if (local?.candidateType === "host" && remote?.candidateType === "host") return "DIRECT";
+      return "P2P";
+    } catch {
+      return "P2P";
     }
   }
 

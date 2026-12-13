@@ -4,12 +4,13 @@
  * Pure ES module with zero DOM/Node dependencies.
  */
 
-export const MSG_STATE = 0x01;  // [0x01, maskLo, maskHi, sprintByte] (4 bytes)
+export const MSG_STATE = 0x01;  // [0x01, maskLo, maskHi, sprintByte, (optional) seq] (4 or 5 bytes)
 export const MSG_PING = 0x02;   // [0x02, t0, t1, t2, t3] (5 bytes, uint32 LE ms)
 export const MSG_PONG = 0x03;   // [0x03, t0, t1, t2, t3] (5 bytes, echoed timestamp)
 export const MSG_RUMBLE = 0x04;    // [0x04, intensity] (2 bytes: 1 = light, 2 = heavy/KO)
 export const MSG_STATUS = 0x05;    // [0x05, hostConnected] (2 bytes: 0 = waiting, 1 = linked)
 export const MSG_TELEMETRY = 0x06; // [0x06, hpPct, superPct, weaponId, weaponCount, flags] (6 bytes)
+export const MSG_KEEPALIVE = 0x07; // [0x07] (1 byte — keeps phone Wi-Fi radio out of Power Save sleep)
 
 export const WEAPON_KINDS = [null, "stick", "bottle", "pistol", "lid"];
 export const WEAPON_TO_ID = { stick: 1, bottle: 2, pistol: 3, lid: 4 };
@@ -40,19 +41,37 @@ export const PAD_CODES = [
 
 export const CODE_TO_BIT = Object.fromEntries(PAD_CODES.map((code, i) => [code, 1 << i]));
 
-/** Encodes full button bitmask + sprint direction (-1 | 0 | 1) into 4 binary bytes. */
-export function encodePadState(mask = 0, sprintDir = 0) {
+/**
+ * Encodes full button bitmask + sprint direction (-1 | 0 | 1) into 4 bytes,
+ * or 5 bytes when an 8-bit wrapping sequence number (`seq`) is provided for unordered UDP.
+ */
+export function encodePadState(mask = 0, sprintDir = 0, seq = null) {
   const m = mask & 0x7fff;
   const s = sprintDir < 0 ? 2 : sprintDir > 0 ? 1 : 0;
-  return new Uint8Array([MSG_STATE, m & 0xff, (m >> 8) & 0xff, s]);
+  if (seq === null || seq === undefined) {
+    return new Uint8Array([MSG_STATE, m & 0xff, (m >> 8) & 0xff, s]);
+  }
+  return new Uint8Array([MSG_STATE, m & 0xff, (m >> 8) & 0xff, s, seq & 0xff]);
 }
 
-/** Decodes a 4-byte MSG_STATE buffer; returns null if invalid. */
+/** Decodes a 4- or 5-byte MSG_STATE buffer; returns null if invalid. */
 export function decodePadState(bytes) {
   if (!bytes || bytes.length < 4 || bytes[0] !== MSG_STATE) return null;
   const mask = (bytes[1] | (bytes[2] << 8)) & 0x7fff;
   const sprintDir = bytes[3] === 2 ? -1 : bytes[3] === 1 ? 1 : 0;
-  return { mask, sprintDir };
+  return bytes.length >= 5 ? { mask, sprintDir, seq: bytes[4] } : { mask, sprintDir };
+}
+
+/** Modular 8-bit sequence freshness check (drops stale/duplicate unordered UDP frames). */
+export function isNewerSeq(seq, lastSeq) {
+  if (lastSeq === null || lastSeq === undefined) return true;
+  const diff = (seq - lastSeq) & 0xff;
+  return diff > 0 && diff < 128;
+}
+
+const KEEPALIVE_PKT = new Uint8Array([MSG_KEEPALIVE]);
+export function encodeKeepalive() {
+  return KEEPALIVE_PKT;
 }
 
 export function encodePing(tsMs, type = MSG_PING) {

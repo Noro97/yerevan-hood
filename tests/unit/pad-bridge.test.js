@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  MSG_STATE, MSG_PONG, MSG_RUMBLE, MSG_STATUS, MSG_TELEMETRY,
-  CODE_TO_BIT, encodePadState, decodePadState, encodePing, decodePingTime,
-  encodeRumble, encodeTelemetry, decodeTelemetry, maskToCodes, codesToMask,
+  MSG_STATE, MSG_PONG, MSG_RUMBLE, MSG_STATUS, MSG_TELEMETRY, MSG_KEEPALIVE,
+  CODE_TO_BIT, encodePadState, decodePadState, isNewerSeq, encodePing, decodePingTime,
+  encodeRumble, encodeTelemetry, decodeTelemetry, encodeKeepalive, maskToCodes, codesToMask,
 } from "../../src/core/padProtocol.js";
 import { InputManager } from "../../src/core/InputManager.js";
 import { RemoteGamepad } from "../../src/core/RemoteGamepad.js";
@@ -313,4 +313,44 @@ test("Dual-Phone 2P pad bridge: distinct P1/P2 QR URLs, isolated LAN slot relay,
   host1.close();
   host2.close();
   await srv.close();
+});
+
+test("Unordered UDP seq deduplication drops stale/duplicate packets, wraps at 255->0, and ignores keepalive", () => {
+  // 5-byte seq encoding & modular 8-bit wraparound
+  const p0 = encodePadState(CODE_TO_BIT.KeyJ, 0, 255);
+  assert.equal(p0.length, 5);
+  assert.deepEqual(decodePadState(p0), { mask: CODE_TO_BIT.KeyJ, sprintDir: 0, seq: 255 });
+  assert.equal(isNewerSeq(0, 255), true, "wrap 255 -> 0 is newer");
+  assert.equal(isNewerSeq(255, 0), false, "stale 255 after 0 is rejected");
+  assert.equal(isNewerSeq(10, 10), false, "duplicate seq is rejected");
+
+  const ka = encodeKeepalive();
+  assert.equal(ka.length, 1);
+  assert.equal(ka[0], MSG_KEEPALIVE);
+
+  // RemoteGamepad applies newer seq, rejects out-of-order stale release, ignores duplicate & keepalive
+  const input = new InputManager(null);
+  const rg = new RemoteGamepad(input, { autoConnectLocal: false });
+
+  rg.handleBinaryPacket(encodePadState(CODE_TO_BIT.KeyJ, 0, 10), 1);
+  assert.equal(input.isDown("KeyJ"), true);
+  assert.equal(input.isPressed("KeyJ"), true);
+  input.update();
+
+  // Duplicate 12ms shadow copy (same seq=10) must not re-fire justPressed
+  rg.handleBinaryPacket(encodePadState(CODE_TO_BIT.KeyJ, 0, 10), 1);
+  assert.equal(input.isPressed("KeyJ"), false);
+
+  // Out-of-order stale release (seq=9 < 10) must NOT release held KeyJ
+  rg.handleBinaryPacket(encodePadState(0, 0, 9), 1);
+  assert.equal(input.isDown("KeyJ"), true, "stale older packet cannot clobber newer held button");
+
+  // Keepalive 1-byte packet is silently ignored without disturbing input
+  rg.handleBinaryPacket(encodeKeepalive(), 1);
+  assert.equal(input.isDown("KeyJ"), true);
+
+  // Newer release (seq=11) applies immediately
+  rg.handleBinaryPacket(encodePadState(0, 0, 11), 1);
+  assert.equal(input.isDown("KeyJ"), false);
+  rg.destroy();
 });

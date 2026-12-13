@@ -584,10 +584,10 @@ export class CombatSystem {
 
   // ԿԱՅԾԱԿ: whirlwind super — costs a full meter, clears the space around the player
   trySuper(p = this.world.playerModel) {
-    if (this.getSuper(p) < SUPER.max || !p || !p.alive || p.z > 0) return;
+    if (this.getSuper(p) < SUPER.max || !p || !p.alive || p.z > 0) return false;
     // Allow canceling early attack startup (<= 5 frames before hit) so simultaneous Punch+Kick chords fire Super cleanly
     const earlyAttack = p.state === "attack" && !p.hitDone && p.attackTimer <= 5;
-    if (!["idle", "walk", "run", "grab"].includes(p.state) && !earlyAttack) return;
+    if (!["idle", "walk", "run", "grab"].includes(p.state) && !earlyAttack) return false;
     if (earlyAttack) {
       p.state = "idle";
       p.attackKind = null;
@@ -623,6 +623,7 @@ export class CombatSystem {
       this.fx.particles("burst", e.x, e.y - 35 * e.scaleF);
       if (killed) this.onKill(e);
     }
+    return true;
   }
 
   onKill(t) {
