@@ -8,6 +8,7 @@
  *
  *   npm run pad   →  http://<LAN-IP>:8125/  (phone controller)
  *                    http://127.0.0.1:8125/pair  (MacBook QR pairing card)
+ *                    http://127.0.0.1:8124/  (the game itself, unless `npm run studio` already serves it)
  */
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
@@ -20,6 +21,7 @@ import {
   encodePadState, encodeStatus,
 } from "../src/core/padProtocol.js";
 import { renderQrSvg, renderQrTerminal } from "./qr.mjs";
+import { ensureGameServer } from "./studio_server.mjs";
 
 const ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
@@ -394,9 +396,13 @@ export function startPadServer({ port = 8125, host = "0.0.0.0" } = {}) {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PAD_PORT ?? 8125);
   const { lanUrl, pairUrl } = await startPadServer({ port });
+  // Without a server on this port the browser silently opens the last copy cached by sw.js.
+  const game = await ensureGameServer().catch((err) => ({ error: err.message }));
   console.log(`\nYerevan Hood Wireless Phone Gamepad ready!`);
+  if (game.url) console.log(`  Game on this Mac : ${game.url}/${game.reused ? "  (already running)" : ""}`);
   console.log(`  Phone controller : ${lanUrl}`);
   console.log(`  Mac QR pair page : ${pairUrl}\n`);
   console.log(renderQrTerminal(lanUrl));
-  console.log(`\nOpen the game on MacBook (http://127.0.0.1:8124/) — it links automatically.\n`);
+  if (game.url) console.log(`\nOpen the game (${game.url}/) — the phones link to it automatically.\n`);
+  else console.error(`\nThe game itself is NOT running: ${game.error}.\n`);
 }

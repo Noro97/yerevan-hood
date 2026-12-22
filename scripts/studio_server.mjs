@@ -78,7 +78,7 @@ async function handleStatic(req, res) {
   }
 }
 
-/** Starts the server; resolves to { url, close }. `allowSave` enables the studio save endpoint. */
+/** Starts the server; resolves to { url, close }, rejects if the port is taken. `allowSave` enables the studio save endpoint. */
 export function startServer({ port = 0, allowSave = false } = {}) {
   const server = createServer((req, res) => {
     const url = new URL(req.url, "http://x");
@@ -90,14 +90,44 @@ export function startServer({ port = 0, allowSave = false } = {}) {
       handleStatic(req, res);
     }
   });
-  return new Promise((ok) => {
+  return new Promise((ok, fail) => {
+    server.once("error", fail);
     server.listen(port, "127.0.0.1", () => {
       ok({ url: `http://127.0.0.1:${server.address().port}`, close: () => new Promise((done) => server.close(done)) });
     });
   });
 }
 
+async function isGameServer(url) {
+  try {
+    const res = await fetch(`${url}/__studio/ping`, { signal: AbortSignal.timeout(1500) });
+    return (await res.json()).ok === true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Starts the game + studio server, or reuses the one already running on that port, so `npm run pad`
+ * and `npm run studio` work in any order. Resolves to { url, reused, close }.
+ */
+export async function ensureGameServer({ port = Number(process.env.PORT ?? 8124) } = {}) {
+  try {
+    return { ...(await startServer({ port, allowSave: true })), reused: false };
+  } catch (err) {
+    if (err.code !== "EADDRINUSE") throw err;
+    const url = `http://127.0.0.1:${port}`;
+    if (await isGameServer(url)) return { url, reused: true, close: async () => {} };
+    throw new Error(`port ${port} is taken by another program; set PORT to use a different one`, { cause: err });
+  }
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const { url } = await startServer({ port: Number(process.env.PORT ?? 8124), allowSave: true });
-  console.log(`Yerevan Hood dev server: ${url}/  ·  studio: ${url}/studio.html  (saves enabled)`);
+  try {
+    const { url, reused } = await ensureGameServer();
+    console.log(`Yerevan Hood dev server${reused ? " is already running" : ""}: ${url}/  ·  studio: ${url}/studio.html  (saves enabled)`);
+  } catch (err) {
+    console.error(`Can't start the dev server: ${err.message}`);
+    process.exitCode = 1;
+  }
 }
