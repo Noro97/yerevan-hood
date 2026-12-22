@@ -136,6 +136,16 @@ export class DialogueView extends Container {
     if (cb) cb();
   }
 
+  /** Drops the conversation without running its onDone (a restart must not resume the old story beat). */
+  close() {
+    this.lines = [];
+    this.idx = 0;
+    this.chars = 0;
+    this.onDone = null;
+    this.visible = false;
+    this.setSkipProgress(0);
+  }
+
   setSkipProgress(p) {
     this.skipBar.clear();
     if (p <= 0) return;

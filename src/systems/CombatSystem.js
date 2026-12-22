@@ -1,6 +1,6 @@
 import {
   ATTACKS, WEAPONS, STOMP, HOMERUN, GRAB, COMBAT_DEPTH_BAND, PROJECTILE_DEPTH_BAND, HIT, KNOCKDOWN, COMBO_WINDOW,
-  SCORE, STYLE, PARRY, PERKS, PERK_IDS, BIN, MANGAL, HYDRANT, SUPER, BULLET, THROW, LOOT_TABLE, DROPS, PICKUP_EFFECTS,
+  SCORE, STYLE, PARRY, DUEL, PERKS, PERK_IDS, BIN, MANGAL, HYDRANT, SUPER, BULLET, THROW, LOOT_TABLE, DROPS, PICKUP_EFFECTS,
   BOSS_SPECIAL, BOSS_PHASE2, COOP, getDifficulty, getHero, computeMutatorScoreMul,
 } from "../data/combat.js";
 import { BulletModel } from "../models/BulletModel.js";
@@ -52,6 +52,16 @@ export class CombatSystem {
       return this.getPlayers().filter((pl) => pl && pl !== attacker);
     }
     return this.world.enemies;
+  }
+
+  /** True when a blow is worth parrying: it comes from an enemy, or from the other player in a duel. */
+  isHostile(attackerIsPlayer) {
+    return !attackerIsPlayer || Boolean(this.game?.duel);
+  }
+
+  /** Duel: trades the anti-gang mercy frames of a hit that didn't floor the player for a short window. */
+  trimDuelMercy(t) {
+    if (this.game?.duel && t.isPlayer && t.state === "hurt") t.invul = Math.min(t.invul, DUEL.hitMercy);
   }
 
   getSuper(p = this.world.playerModel) {
@@ -292,7 +302,7 @@ export class CombatSystem {
           const wDef = WEAPONS[th.type];
           const rawDmg = th.dmg ?? (wDef ? wDef.throwDmg : THROW.fallbackDamage);
           const dir = Math.sign(th.vx);
-          if (!fromPlayer && this.tryParry(t, dir)) {
+          if (this.isHostile(fromPlayer) && this.tryParry(t, dir)) {
             th.vx = -th.vx * 1.15;
             th.fromPlayer = true;
             th.owner = t;
@@ -312,6 +322,7 @@ export class CombatSystem {
           const kd = wantsKd && !(t.boss && rng.next() < KNOCKDOWN.bossResist);
           const z = t.z;
           const killed = t.applyHit(dmg, dir, blocked ? HIT.blockKnockback : THROW.knockback, kd);
+          this.trimDuelMercy(t);
           const atkOwner = th.owner ?? (fromPlayer ? playerModel : null);
           this.recordDamage(t, dmg, atkOwner);
           this.emit({
@@ -441,7 +452,7 @@ export class CombatSystem {
         );
         if (t) {
           const bulletDir = Math.sign(b.vx);
-          if (!b.fromPlayer && this.tryParry(t, bulletDir)) {
+          if (this.isHostile(b.fromPlayer) && this.tryParry(t, bulletDir)) {
             b.vx = -b.vx * PARRY.ricochetSpeedMul;
             b.fromPlayer = true;
             b.owner = t;
@@ -460,6 +471,7 @@ export class CombatSystem {
           const dmg = blocked ? BULLET.blockedDamage : b.dmg;
           const z = t.z;
           const killed = t.applyHit(dmg, bulletDir, blocked ? BULLET.blockedKnockback : BULLET.knockback);
+          this.trimDuelMercy(t);
           const bOwner = b.owner ?? (b.fromPlayer ? playerModel : null);
           this.recordDamage(t, dmg, bOwner);
           this.emit({ type: blocked ? "block" : "hit", source: "bullet", fromPlayer: b.fromPlayer, target: t, dmg, z, killed });
@@ -1148,9 +1160,11 @@ export class CombatSystem {
     const hitY = t.y - 42 * t.scaleF;
 
     // Active lid swing or snap-turn perfect parry staggers melee attackers wide open
-    if (!atk.isPlayer && this.tryParry(t, atk.facing)) {
+    if (this.isHostile(atk.isPlayer) && this.tryParry(t, atk.facing)) {
       atk.hitDone = true;
+      if (atk.isPlayer) atk.invul = 0; // leftover mercy frames must not shrug off the stagger
       atk.applyHit(0, -atk.facing, PARRY.counterKb, false);
+      this.trimDuelMercy(atk);
       atk.hurtTimer = Math.max(atk.hurtTimer, PARRY.staggerFrames);
       atk.cooldown = Math.max(atk.cooldown, 30);
       this.applyParryReward(t, hitX, hitY, "parryShout");
@@ -1178,6 +1192,7 @@ export class CombatSystem {
 
     const z = t.z;
     const killed = t.applyHit(dmg, atk.facing, blocked ? HIT.blockKnockback : hit.kb, kd);
+    this.trimDuelMercy(t);
     if (isHomerun && (!t.boss || kd)) {
       // Wooden Bat Homerun: send the victim sailing across Kond Street as a bowling projectile!
       if (!killed) t.state = "down";

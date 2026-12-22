@@ -239,9 +239,8 @@ export class RemoteGamepad {
       if (!isNewerSeq(state.seq, s.lastSeq)) return;
       s.lastSeq = state.seq;
     }
-    // Explicit slot 1 -> P1 and slot 2 -> P2 in 2P Co-op; in solo mode (!coopMode), slot 2 falls back to P1.
-    const effectiveSlot = (!this.input.coopMode && idx === 2) ? 1 : idx;
-    this.input.applyRemoteState(state.mask, state.sprintDir, effectiveSlot);
+    // InputManager decides which player this phone drives (phone 2 falls back to P1 in solo).
+    this.input.applyRemoteState(state.mask, state.sprintDir, idx);
   }
 
   connectLocal(slot = 1) {

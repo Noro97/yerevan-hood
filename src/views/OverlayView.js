@@ -1,4 +1,4 @@
-import { Container, Graphics, Sprite, Text, Texture } from "pixi.js";
+import { Container, Graphics, Rectangle, Sprite, Text, Texture } from "pixi.js";
 import { W, H, ARM_FONT } from "../core/Constants.js";
 import { DIFFICULTY_IDS, HERO_IDS, MUTATOR_IDS, computeMutatorScoreMul, getHero } from "../data/combat.js";
 import { formatSpeedrunTime, computeCoopMvp } from "../models/GameModel.js";
@@ -88,7 +88,10 @@ export class OverlayView extends Container {
     this.visible = false;
     this.mode = "hidden";
 
+    // Every overlay is modal: the backdrop swallows clicks meant for the dialogue or HUD underneath.
     this.dim = new Graphics();
+    this.dim.eventMode = "static";
+    this.dim.hitArea = new Rectangle(0, 0, W, H);
     this.scrimTex = createTitleScrimTexture();
     this.scrim = new Sprite(this.scrimTex);
     this.scrim.visible = false;

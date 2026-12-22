@@ -141,6 +141,12 @@ export const PARRY = {
   superGain: 14,
 };
 
+// 1v1 Courtyard Duel. The long mercy window protects a player from gang stunlock; between two players
+// it would eat every follow-up, so an unfloored hit only gives this many frames (a J-J cancel lands after 8).
+export const DUEL = {
+  hitMercy: 6,
+};
+
 // Interactive kickable Kond street trash bins (spawned from level.props type="bin").
 export const BIN = {
   hp: 2,
@@ -398,7 +404,7 @@ export function computeMutatorScoreMul(mutators = []) {
 }
 
 const TABLES = {
-  ATTACKS, AIR_KICK, WEAPONS, STOMP, HOMERUN, RUN, GRAB, HIT, KNOCKDOWN, SCORE, STYLE, PARRY, BIN, SUPER, BULLET, THROW,
+  ATTACKS, AIR_KICK, WEAPONS, STOMP, HOMERUN, RUN, GRAB, HIT, KNOCKDOWN, SCORE, STYLE, PARRY, DUEL, BIN, SUPER, BULLET, THROW,
   LOOT_TABLE, DROPS, PICKUP_EFFECTS, RECOIL, TELEGRAPH, BOSS_SPECIAL, BOSS_PHASE2, MANGAL, HYDRANT, PERKS, AI, DIFFICULTIES, HEROES, COOP, MUTATORS,
 };
 

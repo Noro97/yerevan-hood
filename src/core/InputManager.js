@@ -99,6 +99,8 @@ export class InputManager {
     this.padKeys = new Set();
     this.remoteSprintDir = 0;
     this.p2 = new InputChannel();
+    // Codes and sprint direction held on each phone, whichever player it currently drives.
+    this.phones = { 1: { held: new Set(), sprintDir: 0 }, 2: { held: new Set(), sprintDir: 0 } };
 
     this.onKeyDown = (e) => {
       if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) {
@@ -163,6 +165,18 @@ export class InputManager {
     if (next === this.coopMode) return;
     this.coopMode = next;
     this.clear();
+    this.remoteKeys = this.phonesHeld(this);
+    this.p2.remoteKeys = this.phonesHeld(this.p2);
+  }
+
+  /** Phones driving `ch`: one each in 2P modes; in solo both drive P1 and P2 has none. */
+  phonesOf(ch) {
+    if (this.coopMode) return [this.phones[ch === this.p2 ? 2 : 1]];
+    return ch === this.p2 ? [] : [this.phones[1], this.phones[2]];
+  }
+
+  phonesHeld(ch) {
+    return new Set(this.phonesOf(ch).flatMap((phone) => [...phone.held]));
   }
 
   /** Virtual button press: feeds the same key codes as keyboard without disturbing physical state. */
@@ -184,27 +198,34 @@ export class InputManager {
 
   /**
    * Reconciles full remote gamepad bitmask + sprint direction cleanly.
-   * When `slot` is 1 or 2, routes explicitly to P1 or P2 (supports 2 simultaneous phone gamepads);
-   * when `slot` is null (legacy single-pad callers), routes to P2 in coopMode and P1 in solo.
+   * `slot` is the phone (1 or 2; null for legacy single-pad callers: phone 2 in coopMode, else phone 1).
+   * In 2P modes each phone drives its own player. In solo both drive P1, but `onAnyKeyPress` still
+   * reports the phone that pressed, so menus can tell the two players apart before P2 exists.
    */
   applyRemoteState(mask, sprintDir = 0, slot = null) {
-    const ch = slot === 1 ? this : slot === 2 ? this.p2 : (this.coopMode ? this.p2 : this);
-    const outSlot = ch === this.p2 ? 2 : 1;
-    const next = maskToCodes(mask);
-    for (const code of next) {
-      if (!ch.remoteKeys.has(code)) {
-        ch.justPressed.add(code);
-        ch.keys.add(code);
-        if (this.onAnyKeyPress) this.onAnyKeyPress(code, outSlot);
-      }
-    }
+    const phoneSlot = slot ?? (this.coopMode ? 2 : 1);
+    const phone = this.phones[phoneSlot];
+    const ch = this.coopMode && phoneSlot === 2 ? this.p2 : this;
+    const prev = phone.held;
+    phone.held = maskToCodes(mask);
+    phone.sprintDir = sprintDir;
+
+    const held = this.phonesHeld(ch);
     for (const code of ch.remoteKeys) {
-      if (!next.has(code) && !ch.physicalKeys.has(code) && !ch.padKeys.has(code)) {
+      if (!held.has(code) && !ch.physicalKeys.has(code) && !ch.padKeys.has(code)) {
         ch.keys.delete(code);
       }
     }
-    ch.remoteKeys = next;
-    ch.remoteSprintDir = sprintDir;
+    for (const code of held) ch.keys.add(code);
+    ch.remoteKeys = held;
+    ch.remoteSprintDir = this.phonesOf(ch).find((p) => p.sprintDir)?.sprintDir ?? 0;
+
+    // Last, because a menu handler may switch scenes (and coopMode) while handling the press.
+    for (const code of phone.held) {
+      if (prev.has(code)) continue;
+      ch.justPressed.add(code);
+      if (this.onAnyKeyPress) this.onAnyKeyPress(code, phoneSlot);
+    }
   }
 
   clearRemote(slot = null) {
