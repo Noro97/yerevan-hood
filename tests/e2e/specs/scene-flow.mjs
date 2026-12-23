@@ -196,6 +196,118 @@ const CHECKS = {
     });
     assert.deepEqual(r, { onlyP2HeroChanged: true, afterPhone1: [true, false], launched: true, hero2: true });
   },
+
+  async "a READY mark does not outlive the fight setup screen"(page) {
+    const r = await page.evaluate(async () => {
+      const { TitleScene } = await import("/src/scenes/TitleScene.js");
+      const { app } = flow;
+      const saved = app.remotePad;
+      app.remotePad = { connectedCount: 2, sendTelemetry() {}, onChange: () => () => {}, getPairInfo: () => null, startDualP2P() {} };
+      const title = new TitleScene({ initialScreen: "play" });
+      app.scenes.switchScene(title);
+      title.selectMode("coop");
+      title.handleKey("KeyJ", 1);
+      const ready = title.readyP1;
+      title.setScreen("pad");
+      title.setScreen("play");
+      const afterPairing = title.readyP1;
+      title.setScreen("main");
+      title.setScreen("play");
+      const out = { ready, afterPairing, afterLeaving: title.readyP1 };
+      app.remotePad = saved;
+      return out;
+    });
+    assert.deepEqual(r, { ready: true, afterPairing: true, afterLeaving: false });
+  },
+
+  async "a player who drops in gets the perks the run already has"(page) {
+    const r = await page.evaluate(async () => {
+      const { PERK_IDS } = await import("/src/data/combat.js");
+      const s = await flow.play({});
+      flow.toPlaying(s);
+      for (const id of PERK_IDS) s.combat.applyPerk(id);
+      const p2 = s.dropInCoop();
+      const p1 = s.playerModel;
+      return {
+        missing: PERK_IDS.filter((id) => !p2.hasPerk(id)),
+        sameHp: p2.maxHp === p1.maxHp && p2.hp === p2.maxHp,
+        weapon: [p1.weapon?.kind, p2.weapon?.kind],
+        uses: [p1.weapon?.uses, p2.weapon?.uses],
+        super2: s.game.super2 > 0,
+        listed: s.game.perks.length === PERK_IDS.length,
+      };
+    });
+    assert.deepEqual(r.missing, []);
+    assert.equal(r.sameHp, true, "Iron Belly is not counted twice");
+    assert.deepEqual(r.weapon, ["lid", "lid"]);
+    assert.equal(r.uses[1], r.uses[0]);
+    assert.equal(r.super2, true);
+    assert.equal(r.listed, true);
+  },
+
+  async "P2 can use the pause menu in co-op and duel"(page) {
+    const r = await page.evaluate(async () => {
+      const out = {};
+      const pressP2 = (code) => {
+        flow.app.input.p2.justPressed.add(code);
+        flow.app.step(1);
+      };
+      for (const mode of ["coop", "duel"]) {
+        const s = await flow.play({ [mode]: true });
+        flow.toPlaying(s);
+        pressP2("Escape");
+        const opened = s.paused;
+        const from = s.overlay.focusIndex;
+        pressP2("ArrowDown");
+        const moved = s.overlay.focusIndex !== from;
+        pressP2("ArrowUp");
+        const back = s.overlay.focusIndex === from;
+        pressP2("KeyJ"); // Continue
+        out[mode] = { opened, moved, back, resumed: !s.paused };
+        pressP2("Escape");
+        flow.press("KeyH");
+        const tab = s.pauseMovesTab;
+        pressP2("ArrowRight");
+        out[mode].movesTab = s.pauseMovesTab !== tab;
+        pressP2("KeyK");
+        out[mode].movesClosed = !s.showMovesModal && s.paused;
+      }
+      return out;
+    });
+    const all = { opened: true, moved: true, back: true, resumed: true, movesTab: true, movesClosed: true };
+    assert.deepEqual(r, { coop: all, duel: all });
+  },
+
+  async "an idle player does not hold the camera, an active one does"(page) {
+    const r = await page.evaluate(async () => {
+      const { zoneForChapter } = await import("/src/core/Constants.js");
+      const { app } = flow;
+      const out = {};
+      const other = { 1: 2, 2: 1 };
+      for (const [id, walker, partnerActs] of [["p2Idle", 1, false], ["p1Idle", 2, false], ["bothPlay", 1, true]]) {
+        const s = await flow.play({ coop: true });
+        flow.toPlaying(s);
+        flow.clearWave(s);
+        s.startZoneAdvance(zoneForChapter(2), 4);
+        const channel = { 1: app.input, 2: app.input.p2 };
+        channel[walker].keys.add(walker === 1 ? "KeyD" : "ArrowRight");
+        let offScreen = 0;
+        let frames = 0;
+        for (; frames < 1500 && s.game.advancingZone; frames++) {
+          if (partnerActs && frames % 60 === 0) channel[other[walker]].justPressed.add("KeyJ");
+          app.step(1);
+          if (s.players.some((p) => p.x < s.game.camX || p.x > s.game.camX + 960)) offScreen++;
+        }
+        channel[walker].keys.clear();
+        out[id] = { arrived: !s.game.advancingZone, wave: s.game.wave, offScreen };
+      }
+      return out;
+    });
+    assert.deepEqual(r.p2Idle, { arrived: true, wave: 4, offScreen: 0 });
+    assert.deepEqual(r.p1Idle, { arrived: true, wave: 4, offScreen: 0 });
+    assert.equal(r.bothPlay.arrived, false, "the screen still waits for a partner who is playing");
+    assert.equal(r.bothPlay.offScreen, 0);
+  },
 };
 
 export async function run({ browser, baseUrl }) {

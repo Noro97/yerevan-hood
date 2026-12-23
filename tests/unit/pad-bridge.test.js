@@ -11,13 +11,18 @@ import { encodeQr, renderQrSvg, renderQrTerminal } from "../../scripts/qr.mjs";
 import { generateRoomCode, normalizeRoomCode, buildPadUrl, signalTopicFor, extractRoomFromQr } from "../../src/core/padRtc.js";
 import { startPadServer } from "../../scripts/pad_server.mjs";
 
-function nextMessage(ws, timeoutMs = 2000) {
+/** The next message, or the next one of `type`. */
+function nextMessage(ws, type = null, timeoutMs = 2000) {
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("WebSocket message timeout")), timeoutMs);
-    ws.addEventListener("message", (ev) => {
+    const onMessage = (ev) => {
+      const bytes = new Uint8Array(ev.data);
+      if (type !== null && bytes[0] !== type) return;
       clearTimeout(timer);
-      resolve(new Uint8Array(ev.data));
-    }, { once: true });
+      ws.removeEventListener("message", onMessage);
+      resolve(bytes);
+    };
+    const timer = setTimeout(() => reject(new Error("WebSocket message timeout")), timeoutMs);
+    ws.addEventListener("message", onMessage);
   });
 }
 
@@ -286,6 +291,46 @@ test("pad_server relays and caches live telemetry, and RemoteGamepad rewrites lo
   await srv.close();
 });
 
+test("LAN phones: the game notices one joining, and still obeys it after its page reloads", async () => {
+  const srv = await startPadServer({ port: 0, host: "127.0.0.1" });
+  const input = new InputManager(null);
+  const rg = new RemoteGamepad(input, { port: srv.port, autoConnectLocal: true });
+  const until = async (label, ok) => {
+    for (let i = 0; i < 100 && !ok(); i++) await new Promise((r) => setTimeout(r, 10));
+    assert.ok(ok(), label);
+  };
+  const joinPhone = async (slot) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${srv.port}/ws?role=pad&slot=${slot}`);
+    await waitOpen(ws);
+    return ws;
+  };
+  try {
+    await until("game linked to the bridge", () => rg.slots[1].connected && rg.slots[2].connected);
+    assert.equal(rg.connectedCount, 0);
+
+    const counts = [];
+    rg.onChange((info) => counts.push(info.connectedCount));
+    const phone = await joinPhone(2);
+    await until("phone 2 counts as connected", () => rg.isSlotConnected(2));
+    assert.equal(rg.isSlotConnected(1), false);
+    assert.equal(counts.at(-1), 1, "scenes hear about it, which is what triggers drop-in");
+
+    phone.send(encodePadState(CODE_TO_BIT.KeyJ, 0, 90));
+    await until("press arrives", () => input.isDown("KeyJ"));
+    phone.close();
+    await until("phone 2 counts as gone", () => !rg.isSlotConnected(2));
+    assert.equal(input.isDown("KeyJ"), false, "nothing stays pressed");
+
+    const reloaded = await joinPhone(2); // a fresh page numbers its packets from 1 again
+    reloaded.send(encodePadState(CODE_TO_BIT.KeyK, 0, 1));
+    await until("press after the reload arrives", () => input.isDown("KeyK"));
+    reloaded.close();
+  } finally {
+    rg.destroy();
+    await srv.close();
+  }
+});
+
 test("Dual-Phone 2P pad bridge: distinct P1/P2 QR URLs, isolated LAN slot relay, and independent telemetry", async () => {
   // P2 URL includes &p=2 and parses back with slot: 2
   const p2Url = buildPadUrl("R9X2Q7", "https://yerevan-hood.vercel.app/", 2);
@@ -326,8 +371,8 @@ test("Dual-Phone 2P pad bridge: distinct P1/P2 QR URLs, isolated LAN slot relay,
   assert.deepEqual([...(await st2P)], [MSG_STATUS, 1]);
 
   // Phone 1 sends Punch -> Host 1 receives; Phone 2 sends Kick -> Host 2 receives
-  const h1StateP = nextMessage(host1);
-  const h2StateP = nextMessage(host2);
+  const h1StateP = nextMessage(host1, MSG_STATE);
+  const h2StateP = nextMessage(host2, MSG_STATE);
   pad1.send(encodePadState(CODE_TO_BIT.KeyJ, 1));
   pad2.send(encodePadState(CODE_TO_BIT.KeyK, -1));
   assert.deepEqual(decodePadState(await h1StateP), { mask: CODE_TO_BIT.KeyJ, sprintDir: 1 });

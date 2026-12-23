@@ -152,6 +152,10 @@ export class TitleScene extends Scene {
   setScreen(next, returnFromPad = null) {
     const prev = this.screen;
     this.screen = next;
+    if (next !== "play" && next !== "pad") {
+      this.readyP1 = false;
+      this.readyP2 = false;
+    }
     if (next === "trophies") this.progress = loadProgress();
     if (next === "pad") {
       this.padReturnScreen = returnFromPad ?? (prev === "play" ? "play" : "settings");

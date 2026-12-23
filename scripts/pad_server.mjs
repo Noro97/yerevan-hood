@@ -206,6 +206,10 @@ export function startPadServer({ port = 8125, host = "0.0.0.0" } = {}) {
       if (!p.destroyed && p.writable) p.write(encodeWsFrame(encodeStatus(hasHostForSlot(p._slot)), 0x2));
     }
   };
+  /** Tells the game how many phones hold `slot` (hosts without a slot predate this message). */
+  const sendPadCountToHosts = (slot) => {
+    for (const h of hosts) if (h._slot === slot) sendBinary(h, encodeStatus(countPadsInSlot(slot)));
+  };
   const relayToHosts = (payload, slot) => {
     const frame = encodeWsFrame(payload, 0x2);
     for (const h of hosts) {
@@ -304,7 +308,9 @@ export function startPadServer({ port = 8125, host = "0.0.0.0" } = {}) {
     group.add(socket);
     if (role === "host") {
       broadcastStatusToPads();
+      if (socket._slot) sendBinary(socket, encodeStatus(countPadsInSlot(socket._slot)));
     } else {
+      sendPadCountToHosts(socket._slot);
       const linked = hasHostForSlot(socket._slot);
       sendBinary(socket, encodeStatus(linked));
       const cached = lastTelemetryBySlot[socket._slot];
@@ -361,6 +367,7 @@ export function startPadServer({ port = 8125, host = "0.0.0.0" } = {}) {
     socket.on("data", consume);
     const cleanup = () => {
       if (!group.delete(socket)) return;
+      if (role === "pad") sendPadCountToHosts(socket._slot);
       if (role === "pad" && countPadsInSlot(socket._slot) === 0) {
         // Guarantee zero stuck buttons if the phone disconnects or locks
         relayToHosts(encodePadState(0, 0), socket._slot);

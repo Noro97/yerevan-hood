@@ -379,6 +379,7 @@ export const COOP = {
   teamSuperDist: 280,
   teamSuperDmgMul: 1.85,
   teamSuperBonusScore: 250,
+  idleCameraFrames: 180, // a player with no input for this long stops holding the camera back
 };
 
 // Optional replayability Run Mutators (stackable score bonus, disabled by default).

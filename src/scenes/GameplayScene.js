@@ -721,16 +721,17 @@ export class GameplayScene extends Scene {
     if (this.player2Model) return this.player2Model;
     this.coop = true;
     this.game.coop = true;
-    this.app?.input?.setCoopMode?.(true);
+    this.app?.input?.setCoopMode?.(true, { dropIn: true });
     const px = this.playerModel?.x ?? 300;
     const py = this.playerModel?.y ?? 460;
+    const hp = this.playerModel?.maxHp ?? 100;
     this.player2Model = new FighterModel({
       x: Math.max(this.activeMinX + 40, px - 52),
       y: Math.max(this.floorTop, Math.min(this.floorBottom, py + 24)),
       isPlayer: true,
       heroId: "davo",
       scale: 1.08,
-      hp: this.playerModel?.maxHp ?? 100,
+      hp,
       speed: BASE_SPEED,
       power: 1,
     });
@@ -739,6 +740,10 @@ export class GameplayScene extends Scene {
     this.player2View = new FighterView("player2", true, 1.08, "", { playerSlot: 2, coopTag: "P2" });
     this.actors.addChild(this.player2View);
     this.players = this.playerModel ? [this.playerModel, this.player2Model] : [this.player2Model];
+    for (const perkId of this.game.perks) this.combat.grantPerk(this.player2Model, perkId);
+    // P1's maximum, copied above, already includes Iron Belly
+    this.player2Model.maxHp = hp;
+    this.player2Model.hp = hp;
     return this.player2Model;
   }
 
@@ -1200,9 +1205,12 @@ export class GameplayScene extends Scene {
     const minCam = this.activeMinX;
     const maxCam = Math.max(minCam, this.activeMaxX - W);
     const livingPlayers = this.players.filter((p) => p && p.alive);
-    const focusX = livingPlayers.length > 1
-      ? (livingPlayers[0].x + livingPlayers[1].x) / 2
-      : (livingPlayers[0]?.x ?? this.playerModel?.x ?? null);
+    // A partner who stopped playing must not pin the screen: it follows whoever still moves and pulls the other along.
+    const activePlayers = livingPlayers.filter((p) => p.idleFrames < COOP.idleCameraFrames);
+    const focus = activePlayers.length ? activePlayers : livingPlayers;
+    const focusX = focus.length > 1
+      ? (focus[0].x + focus[1].x) / 2
+      : (focus[0]?.x ?? this.playerModel?.x ?? null);
     if (focusX !== null) {
       const target = Math.max(minCam, Math.min(maxCam, focusX - W / 2));
       this.game.camX += (target - this.game.camX) * Math.min(1, 0.12 * dt);
@@ -1617,18 +1625,18 @@ export class GameplayScene extends Scene {
     if (this.paused) {
       this.overlay.updateView(this.frame, "pause", dt);
       if (this.showMovesModal) {
-        if (input.isPressed("ArrowLeft", "ArrowRight", "KeyA", "KeyD")) {
+        if (input.isAnyPressed("ArrowLeft", "ArrowRight", "KeyA", "KeyD")) {
           this.pauseMovesTab = this.pauseMovesTab === "kb" ? "pad" : "kb";
           try { sfx.unlock(); sfx.pickup(); } catch { /* ignore */ }
           this.renderPauseOverlay(false);
-        } else if (input.isPressed("Enter", "Space", "KeyJ", "KeyZ", "KeyK")) {
+        } else if (input.isAnyPressed("Enter", "Space", "KeyJ", "KeyZ", "KeyK")) {
           this.showMovesModal = false;
           this.renderPauseOverlay(false);
         }
         return;
       }
       if (this.showPadModal) {
-        if (input.isPressed("Enter", "Space", "KeyJ", "KeyZ", "KeyK", "KeyP")) {
+        if (input.isAnyPressed("Enter", "Space", "KeyJ", "KeyZ", "KeyK", "KeyP")) {
           this.showPadModal = false;
           this.renderPauseOverlay(false);
         }
@@ -1647,11 +1655,11 @@ export class GameplayScene extends Scene {
         this.renderPauseOverlay(false);
         return;
       }
-      if (input.isPressed("ArrowLeft", "KeyA", "ArrowUp", "KeyW")) this.overlay.moveFocus(-1);
-      else if (input.isPressed("ArrowRight", "KeyD", "ArrowDown", "KeyS")) this.overlay.moveFocus(1);
-      else if (input.isPressed("Enter", "Space", "KeyJ", "KeyZ")) this.overlay.activateFocused();
-      else if (input.isPressed("KeyK")) this.resume();
-      else if (input.isPressed("KeyR")) {
+      if (input.isAnyPressed("ArrowLeft", "KeyA", "ArrowUp", "KeyW")) this.overlay.moveFocus(-1);
+      else if (input.isAnyPressed("ArrowRight", "KeyD", "ArrowDown", "KeyS")) this.overlay.moveFocus(1);
+      else if (input.isAnyPressed("Enter", "Space", "KeyJ", "KeyZ")) this.overlay.activateFocused();
+      else if (input.isAnyPressed("KeyK")) this.resume();
+      else if (input.isAnyPressed("KeyR")) {
         this.resume();
         if (this.studio) this.startStudio();
         else this.startGame();
@@ -1724,6 +1732,7 @@ export class GameplayScene extends Scene {
         for (const pm of this.players) {
           if (!pm || !pm.alive) continue;
           const ch = pm.playerSlot === 2 ? input.p2 : input;
+          pm.idleFrames = ch.keys.size > 0 || ch.justPressed.size > 0 ? 0 : pm.idleFrames + dt;
           const tapR = ch.isPressed("KeyD", "ArrowRight");
           const tapL = ch.isPressed("KeyA", "ArrowLeft");
           if (tapR && !tapL) pm.feedTap(1);

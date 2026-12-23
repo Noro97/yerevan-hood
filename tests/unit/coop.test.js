@@ -39,6 +39,59 @@ test("InputManager in coopMode routes Phone Pad and 2nd Gamepad to P2 while keep
   assert.equal(input.p2.isDown("ArrowLeft"), true, "pad1 drives P2 when 2 pads attached");
 });
 
+const gamepad = (ax = 0) => ({ connected: true, axes: [ax, 0], buttons: Array.from({ length: 16 }, () => ({ pressed: false, value: 0 })) });
+
+test("Losing one of two gamepads leaves the other one with its own player", () => {
+  const input = new InputManager(null);
+  input.setCoopMode(true);
+  input.pollGamepad([gamepad(0.9), gamepad(-0.9)]);
+
+  input.pollGamepad([gamepad(0.9), null]); // P2's battery died
+  assert.equal(input.isDown("ArrowRight"), true, "P1 keeps the first gamepad");
+  assert.equal(input.p2.keys.size, 0, "P2 stands still instead of taking P1's gamepad");
+
+  input.pollGamepad([gamepad(0.9), gamepad(-0.9)]); // and it is back
+  assert.equal(input.isDown("ArrowRight"), true);
+  assert.equal(input.p2.isDown("ArrowLeft"), true);
+
+  input.pollGamepad([null, gamepad(-0.9)]); // now P1's died
+  assert.equal(input.keys.size, 0);
+  assert.equal(input.p2.isDown("ArrowLeft"), true, "P2 keeps the second gamepad");
+});
+
+test("Drop-in keeps whatever P1 is holding and leaves P1 their gamepad", () => {
+  const keyboard = new InputManager(null);
+  keyboard.onKeyDown({ code: "KeyD", repeat: false });
+  keyboard.update();
+  keyboard.setCoopMode(true, { dropIn: true });
+  assert.equal(keyboard.isDown("KeyD"), true, "P1 keeps running");
+  assert.equal(keyboard.isPressed("KeyD"), false, "a held key is not a fresh press");
+  keyboard.onKeyUp({ code: "KeyD" });
+  assert.equal(keyboard.isDown("KeyD"), false, "and it still releases");
+
+  // the arrows become P2's keys, so a held one must not get stuck on P1
+  const arrows = new InputManager(null);
+  arrows.onKeyDown({ code: "ArrowRight", repeat: false, preventDefault() {} });
+  arrows.setCoopMode(true, { dropIn: true });
+  arrows.onKeyUp({ code: "ArrowRight" });
+  assert.equal(arrows.isDown("ArrowRight"), false);
+
+  const phone = new InputManager(null);
+  phone.applyRemoteState(codesToMask(["ArrowRight"]), 1, 1);
+  phone.setCoopMode(true, { dropIn: true });
+  assert.equal(phone.isDown("ArrowRight"), true, "phone 1 only sends changes, so its hold must survive");
+  assert.equal(phone.remoteSprintDir, 1);
+  phone.applyRemoteState(0, 0, 1);
+  assert.equal(phone.isDown("ArrowRight"), false);
+
+  const pad = new InputManager(null);
+  pad.pollGamepad([gamepad(0.9)]);
+  pad.setCoopMode(true, { dropIn: true });
+  pad.pollGamepad([gamepad(0.9)]);
+  assert.equal(pad.isDown("ArrowRight"), true, "P1 keeps the only gamepad: P2 came with their own controls");
+  assert.equal(pad.p2.keys.size, 0);
+});
+
 test("2P Co-op CombatSystem: both players hit enemies without friendly fire, build separate Super meters, and revive cleanly", () => {
   const game = new GameModel();
   game.reset("normal");
