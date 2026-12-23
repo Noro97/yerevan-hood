@@ -1425,7 +1425,7 @@ export const SCENARIOS = [
     id: "ui.kond-corner-perk-draft",
     group: "UI",
     title: "Kond Corner drafts 3 perks, grants 1 free pick, and lets 3 coins buy a 2nd perk cleanly",
-    frames: 16,
+    frames: 48,
     setup(s) {
       s.scene.game.coins = 3;
       s.memo.done = false;
@@ -1435,16 +1435,19 @@ export const SCENARIOS = [
       });
     },
     input: [
-      { at: 2, press: ["Digit1"] },
-      { at: 6, press: ["Digit1"] },
+      { at: 2, press: ["Digit1"] }, // too early: the draft ignores choices for its first half second
+      { at: 34, press: ["Digit1"] },
+      { at: 38, press: ["Digit1"] },
     ],
     onFrame(s, f) {
-      if (f === 4) {
+      if (f === 4) s.memo.earlyCount = s.scene.game.perks.length;
+      if (f === 36) {
         s.memo.afterFreeMode = s.scene.game.mode;
         s.memo.afterFreeCount = s.scene.game.perks.length;
       }
     },
     check(t, s) {
+      t.equal(s.memo.earlyCount, 0, "a press carried over from the fight picks nothing");
       t.equal(s.memo.afterFreeMode, "perk", "stayed open for optional coin-bought 2nd perk");
       t.equal(s.memo.afterFreeCount, 1, "first perk granted free");
       t.equal(s.scene.game.perks.length, 2, "second perk bought with 3 coins");
@@ -1791,6 +1794,46 @@ export const SCENARIOS = [
       t.ok(s.memo.duelHudVis, "1v1 Duel scoreboard + round pips rendered in HUD");
       t.ok(s.memo.yardVis, "1v1 Duel takes place in the Yerevan Courtyard arena");
       t.equal(s.scene.getObstacles().length, 0, "1v1 Courtyard Duel has no Kond Lada obstacles");
+    },
+  },
+  {
+    id: "modes.duel-combo",
+    group: "Modes",
+    title: "1v1 Duel: mashing punch lands the full punch-punch-hook string on the other player",
+    frames: 60,
+    input: (f) => (f % 3 === 0 ? { press: ["KeyJ"] } : null),
+    setup(s) {
+      s.scene.duel = true;
+      s.scene.game.duel = true;
+      const p2 = s.scene.enableCoop();
+      s.setPlayer({ x: 380, y: 476, facing: 1 });
+      Object.assign(p2, { x: 418, y: 476, facing: -1 });
+    },
+    check(t, s) {
+      const kinds = s.events("hit").filter((ev) => ev.attacker === s.player).map((ev) => ev.kind);
+      t.equal(kinds.slice(0, 3).join(" "), "punch punch hook", "the whole string connects");
+    },
+  },
+  {
+    id: "fx.roll-trail",
+    group: "Feedback",
+    title: "A dodge roll leaves afterimages that match the fighter and fade out",
+    frames: 45,
+    input: [{ at: 2, hold: ["KeyD"], press: ["KeyL"] }],
+    setup: (s) => s.setPlayer({ x: 300, y: 470, facing: 1 }),
+    onFrame(s) {
+      const ghosts = s.scene.particles.liveGhosts;
+      s.memo.max = Math.max(s.memo.max ?? 0, ghosts.length);
+      if (ghosts.length && !s.memo.first) {
+        const { sprite, body } = s.scene.playerView;
+        const g = ghosts[0].s;
+        s.memo.first = { sameFrame: g.texture === sprite.texture, sameScale: Math.abs(g.scale.x) === Math.abs(body.scale.x) };
+      }
+    },
+    check(t, s) {
+      t.ok(s.memo.max >= 2, `several afterimages during the roll (max ${s.memo.max})`);
+      t.ok(s.memo.first?.sameFrame && s.memo.first?.sameScale, "the first one copies the fighter's pose and size");
+      t.equal(s.scene.particles.liveGhosts.length, 0, "all of them faded and returned to the pool");
     },
   },
 ];

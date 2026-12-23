@@ -155,7 +155,7 @@ export class ParticleSystem {
 
   /** Pooled sprite-sheet afterimage sorted just behind the fighter inside actors layer. */
   afterimage(fighterView, model, color = 0x7ac8ff) {
-    if (!fighterView || fighterView.mode !== "sheet" || !fighterView.sprite?.texture) return;
+    if (!fighterView?.sprite?.texture) return;
     if (this.liveGhosts.length >= MAX_GHOSTS || !this.actorsParent || this.actorsParent.destroyed) return;
     let gh = this.ghostPool.pop();
     if (!gh) {

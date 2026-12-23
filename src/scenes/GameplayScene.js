@@ -30,6 +30,7 @@ import { PopupLayer } from "../views/PopupLayer.js";
 
 const ADVANCE_KEYS = ["Space", "Enter", "KeyJ", "KeyZ", "KeyK"];
 const SKIP_HOLD_FRAMES = 45;
+const MENU_GUARD_FRAMES = 30; // ~0.5 s before a result or perk screen accepts a choice, so combat mashing can't skip it
 const INPUT_BUFFER_FRAMES = 4; // ~67ms action buffer so presses during hitstop/late recovery never drop
 
 // kind -> [model list property, model→view map property]
@@ -98,6 +99,7 @@ export class GameplayScene extends Scene {
     this.afterimageTimer2 = 0;
     this.bossTrailTimer = 0;
     this.perkOnDone = null;
+    this.menuGuard = 0;
     this.mangalDropped = new Set();
     this.inputBuffers = new Map(); // playerSlot -> { action, ttl }
     this.waveDamageTaken = 0;
@@ -566,6 +568,8 @@ export class GameplayScene extends Scene {
     this.game.advancingZone = false;
     this.game.nextZone = null;
     this.game.pendingWave = 0;
+    // Unbroken crates left on the previous street are out of reach but would still count against spawnCrates' cap.
+    for (const c of this.crates.filter((crate) => crate.x < zone.minX || crate.x > zone.maxX)) this.despawn("crate", c);
     if (placePlayer && this.playerModel) {
       this.playerModel.x = zone.spawnX;
       this.playerModel.y = Math.max(this.floorTop, Math.min(this.floorBottom, this.coop ? 448 : 460));
@@ -614,6 +618,8 @@ export class GameplayScene extends Scene {
     this.afterimageTimer2 = 0;
     this.bossTrailTimer = 0;
     this.perkOnDone = null;
+    this.menuGuard = 0;
+    this.dialogue.close();
     this.mangalDropped.clear();
     this.waveDamageTaken = 0;
     this.hud?.hideBark?.();
@@ -698,6 +704,8 @@ export class GameplayScene extends Scene {
     this.afterimageTimer2 = 0;
     this.bossTrailTimer = 0;
     this.perkOnDone = null;
+    this.menuGuard = 0;
+    this.dialogue.close();
     this.mangalDropped.clear();
     this.waveDamageTaken = 0;
     this.hud?.hideBark?.();
@@ -705,7 +713,6 @@ export class GameplayScene extends Scene {
     this.overlay.hide();
     this.hud?.setObjective("");
     this.hud?.setEdgeIndicators(0, 0);
-    this.dialogue.visible = false;
     this.setChapterMood(1);
   }
 
@@ -922,6 +929,7 @@ export class GameplayScene extends Scene {
 
   showDuelResult(winnerSlot) {
     this.game.mode = "victory";
+    this.menuGuard = MENU_GUARD_FRAMES;
     this.game.duelWinner = winnerSlot;
     const saved = this.studio ? { duelStats: { p1Wins: 0, p2Wins: 0 } } : recordDuelWin(winnerSlot);
     if (winnerSlot === 1) this.showHeroBark(this.heroId, "super", 140);
@@ -1327,6 +1335,15 @@ export class GameplayScene extends Scene {
     }
   }
 
+  /** Track for the running fight: boss theme, the courtyard's own, or the street chapter's. */
+  musicTrack(boss) {
+    if (boss) return boss.enraged ? "bossEnraged" : "boss";
+    // these modes announce the boss with its theme, so keep it until the boss walks in
+    if ((this.cascade || this.bossRush) && this.game.spawnQueue.some((cfg) => cfg.boss)) return "boss";
+    if (this.cascade || this.duel) return "yard";
+    return chapterOf(Math.min(this.game.wave || 1, 9));
+  }
+
   /** Opens the between-chapter Kond Corner 1-of-3 perk draft (plus optional coin-bought 2nd perk). */
   openPerkDraft(onDone) {
     const offers = rollPerkOffers(this.game.perks, 3);
@@ -1340,6 +1357,7 @@ export class GameplayScene extends Scene {
     this.game.perkOffers = offers;
     this.game.perkFreeTaken = false;
     this.perkOnDone = onDone ?? null;
+    this.menuGuard = MENU_GUARD_FRAMES;
     this.renderPerkOverlay(false);
     sfx.wave();
   }
@@ -1467,12 +1485,14 @@ export class GameplayScene extends Scene {
 
   showGameOver() {
     this.game.mode = "gameover";
+    this.menuGuard = MENU_GUARD_FRAMES;
     this.buildRunSummary(false);
     this.renderGameOverOverlay(false);
   }
 
   showVictory() {
     this.game.mode = "victory";
+    this.menuGuard = MENU_GUARD_FRAMES;
     this.buildRunSummary(true);
     this.renderVictoryOverlay(false);
   }
@@ -1640,6 +1660,8 @@ export class GameplayScene extends Scene {
     }
 
     this.frame += dt;
+    if (this.menuGuard > 0) this.menuGuard -= dt;
+    const menuReady = this.menuGuard <= 0;
 
     let dialogueJustClosed = false;
     if (this.game.mode === "dialogue") {
@@ -1664,6 +1686,8 @@ export class GameplayScene extends Scene {
         this.overlay.moveFocus(-1);
       } else if (input.isAnyPressed("ArrowRight", "KeyD", "ArrowDown", "KeyS")) {
         this.overlay.moveFocus(1);
+      } else if (!menuReady) {
+        // still settling: ignore choices
       } else if (input.isPressed("Digit1") && this.game.perkOffers[0]) {
         this.selectPerk(this.game.perkOffers[0]);
       } else if (input.isPressed("Digit2") && this.game.perkOffers[1]) {
@@ -1682,6 +1706,8 @@ export class GameplayScene extends Scene {
         this.overlay.moveFocus(-1);
       } else if (input.isAnyPressed("ArrowRight", "KeyD", "ArrowDown", "KeyS")) {
         this.overlay.moveFocus(1);
+      } else if (!menuReady) {
+        // still settling: ignore choices
       } else if (input.isAnyPressed("Enter", "Space", "KeyJ", "KeyZ")) {
         this.overlay.activateFocused();
       } else if (input.isAnyPressed("KeyR")) {
@@ -2152,10 +2178,7 @@ export class GameplayScene extends Scene {
     }
     this.hud.setEdgeIndicators(leftOff, rightOff);
     const boss = this.enemies.find((e) => e.boss && e.alive);
-    if (!this.studio && this.game.mode === "playing") {
-      const desiredTrack = boss ? (boss.enraged ? "bossEnraged" : "boss") : activeChapter;
-      sfx.startMusic(desiredTrack);
-    }
+    if (!this.studio && this.game.mode === "playing") sfx.startMusic(this.musicTrack(boss));
     this.hud.updateView(this.game, this.playerModel, boss, dt, this.player2Model);
     if (!this.studio && this.app?.remotePad) {
       const inGame = this.game.mode === "playing" || this.game.mode === "banner";

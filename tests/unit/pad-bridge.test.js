@@ -76,6 +76,48 @@ test("InputManager.applyRemoteState reconciles bitmasks with edge triggers and z
   assert.equal(input.remoteSprintDir, 0);
 });
 
+test("Solo mode: both phones drive P1, but menus still know which phone pressed", () => {
+  const input = new InputManager(null);
+  const rg = new RemoteGamepad(input, { autoConnectLocal: false });
+  const seen = [];
+  input.onAnyKeyPress = (code, slot) => seen.push([code, slot]);
+  const send = (slot, codes) => rg.handleBinaryPacket(encodePadState(codesToMask(codes), 0), slot);
+
+  // Phone 2 presses while phone 1 still holds the same button: both presses must arrive
+  send(1, ["KeyJ"]);
+  send(2, ["KeyJ"]);
+  assert.deepEqual(seen, [["KeyJ", 1], ["KeyJ", 2]]);
+  assert.equal(input.isDown("KeyJ"), true, "phone 2 falls back to P1 while there is no P2");
+
+  // Neither phone releases or re-triggers a button the other one is holding
+  send(2, []);
+  assert.equal(input.isDown("KeyJ"), true, "phone 1 still holds punch");
+  send(1, ["KeyJ"]);
+  assert.equal(seen.length, 2, "no phantom press after the other phone let go");
+  send(1, []);
+  assert.equal(input.isDown("KeyJ"), false);
+  rg.destroy();
+});
+
+test("Entering co-op with both phones held hands phone 2 over to P2 without stuck or repeated keys", () => {
+  const input = new InputManager(null);
+  input.applyRemoteState(codesToMask(["KeyJ"]), 0, 1);
+  input.applyRemoteState(codesToMask(["KeyK", "ArrowLeft"]), -1, 2);
+  input.setCoopMode(true);
+  input.applyRemoteState(codesToMask(["KeyJ"]), 0, 1);
+  input.applyRemoteState(codesToMask(["KeyK", "ArrowLeft"]), -1, 2);
+
+  assert.equal(input.isDown("KeyK"), false, "phone 2's kick no longer belongs to P1");
+  assert.equal(input.p2.isDown("ArrowLeft"), true, "phone 2's held direction moves P2");
+  assert.equal(input.p2.remoteSprintDir, -1);
+  assert.equal(input.isPressed("KeyJ") || input.p2.isPressed("KeyK"), false, "held buttons are not fresh presses");
+
+  // A keyboard key P1 shares with phone 2 must still release
+  input.onKeyDown({ code: "KeyK", repeat: false });
+  input.onKeyUp({ code: "KeyK" });
+  assert.equal(input.isDown("KeyK"), false);
+});
+
 test("QR encoder generates a valid square matrix, SVG, and terminal block art for LAN URLs", () => {
   const url = "http://192.168.10.29:8125/";
   const m = encodeQr(url);
