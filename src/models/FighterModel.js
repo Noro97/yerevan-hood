@@ -116,6 +116,7 @@ export class FighterModel {
 
     this.weapon = null;
     this.perks = new Set();
+    this.idleFrames = 0;  // players: time since their controls were last touched
   }
 
   hasPerk(id) {

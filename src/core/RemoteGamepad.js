@@ -1,4 +1,4 @@
-import { MSG_STATE, MSG_KEEPALIVE, decodePadState, isNewerSeq, encodeRumble, encodeTelemetry } from "./padProtocol.js";
+import { MSG_STATE, MSG_STATUS, MSG_KEEPALIVE, decodePadState, isNewerSeq, encodeRumble, encodeTelemetry } from "./padProtocol.js";
 import { PadRtcHost, generateRoomCode, normalizeRoomCode } from "./padRtc.js";
 
 const DEFAULT_PAD_PORT = 8125;
@@ -228,14 +228,15 @@ export class RemoteGamepad {
     return this.startP2P(fresh, idx);
   }
 
-  handleBinaryPacket(bytes, slot = 1) {
+  /** `ordered`: the transport can't reorder or repeat packets, so their numbering (which a reloaded phone restarts) is ignored. */
+  handleBinaryPacket(bytes, slot = 1, { ordered = false } = {}) {
     if (!bytes || !bytes.length || bytes[0] === MSG_KEEPALIVE) return;
     if (bytes.length < 4 || bytes[0] !== MSG_STATE) return;
     const state = decodePadState(bytes);
     if (!state) return;
     const idx = slot === 2 ? 2 : 1;
     const s = this.slots[idx];
-    if (state.seq !== undefined) {
+    if (state.seq !== undefined && !ordered) {
       if (!isNewerSeq(state.seq, s.lastSeq)) return;
       s.lastSeq = state.seq;
     }
@@ -263,7 +264,9 @@ export class RemoteGamepad {
       });
       ws.addEventListener("message", (ev) => {
         if (!(ev.data instanceof ArrayBuffer)) return;
-        this.handleBinaryPacket(new Uint8Array(ev.data), idx);
+        const bytes = new Uint8Array(ev.data);
+        if (bytes[0] === MSG_STATUS) this.setLanPads(idx, bytes[1] ?? 0);
+        else this.handleBinaryPacket(bytes, idx, { ordered: true });
       });
       ws.addEventListener("close", () => {
         s.connected = false;
@@ -287,28 +290,25 @@ export class RemoteGamepad {
     }
   }
 
-  /** Reads the LAN phone controller URL & live LAN pad counts from `npm run pad`. */
+  /** The bridge reports how many phones hold this slot whenever one joins or leaves. */
+  setLanPads(idx, count) {
+    const s = this.slots[idx];
+    if (s.lanPads === count) return;
+    s.lanPads = count;
+    this.notify();
+  }
+
+  /** Reads the LAN phone controller URL from `npm run pad`. */
   async fetchLanInfo() {
     if (this.closed || typeof fetch === "undefined") return;
     try {
       const res = await fetch(`http://127.0.0.1:${this.port}/health`, { cache: "no-store" });
       if (!res.ok) return;
       const data = await res.json();
-      let changed = false;
       if (!this.closed && typeof data?.lanUrl === "string" && data.lanUrl !== this.lanUrl) {
         this.lanUrl = data.lanUrl;
-        changed = true;
+        this.notify();
       }
-      if (data?.padsBySlot) {
-        const p1c = Number(data.padsBySlot[1] ?? 0);
-        const p2c = Number(data.padsBySlot[2] ?? 0);
-        if (this.slots[1].lanPads !== p1c || this.slots[2].lanPads !== p2c) {
-          this.slots[1].lanPads = p1c;
-          this.slots[2].lanPads = p2c;
-          changed = true;
-        }
-      }
-      if (changed) this.notify();
     } catch { /* ignore when pad server has no health endpoint */ }
   }
 

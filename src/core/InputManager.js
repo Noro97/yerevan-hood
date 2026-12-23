@@ -101,6 +101,9 @@ export class InputManager {
     this.p2 = new InputChannel();
     // Codes and sprint direction held on each phone, whichever player it currently drives.
     this.phones = { 1: { held: new Set(), sprintDir: 0 }, 2: { held: new Set(), sprintDir: 0 } };
+    // 2P modes: which player each physical gamepad belongs to, so losing one never hands the other over.
+    this.padOwners = new Map();
+    this.lonePadSlot = 2;
 
     this.onKeyDown = (e) => {
       if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) {
@@ -160,13 +163,28 @@ export class InputManager {
     this.onAnyKeyPress = null;
   }
 
-  setCoopMode(enabled) {
+  /**
+   * Splits input between two players, or merges it back. `dropIn` is for P2 joining a running fight:
+   * P1 keeps every key they hold and their gamepad. Otherwise held keys are dropped, and a single
+   * gamepad goes to P2 (Keyboard P1 + Controller P2).
+   */
+  setCoopMode(enabled, { dropIn = false } = {}) {
     const next = Boolean(enabled);
     if (next === this.coopMode) return;
+    // The arrows and punctuation become P2's keys, so P1 can't go on holding those.
+    const kept = dropIn ? [...this.physicalKeys].filter((code) => !(code in P2_KEY_MAP)) : [];
     this.coopMode = next;
+    this.padOwners.clear();
+    this.lonePadSlot = dropIn ? 1 : 2;
     this.clear();
     this.remoteKeys = this.phonesHeld(this);
     this.p2.remoteKeys = this.phonesHeld(this.p2);
+    if (!dropIn) return;
+    this.physicalKeys = new Set(kept);
+    this.keys = new Set([...kept, ...this.remoteKeys, ...this.padKeys]);
+    this.remoteSprintDir = this.phones[1].sprintDir;
+    this.p2.keys = new Set(this.p2.remoteKeys);
+    this.p2.remoteSprintDir = this.phones[2].sprintDir;
   }
 
   /** Phones driving `ch`: one each in 2P modes; in solo both drive P1 and P2 has none. */
@@ -256,21 +274,42 @@ export class InputManager {
 
   /** Polls connected Web Gamepads once per real-time ticker frame (never during synchronous step()). */
   pollGamepad(pads = globalThis.navigator?.getGamepads?.() ?? []) {
-    const activePads = [...pads].filter((p) => p && p.connected !== false);
+    const activePads = [...pads].map((pad, i) => ({ pad, id: pad?.index ?? i })).filter(({ pad }) => pad && pad.connected !== false);
     if (!this.coopMode) {
       const next = new Set();
-      for (const pad of activePads) {
+      for (const { pad } of activePads) {
         for (const code of mapGamepadState(pad, this.padKeys)) next.add(code);
       }
       this.reconcilePadChannel(this, next);
       return;
     }
-    // In 2P Co-op: 2+ pads -> pad[0] drives P1, pad[1] drives P2; single pad -> drives P2 (Keyboard P1 + Controller P2)
-    const p1Next = activePads.length >= 2 ? mapGamepadState(activePads[0], this.padKeys) : new Set();
-    const p2Pad = activePads.length >= 2 ? activePads[1] : activePads[0] ?? null;
-    const p2Next = p2Pad ? mapGamepadState(p2Pad, this.p2.padKeys) : new Set();
-    this.reconcilePadChannel(this, p1Next);
-    this.reconcilePadChannel(this.p2, p2Next);
+    const owned = this.assignPads(activePads);
+    this.reconcilePadChannel(this, mapGamepadState(owned[1], this.padKeys));
+    this.reconcilePadChannel(this.p2, mapGamepadState(owned[2], this.p2.padKeys));
+  }
+
+  /**
+   * 2P modes: the first two gamepads drive P1 and P2 and stay theirs until the mode changes, even if one
+   * drops out and comes back. A gamepad that was alone from the start goes to `lonePadSlot`.
+   */
+  assignPads(activePads) {
+    const owned = { 1: null, 2: null };
+    const free = [];
+    for (const entry of activePads) {
+      const slot = this.padOwners.get(entry.id);
+      if (slot && !owned[slot]) owned[slot] = entry;
+      else free.push(entry);
+    }
+    if (activePads.length === 1 && free.length === 1) {
+      owned[this.lonePadSlot] = free[0];
+    } else {
+      owned[1] ??= free.shift() ?? null;
+      owned[2] ??= free.shift() ?? null;
+    }
+    if (owned[1] && owned[2]) {
+      this.padOwners = new Map([[owned[1].id, 1], [owned[2].id, 2]]);
+    }
+    return { 1: owned[1]?.pad ?? null, 2: owned[2]?.pad ?? null };
   }
 
   isDown(...codes) {

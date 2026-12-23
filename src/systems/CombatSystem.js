@@ -170,25 +170,28 @@ export class CombatSystem {
     if (!this.game.perks) this.game.perks = [];
     if (this.game.perks.includes(perkId)) return false;
     this.game.perks.push(perkId);
-    for (const pm of this.getPlayers()) {
-      if (!pm.perks) pm.perks = new Set();
-      pm.perks.add(perkId);
-      if (perkId === "craftsman" && pm.weapon) {
-        if (typeof pm.weapon.uses === "number") pm.weapon.uses += PERKS.weaponBonusUses;
-        if (typeof pm.weapon.ammo === "number") pm.weapon.ammo += PERKS.weaponBonusUses;
-        pm.weapon.crafted = true;
-      } else if (perkId === "spark") {
-        this.setSuper(pm, this.getSuper(pm) + PERKS.sparkInstantSuper);
-      } else if (perkId === "parryMaster" && !pm.weapon) {
-        const bonus = pm.hasPerk("craftsman") ? PERKS.weaponBonusUses : 0;
-        pm.setWeapon({ kind: "lid", def: WEAPONS.lid, uses: WEAPONS.lid.uses + bonus, crafted: bonus > 0 });
-      } else if (perkId === "ironBelly") {
-        pm.maxHp += PERKS.ironBellyMaxHp;
-        pm.hp = pm.maxHp;
-      }
-    }
+    for (const pm of this.getPlayers()) this.grantPerk(pm, perkId);
     this.emit({ type: "perk", perkId });
     return true;
+  }
+
+  /** Gives one player a perk of the run (also used to catch up a player who drops in later). */
+  grantPerk(pm, perkId) {
+    if (!pm.perks) pm.perks = new Set();
+    pm.perks.add(perkId);
+    if (perkId === "craftsman" && pm.weapon) {
+      if (typeof pm.weapon.uses === "number") pm.weapon.uses += PERKS.weaponBonusUses;
+      if (typeof pm.weapon.ammo === "number") pm.weapon.ammo += PERKS.weaponBonusUses;
+      pm.weapon.crafted = true;
+    } else if (perkId === "spark") {
+      this.setSuper(pm, this.getSuper(pm) + PERKS.sparkInstantSuper);
+    } else if (perkId === "parryMaster" && !pm.weapon) {
+      const bonus = pm.hasPerk("craftsman") ? PERKS.weaponBonusUses : 0;
+      pm.setWeapon({ kind: "lid", def: WEAPONS.lid, uses: WEAPONS.lid.uses + bonus, crafted: bonus > 0 });
+    } else if (perkId === "ironBelly") {
+      pm.maxHp += PERKS.ironBellyMaxHp;
+      pm.hp = pm.maxHp;
+    }
   }
 
   registerRangedHit(attacker = this.world.playerModel, moveTag = "ranged") {

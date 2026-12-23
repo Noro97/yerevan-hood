@@ -8,7 +8,7 @@ export const MSG_STATE = 0x01;  // [0x01, maskLo, maskHi, sprintByte, (optional)
 export const MSG_PING = 0x02;   // [0x02, t0, t1, t2, t3] (5 bytes, uint32 LE ms)
 export const MSG_PONG = 0x03;   // [0x03, t0, t1, t2, t3] (5 bytes, echoed timestamp)
 export const MSG_RUMBLE = 0x04;    // [0x04, intensity] (2 bytes: 1 = light, 2 = heavy/KO)
-export const MSG_STATUS = 0x05;    // [0x05, hostConnected] (2 bytes: 0 = waiting, 1 = linked)
+export const MSG_STATUS = 0x05;    // [0x05, peers] (2 bytes; to a phone: 1 = game linked, 0 = waiting; LAN bridge to the game: phones in its slot)
 export const MSG_TELEMETRY = 0x06; // [0x06, hpPct, superPct, weaponId, weaponCount, flags] (6 bytes)
 export const MSG_KEEPALIVE = 0x07; // [0x07] (1 byte — keeps phone Wi-Fi radio out of Power Save sleep)
 
@@ -88,8 +88,8 @@ export function encodeRumble(intensity = 1) {
   return new Uint8Array([MSG_RUMBLE, Math.max(0, Math.min(255, intensity | 0))]);
 }
 
-export function encodeStatus(hostConnected) {
-  return new Uint8Array([MSG_STATUS, hostConnected ? 1 : 0]);
+export function encodeStatus(peers) {
+  return new Uint8Array([MSG_STATUS, Math.min(255, Number(peers))]);
 }
 
 /** Encodes live player HUD state (HP%, Super%, held weapon, combat flags) into 6 binary bytes. */
